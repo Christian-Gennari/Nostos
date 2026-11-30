@@ -1755,6 +1755,15 @@ html.nostos-scroll-locked {
   padding-right: var(--scroll-lock-gutter, 0px);
 }
 
+/* While the reader owns the viewport (#1833), keep the document root out of
+   scroll propagation so text selection, handle drags, or resizes-visual focus
+   never scroll the reader shell upward off the top edge. */
+html.nostos-reader-open,
+html.nostos-reader-open body {
+  overflow: clip;
+  overscroll-behavior: none;
+}
+
 html,
 body {
   font-family: var(--font-ui);

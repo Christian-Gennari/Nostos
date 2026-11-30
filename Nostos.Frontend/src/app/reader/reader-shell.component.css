@@ -3,12 +3,20 @@
   height: 100vh;
   height: 100dvh;
   width: 100vw;
-  overflow: hidden;
+  /* `clip`, never `hidden` (#1833): `overflow: hidden` stays a programmatic
+     scroll container in Chromium, so text-selection reveal scrolled the shell
+     upward into the hidden toolbar's 8px translateY and clipped the top bar. */
+  overflow: clip;
+  overscroll-behavior: none;
   --header-height: 56px;
   /* How much of the reader the on-screen keyboard covers (#1270). The shell
      sets it inline from visualViewport while a book is open. The selection bar
      no longer uses it: it is docked at the top (#1344). */
   --reader-keyboard-inset: 0px;
+  /* How far the visual viewport has panned below the layout top under
+     resizes-visual (#1833); keeps top-docked chrome visible instead of
+     clipping under the status bar. */
+  --reader-viewport-top: 0px;
   --toolbar-height: 60px;
   --panel-width: 380px;
 }
@@ -85,7 +93,12 @@
   flex: 1;
   position: relative;
   display: flex;
-  overflow: hidden;
+  /* `clip`, never `hidden` (#1833): when selectionShift translates the EPUB
+     down under the top-docked bar, `overflow: hidden` turned `.reader-body`
+     into a scroll container that Blink scrolled on selection reveal, pushing
+     `.highlight-confirmation` off the top edge. */
+  overflow: clip;
+  overscroll-behavior: none;
   min-height: 0;
 }
 .reader-content {
@@ -517,7 +530,7 @@
 }
 
 .reader-layout.immersive .reader-header {
-  top: 0;
+  top: var(--reader-viewport-top, 0px);
   z-index: 45;
   height: calc(var(--header-height) + env(safe-area-inset-top, 0px));
   padding:
