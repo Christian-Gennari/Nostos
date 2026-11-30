@@ -2950,6 +2950,18 @@ describe('ReaderShell in-text selection actions (#650, EPUB)', () => {
     expect(component.selectionShift()).toBe(0);
   });
 
+  it('clips reader wrappers instead of creating programmatic scroll containers and pins top bars to --reader-viewport-top (#1833)', () => {
+    const shellCss = readSource('./reader-shell.component.css');
+    const floatingCss = readSource('./reader-floating-surface.css');
+    const epubCss = readSource('./epub-reader/epub-reader.component.css');
+
+    expect(shellCss).toMatch(/:host\s*\{[^}]*overflow:\s*clip;/s);
+    expect(shellCss).toMatch(/\.reader-body\s*\{[^}]*overflow:\s*clip;/s);
+    expect(shellCss).toContain('--reader-viewport-top: 0px;');
+    expect(floatingCss).toContain('top: var(--reader-viewport-top, 0px);');
+    expect(epubCss).toContain('overflow: clip !important;');
+  });
+
   it('a tap on the page drops the offered passage, but never a note being written', async () => {
     const component = await openBook();
     component.dockedLayout.set(true);

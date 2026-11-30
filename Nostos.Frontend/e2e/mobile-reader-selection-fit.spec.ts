@@ -183,3 +183,86 @@ test('phone 390px: Ask Nostos launcher stays visible below the docked selection 
   await expect(page.getByTestId('assistant-panel')).toBeVisible();
 });
 
+test('phone 384px: selection reveal and top shift never scroll the shell or clip the docked bar (#1833)', async ({ page }) => {
+  const { baseUrl } = loadFixture();
+  const bookId = await seedEpub(baseUrl);
+  await page.setViewportSize({ width: 384, height: 790 });
+  await openEpubReader(page, `${baseUrl}/read/${bookId}`);
+
+  // Document root is clipped while reading so selection or focus cannot shift the layout.
+  await expect(page.locator('html')).toHaveClass(/nostos-reader-open/);
+
+  const frame = page.frameLocator('#epub-viewer iframe');
+  await frame.locator('p').first().evaluate((el) => {
+    const doc = el.ownerDocument;
+    const range = doc.createRange();
+    range.setStart(el.firstChild!, 0);
+    range.setEnd(el.firstChild!, Math.min(30, el.firstChild!.textContent!.length));
+    doc.getSelection()!.removeAllRanges();
+    doc.getSelection()!.addRange(range);
+  });
+
+  const bar = page.getByTestId('selection-bar');
+  await expect(bar).toBeVisible();
+  await waitForLayoutSettled(page, '[data-testid="selection-bar"]');
+
+  // Even when the EPUB translates down under the top bar (selectionShift) and the
+  // browser reveals a lower paragraph (as touch handle drags do), neither the shell,
+  // .reader-body, nor the document root may scroll or clip Row 1 of the bar.
+  await page.evaluate(() => {
+    const epub = document.querySelector('app-epub-reader') as HTMLElement | null;
+    if (epub) epub.style.transform = 'translateY(65px)';
+  });
+  await frame.locator('p').last().evaluate((el) => {
+    el.scrollIntoView({ block: 'center', inline: 'nearest' });
+  });
+
+  const state = await page.evaluate(() => {
+    const shell = document.querySelector('app-reader-shell') as HTMLElement;
+    const layout = document.querySelector('.reader-layout') as HTMLElement;
+    const bodyDiv = document.querySelector('.reader-body') as HTMLElement;
+    const barEl = document.querySelector('[data-testid="selection-bar"]') as HTMLElement;
+    const copyEl = document.querySelector('[data-testid="selection-copy"]') as HTMLElement;
+    const highlightEl = document.querySelector('[data-testid="selection-highlight"]') as HTMLElement;
+
+    // Attempt direct programmatic scroll too: `overflow: clip` must reject it.
+    shell.scrollTop = 100;
+    bodyDiv.scrollTop = 100;
+
+    return {
+      scrollY: window.scrollY,
+      htmlScrollTop: document.documentElement.scrollTop,
+      bodyScrollTop: document.body.scrollTop,
+      shellScrollTop: shell.scrollTop,
+      bodyDivScrollTop: bodyDiv.scrollTop,
+      layoutRect: layout.getBoundingClientRect().toJSON(),
+      barRect: barEl.getBoundingClientRect().toJSON(),
+      copyRect: copyEl.getBoundingClientRect().toJSON(),
+      highlightRect: highlightEl.getBoundingClientRect().toJSON(),
+      viewportHeight: window.innerHeight,
+    };
+  });
+
+  expect(state.scrollY, 'window.scrollY stays 0').toBe(0);
+  expect(state.htmlScrollTop, 'html.scrollTop stays 0').toBe(0);
+  expect(state.bodyScrollTop, 'body.scrollTop stays 0').toBe(0);
+  expect(state.shellScrollTop, 'app-reader-shell is not scrollable').toBe(0);
+  expect(state.bodyDivScrollTop, '.reader-body is not scrollable').toBe(0);
+  expect(state.layoutRect.top, '.reader-layout stays at viewport top').toBe(0);
+  expect(state.layoutRect.bottom, '.reader-layout fills viewport bottom without body gap').toBeCloseTo(
+    state.viewportHeight,
+    0,
+  );
+  expect(state.barRect.top, 'selection bar stays pinned at top').toBe(0);
+  expect(state.copyRect.top, 'Row 1 (Copy) is not clipped above viewport').toBeGreaterThanOrEqual(0);
+  expect(state.highlightRect.top, 'Row 2 (Highlight) sits cleanly below Row 1').toBeGreaterThan(state.copyRect.bottom);
+
+  // Under resizes-visual, a visualViewport top pan must keep the top-docked bar pinned on screen.
+  await page.evaluate(() => {
+    const shell = document.querySelector('app-reader-shell') as HTMLElement;
+    shell.style.setProperty('--reader-viewport-top', '64px');
+  });
+  const pannedTop = await bar.evaluate((el) => el.getBoundingClientRect().top);
+  expect(pannedTop, 'selection bar tracks --reader-viewport-top').toBe(64);
+});
+
