@@ -3,8 +3,10 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { of, throwError } from 'rxjs';
 
 import { Book } from '../../core/dtos/book.dtos';
+import { BookSyncStatusDto, SyncMapDocumentDto } from '../../core/dtos/sync-map.dtos';
 import { BooksService } from '../../core/services/books.service';
 import { AlignmentService } from '../../core/services/alignment.service';
+import { SyncMapService } from '../../core/services/sync-map.service';
 import {
   AUDIO_PLAYER_FACTORY,
   AudioPlayer,
@@ -12,7 +14,11 @@ import {
   PlaylistTrack,
 } from '../../core/media/track-playlist-player';
 import { PASSAGE_CLIP_PLAY_EVENT } from '../../ui/passage-viewer/clip-player';
-import { ReadAlongController, formatCompanionTime } from './read-along-controller';
+import {
+  READ_ALONG_SYNC_POLL_MS,
+  ReadAlongController,
+  formatCompanionTime,
+} from './read-along-controller';
 
 interface FakePlayerHandle {
   player: AudioPlayer;
@@ -132,6 +138,12 @@ describe('ReadAlongController', () => {
   let controller: ReadAlongController;
   let booksService: { get: ReturnType<typeof vi.fn>; updateProgress: ReturnType<typeof vi.fn> };
   let alignmentService: { locateText: ReturnType<typeof vi.fn>; locateAudio: ReturnType<typeof vi.fn> };
+  let syncMapService: {
+    getStatus: ReturnType<typeof vi.fn>;
+    prepare: ReturnType<typeof vi.fn>;
+    getMap: ReturnType<typeof vi.fn>;
+    delete: ReturnType<typeof vi.fn>;
+  };
   let fakeFactory: ReturnType<typeof createFakeAudioPlayerFactory>;
 
   beforeEach(() => {
@@ -144,6 +156,27 @@ describe('ReadAlongController', () => {
       locateText: vi.fn(),
       locateAudio: vi.fn(),
     };
+    syncMapService = {
+      getStatus: vi.fn(() =>
+        of<BookSyncStatusDto>({
+          status: 'NotStarted',
+          stale: false,
+          sttAvailable: true,
+          completedChunks: 0,
+          totalChunks: 0,
+          cueCount: 0,
+          coverageRatio: 0,
+          etag: null,
+          errorCode: null,
+          errorMessage: null,
+          updatedAtUtc: null,
+          completedAtUtc: null,
+        }),
+      ),
+      prepare: vi.fn(),
+      getMap: vi.fn(),
+      delete: vi.fn(() => of(undefined)),
+    };
     fakeFactory = createFakeAudioPlayerFactory();
 
     TestBed.configureTestingModule({
@@ -151,6 +184,7 @@ describe('ReadAlongController', () => {
         ReadAlongController,
         { provide: BooksService, useValue: booksService },
         { provide: AlignmentService, useValue: alignmentService },
+        { provide: SyncMapService, useValue: syncMapService },
         { provide: AUDIO_PLAYER_FACTORY, useValue: fakeFactory.factory },
       ],
     });
@@ -327,5 +361,177 @@ describe('ReadAlongController', () => {
     expect(formatCompanionTime(65, false)).toBe('1:05');
     expect(formatCompanionTime(3665, true)).toBe('1:01:05');
     expect(formatCompanionTime(0, true)).toBe('0:00:00');
+  });
+
+  it('auto-loads an already Ready sync map on start without calling prepare, and tracks activeCue + detached mode', async () => {
+    const readyStatus: BookSyncStatusDto = {
+      status: 'Ready',
+      stale: false,
+      sttAvailable: true,
+      completedChunks: 2,
+      totalChunks: 2,
+      cueCount: 2,
+      coverageRatio: 0.96,
+      etag: 'etag-ready',
+      errorCode: null,
+      errorMessage: null,
+      updatedAtUtc: '2026-12-01T00:00:00Z',
+      completedAtUtc: '2026-12-01T00:00:00Z',
+    };
+    const readyMap: SyncMapDocumentDto = {
+      version: 1,
+      textBookId: 'epub-1',
+      audioBookId: 'audio-1',
+      textRevision: 't1',
+      audioRevision: 'a1',
+      generatorVersion: 'sync-v1',
+      isPartial: false,
+      totalAudioSeconds: 600,
+      coverageRatio: 0.96,
+      cues: [
+        {
+          startMs: 118_000,
+          endMs: 124_000,
+          spineIndex: 0,
+          resourceHref: 'ch1.xhtml',
+          startOffset: 0,
+          endOffset: 20,
+          globalStartOffset: 0,
+          globalEndOffset: 20,
+          confidence: 0.97,
+        },
+        {
+          startMs: 125_000,
+          endMs: 130_000,
+          spineIndex: 0,
+          resourceHref: 'ch1.xhtml',
+          startOffset: 21,
+          endOffset: 50,
+          globalStartOffset: 21,
+          globalEndOffset: 50,
+          confidence: 0.96,
+        },
+      ],
+      gaps: [],
+    };
+
+    syncMapService.getStatus.mockReturnValue(of(readyStatus));
+    syncMapService.getMap.mockReturnValue(of({ notModified: false, map: readyMap, etag: 'etag-ready' }));
+
+    controller.bindTextBook('epub-1', true);
+    controller.prefetch('audio-1');
+    await Promise.resolve();
+
+    controller.start('audio-1');
+    fakeFactory.handles[0].triggerLoad(600);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(syncMapService.prepare).not.toHaveBeenCalled();
+    expect(controller.hasSyncCues()).toBe(true);
+    expect(controller.activeCue()?.startMs).toBe(118_000);
+
+    // Detaching does not pause audio
+    controller.play();
+    controller.detachFollow();
+    expect(controller.detached()).toBe(true);
+    expect(controller.playing()).toBe(true);
+
+    // Return to audio re-attaches and bumps trigger
+    const prevTrigger = controller.returnToAudioTrigger();
+    controller.returnToAudio();
+    expect(controller.detached()).toBe(false);
+    expect(controller.returnToAudioTrigger()).toBe(prevTrigger + 1);
+
+    // Seeking to a synced cue moves playback and re-attaches
+    controller.detachFollow();
+    controller.seekToSyncedCue(readyMap.cues[1]);
+    expect(controller.currentTime()).toBe(125);
+    expect(controller.detached()).toBe(false);
+  });
+
+  it('polls opt-in prepareSync through Partial -> Ready and hot-swaps cues', async () => {
+    vi.useFakeTimers();
+
+    const baseStatus: BookSyncStatusDto = {
+      status: 'NotStarted',
+      stale: false,
+      sttAvailable: true,
+      completedChunks: 0,
+      totalChunks: 4,
+      cueCount: 0,
+      coverageRatio: 0,
+      etag: null,
+      errorCode: null,
+      errorMessage: null,
+      updatedAtUtc: null,
+      completedAtUtc: null,
+    };
+    const partialMap: SyncMapDocumentDto = {
+      version: 1,
+      textBookId: 'epub-1',
+      audioBookId: 'audio-1',
+      textRevision: 't1',
+      audioRevision: 'a1',
+      generatorVersion: 'sync-v1',
+      isPartial: true,
+      totalAudioSeconds: 600,
+      coverageRatio: 0.5,
+      cues: [
+        {
+          startMs: 1000,
+          endMs: 4000,
+          spineIndex: 0,
+          resourceHref: 'ch1.xhtml',
+          startOffset: 0,
+          endOffset: 16,
+          globalStartOffset: 0,
+          globalEndOffset: 16,
+          confidence: 0.95,
+        },
+      ],
+      gaps: [],
+    };
+
+    syncMapService.getStatus
+      .mockReturnValueOnce(of(baseStatus)) // initial check on start
+      .mockReturnValueOnce(of({ ...baseStatus, status: 'Partial', completedChunks: 2, cueCount: 1, etag: 'etag-p1' }))
+      .mockReturnValueOnce(of({ ...baseStatus, status: 'Ready', completedChunks: 4, cueCount: 2, coverageRatio: 0.62, etag: 'etag-r1' }));
+
+    syncMapService.prepare.mockReturnValueOnce(of({ ...baseStatus, status: 'Queued' }));
+    syncMapService.getMap
+      .mockReturnValueOnce(of({ notModified: false, map: partialMap, etag: 'etag-p1' }))
+      .mockReturnValueOnce(
+        of({
+          notModified: false,
+          map: { ...partialMap, isPartial: false, coverageRatio: 0.62 },
+          etag: 'etag-r1',
+        }),
+      );
+
+    controller.bindTextBook('epub-1', true);
+    controller.prefetch('audio-1');
+    await Promise.resolve();
+    controller.start('audio-1');
+    fakeFactory.handles[0].triggerLoad(600);
+    await Promise.resolve();
+
+    await controller.prepareSync(2);
+    expect(syncMapService.prepare).toHaveBeenCalledWith(
+      'epub-1',
+      'audio-1',
+      expect.objectContaining({ prioritySpineIndex: 2, force: false }),
+    );
+    expect(controller.syncProgressLabel()).toBe('Syncing text…');
+
+    // First poll -> Partial with 2/4 chunks
+    await vi.advanceTimersByTimeAsync(READ_ALONG_SYNC_POLL_MS);
+    expect(controller.syncProgressLabel()).toBe('Syncing text… 2/4');
+    expect(controller.hasSyncCues()).toBe(true);
+
+    // Second poll -> Ready with low coverage -> calm partial-coverage notice & stops polling
+    await vi.advanceTimersByTimeAsync(READ_ALONG_SYNC_POLL_MS);
+    expect(controller.syncInProgress()).toBe(false);
+    expect(controller.notice()).toContain('partial coverage');
   });
 });

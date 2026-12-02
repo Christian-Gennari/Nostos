@@ -447,9 +447,13 @@
     [editions]="companionAudiobooks()"
     [resting]="immersiveReader() && !chromeShown()"
     [canMatchPlace]="fileType() === 'epub' || fileType() === 'pdf'"
+    [canSyncText]="fileType() === 'epub'"
     (editionSelected)="selectReadAlongEdition($event)"
     (matchPageToAudio)="matchPageToAudio()"
     (matchAudioToPage)="matchAudioToPage()"
+    (prepareSync)="prepareReadAlongSync()"
+    (returnToAudio)="returnToReadAlongAudio()"
+    (playFromHere)="playReadAlongFromHere()"
     (openInAudioReader)="openCompanionAudioReader()"
   />
 

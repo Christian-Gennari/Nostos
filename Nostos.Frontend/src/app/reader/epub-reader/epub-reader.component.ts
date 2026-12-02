@@ -75,6 +75,7 @@ import {
   spineIndexFromCfi,
 } from './epub-chapter-progress';
 import { EpubReadAloud, type ReadAloudEpubContent } from './epub-read-aloud';
+import { EpubReadAlongSync } from './epub-read-along-sync';
 import { languageTagFromCatalogue } from '../read-aloud/read-aloud-language';
 import {
   EPUB_FONT_OPTIONS,
@@ -415,9 +416,29 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
     showMark: (cfi) => this.annotationManager?.showReadAloudMark(cfi),
     clearMark: () => this.annotationManager?.clearReadAloudMark(),
   });
-  /** Counts page turns read-aloud asked for, so `relocated` can tell them from the person's. */
+  /** Counts page turns read-aloud / read-along asked for, so `relocated` can tell them from the person's. */
   private readAloudMoves = 0;
   private readonly readAloudMoveTimers = new Set<ReturnType<typeof setTimeout>>();
+
+  /**
+   * Read-along live sentence sync (#1843). Shares the same non-mutating
+   * highlight layer and programmatic page-turn guard as read-aloud (they are
+   * mutually exclusive in ReaderShell).
+   */
+  readonly readAlongSync = new EpubReadAlongSync({
+    renderedContents: () => this.renderedContents() as unknown as ReadAloudEpubContent[],
+    readingViewRect: () => this.readingViewRect(),
+    spineItems: () => this.epubSpineSources(),
+    displaySection: (index) => this.readAloudDisplaySection(index),
+    displayHref: (href) => this.readAloudDisplay(href),
+    displayCfi: async (cfi) => {
+      await this.readAloudDisplay(cfi);
+    },
+    isRangeVisible: (range, content) =>
+      this.groundedNavigator.isRangeVisible(range, content as unknown as Contents),
+    showMark: (cfi) => this.annotationManager?.showReadAloudMark(cfi),
+    clearMark: () => this.annotationManager?.clearReadAloudMark(),
+  });
 
   // --- In-book search (#761) ---
   readonly searchState = this.searchController.state;
@@ -796,6 +817,11 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
     await this.groundedNavigator.goToSource(target);
   }
 
+  /** Spine index of the currently displayed EPUB section, if known. */
+  currentSpineIndex(): number | null {
+    return this.spineIndex();
+  }
+
   private epubSpineSources(): EpubSpineSource[] {
     const spine = this.epubBook?.spine as unknown as
       | { spineItems?: Array<{ href?: unknown; index?: unknown }> }
@@ -956,6 +982,7 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
 
     if (this.epubBook) {
       this.readAloud.end();
+      this.readAlongSync.end();
       this.clearContentsKeyboardListeners();
       this.clearContentsInteractionListeners();
       this.contentsInteraction.releasePageHold(false);
@@ -1068,7 +1095,10 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
     rendition.on('relocated', (location: any) => {
       if (this.destroyed || this.rendition !== rendition || generation !== this.bookLoadGeneration) return;
       this.currentCfi = location.start.cfi;
-      if (this.readAloudMoves === 0) this.readAloud.notifyUserMoved();
+      if (this.readAloudMoves === 0) {
+        this.readAloud.notifyUserMoved();
+        this.readAlongSync.notifyUserMoved();
+      }
       this.assistantLocation.set(location.start.cfi);
       this.currentHref.set(location.start.href);
       this.spineIndex.set(typeof location.start.index === 'number' ? location.start.index : null);
@@ -1553,6 +1583,7 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
     this.bookTeardown$.complete();
     this.clearReadAloudMoveTimers();
     this.readAloud.end();
+    this.readAlongSync.end();
     this.unregisterAssistantContext?.();
     this.unregisterAssistantContext = null;
     this.groundedNavigator.destroy();

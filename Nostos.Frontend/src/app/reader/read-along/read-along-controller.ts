@@ -9,19 +9,25 @@ import {
   AlignmentLocatedResult,
   AlignmentProblemDetails,
 } from '../../core/dtos/alignment.dtos';
+import { BookSyncStatusDto, SyncMapCueDto, SyncMapDocumentDto } from '../../core/dtos/sync-map.dtos';
 import { bookFileUrl, bookTrackUrl } from '../../core/book-url';
 import { coverImageUrl } from '../../core/cover-url';
 import { AUDIO_PLAYER_FACTORY, AudioPlayer, PlaylistTrack } from '../../core/media/track-playlist-player';
 import { BooksService } from '../../core/services/books.service';
 import { AlignmentService } from '../../core/services/alignment.service';
+import { SyncMapService } from '../../core/services/sync-map.service';
 import { COMMON_PLAYBACK_RATES } from '../../ui/playback-speed-menu/playback-speed-menu.component';
 import { PASSAGE_CLIP_PLAY_EVENT } from '../../ui/passage-viewer/clip-player';
+import { ReadAlongFollowState, lookupSyncCueAtMs } from './read-along-sync.types';
 
 /** How often a playing companion audiobook saves its position to the server. */
 export const READ_ALONG_SAVE_INTERVAL_MS = 10_000;
 
-/** How often the live timeline ticks while playing (crisp scrubber + Phase 2 sync). */
+/** How often the live timeline ticks while playing (crisp scrubber + live sentence sync). */
 export const READ_ALONG_TICK_MS = 250;
+
+/** How often to poll sync-map generation status while Queued / Processing / Partial. */
+export const READ_ALONG_SYNC_POLL_MS = 2_500;
 
 /** Options when starting a companion audiobook inside the ebook reader. */
 export interface StartReadAlongOptions {
@@ -50,6 +56,7 @@ export interface StartReadAlongOptions {
 export class ReadAlongController implements OnDestroy {
   private readonly booksService = inject(BooksService);
   private readonly alignmentService = inject(AlignmentService);
+  private readonly syncMapService = inject(SyncMapService);
   private readonly createPlayer = inject(AUDIO_PLAYER_FACTORY);
 
   readonly availableRates = COMMON_PLAYBACK_RATES;
@@ -62,7 +69,7 @@ export class ReadAlongController implements OnDestroy {
   private static readonly LOST_POSITION_MIN_KNOWN = 5;
   static readonly RELOAD_DELAYS_MS = [2_000, 5_000, 15_000];
 
-  // --- Public reactive state (also the seam for Phase 2 dense sync) ---
+  // --- Public reactive state ---
 
   /** Whether companion read-along is currently open/active. */
   readonly active = signal(false);
@@ -83,6 +90,64 @@ export class ReadAlongController implements OnDestroy {
   readonly notice = signal<string | null>(null);
   /** True while a one-tap alignment match is in flight. */
   readonly matching = signal(false);
+
+  // --- Dense EPUB sync state (#1843) ---
+
+  /** Open ebook id bound by ReaderShell, if any. */
+  readonly syncTextBookId = signal<string | null>(null);
+  /** True when the open ebook is an EPUB (dense sync target). */
+  readonly syncSupported = signal(false);
+  /** Latest status returned by GET /sync/{audioBookId}/status. */
+  readonly syncStatus = signal<BookSyncStatusDto | null>(null);
+  /** Loaded dense cue map for the active (textBookId, audioBookId) pair. */
+  readonly syncMap = signal<SyncMapDocumentDto | null>(null);
+  /** True while an opt-in prepare POST is in flight. */
+  readonly syncPreparing = signal(false);
+  /** Whether the EPUB viewport follows the active cue or is detached for free browsing. */
+  readonly followState = signal<ReadAlongFollowState>('following');
+  /** Monotonic bump when the user explicitly requests snapping back to the active audio cue. */
+  readonly returnToAudioTrigger = signal(0);
+
+  readonly hasSyncCues = computed(() => (this.syncMap()?.cues.length ?? 0) > 0);
+
+  readonly activeCue = computed<SyncMapCueDto | null>(() => {
+    if (!this.active()) return null;
+    const map = this.syncMap();
+    if (!map || map.cues.length === 0) return null;
+    return lookupSyncCueAtMs(map.cues, this.currentTime() * 1000);
+  });
+
+  readonly syncInProgress = computed(() => {
+    const status = this.syncStatus()?.status;
+    return status === 'Queued' || status === 'Processing' || status === 'Partial';
+  });
+
+  readonly syncProgressLabel = computed<string | null>(() => {
+    const status = this.syncStatus();
+    if (!status) return null;
+    if (status.status === 'Queued') return 'Syncing text…';
+    if (status.status === 'Processing' || status.status === 'Partial') {
+      if (status.totalChunks > 0) {
+        return `Syncing text… ${status.completedChunks}/${status.totalChunks}`;
+      }
+      return 'Syncing text…';
+    }
+    return null;
+  });
+
+  readonly syncCoverageLow = computed(() => {
+    const status = this.syncStatus();
+    return (
+      status?.status === 'Ready' &&
+      !status.stale &&
+      status.coverageRatio > 0 &&
+      status.coverageRatio < 0.7
+    );
+  });
+
+  readonly detached = computed(
+    () => this.active() && this.hasSyncCues() && this.followState() === 'detached',
+  );
 
   readonly chapters = computed<BookChapter[]>(() => this.audioBook()?.chapters ?? []);
 
@@ -116,6 +181,11 @@ export class ReadAlongController implements OnDestroy {
   private prefetchedBooks = new Map<string, Book>();
   private prefetchRequests = new Map<string, Promise<Book | null>>();
   private startGeneration = 0;
+
+  private syncGeneration = 0;
+  private syncMapETag: string | null = null;
+  private syncPollTimer: ReturnType<typeof setTimeout> | null = null;
+  private syncUserInitiated = false;
 
   private isInitialized = false;
   private rateChosen = false;
@@ -231,6 +301,9 @@ export class ReadAlongController implements OnDestroy {
     this.pendingStartAt = explicitStart;
     this.wantAutoPlay = autoPlay;
 
+    this.resetSyncState();
+    this.refreshSyncStatus();
+
     const cached = this.prefetchedBooks.get(audioBookId);
     if (cached) {
       this.attachBookAndInitPlayer(cached);
@@ -265,6 +338,7 @@ export class ReadAlongController implements OnDestroy {
     }
     this.unloadPlayer();
     this.resetRecovery();
+    this.resetSyncState();
     this.clearMediaSession();
     this.active.set(false);
     this.audioBook.set(null);
@@ -447,6 +521,220 @@ export class ReadAlongController implements OnDestroy {
     } finally {
       this.matching.set(false);
     }
+  }
+
+  // --- Dense EPUB sync lifecycle (#1843) ---
+
+  /**
+   * Binds the open ebook context so Read-Along knows whether dense sentence
+   * sync is supported (EPUB) and which textBookId to pair with the active audio.
+   */
+  bindTextBook(textBookId: string | null, isEpub: boolean): void {
+    const prevId = this.syncTextBookId();
+    const prevSupported = this.syncSupported();
+    if (prevId === textBookId && prevSupported === isEpub) return;
+
+    this.syncTextBookId.set(textBookId);
+    this.syncSupported.set(isEpub);
+    this.resetSyncState();
+    if (this.active() && textBookId && isEpub) {
+      this.refreshSyncStatus();
+    }
+  }
+
+  /**
+   * Opt-in action to generate (or re-generate) the dense audiobook-to-EPUB sync
+   * map. Never called automatically — always triggered by an explicit user tap.
+   */
+  async prepareSync(prioritySpineIndex?: number | null): Promise<void> {
+    const textBookId = this.syncTextBookId();
+    const audioBookId = this.audioBookId();
+    if (!textBookId || !audioBookId || !this.syncSupported() || this.syncPreparing()) return;
+
+    const current = this.syncStatus();
+    const force = Boolean(current?.stale || current?.status === 'Failed' || current?.status === 'Ready');
+    const position = this.recoverLostPosition() ?? this.currentTime();
+    const generation = ++this.syncGeneration;
+    this.clearSyncPollTimer();
+    this.syncPreparing.set(true);
+    this.syncUserInitiated = true;
+    this.notice.set(null);
+
+    try {
+      const status = await firstValueFrom(
+        this.syncMapService.prepare(textBookId, audioBookId, {
+          priorityAudioSeconds: Number.isFinite(position) && position >= 0 ? position : null,
+          prioritySpineIndex: typeof prioritySpineIndex === 'number' && prioritySpineIndex >= 0 ? prioritySpineIndex : null,
+          force,
+        }),
+      );
+      if (generation !== this.syncGeneration || !this.active()) return;
+      this.applySyncStatus(status, textBookId, audioBookId, generation);
+    } catch (error) {
+      if (generation !== this.syncGeneration || !this.active()) return;
+      this.notice.set(this.syncErrorMessage(error));
+    } finally {
+      if (generation === this.syncGeneration) {
+        this.syncPreparing.set(false);
+      }
+    }
+  }
+
+  /**
+   * Read-only status lookup (`GET /sync/{audioBookId}/status`) — incurs zero
+   * STT cost. If a map is already Ready or Partial, loads it automatically so
+   * highlighting resumes immediately on subsequent sessions.
+   */
+  refreshSyncStatus(): void {
+    const textBookId = this.syncTextBookId();
+    const audioBookId = this.audioBookId();
+    if (!this.active() || !textBookId || !audioBookId || !this.syncSupported()) return;
+
+    const generation = ++this.syncGeneration;
+    this.clearSyncPollTimer();
+
+    void firstValueFrom(this.syncMapService.getStatus(textBookId, audioBookId))
+      .then((status) => {
+        if (generation !== this.syncGeneration || !this.active()) return;
+        this.applySyncStatus(status, textBookId, audioBookId, generation);
+      })
+      .catch(() => {
+        // Non-fatal: companion audio keeps playing even if status endpoint is unreachable.
+      });
+  }
+
+  /**
+   * Detach auto page-following when the user manually turns pages or jumps via
+   * TOC. Audio keeps playing uninterrupted and the bar offers Return to audio /
+   * Play from here.
+   */
+  detachFollow(): void {
+    if (!this.active() || !this.hasSyncCues()) return;
+    this.followState.set('detached');
+  }
+
+  /** Re-attach auto page-following and snap the EPUB back to the active spoken cue. */
+  returnToAudio(): void {
+    this.followState.set('following');
+    this.returnToAudioTrigger.update((count) => count + 1);
+  }
+
+  /** Seek the audiobook to a synced EPUB cue and re-attach auto page-following. */
+  seekToSyncedCue(cue: SyncMapCueDto): void {
+    this.seekTo(cue.startMs / 1000);
+    this.followState.set('following');
+    this.returnToAudioTrigger.update((count) => count + 1);
+  }
+
+  private applySyncStatus(
+    status: BookSyncStatusDto,
+    textBookId: string,
+    audioBookId: string,
+    generation: number,
+  ): void {
+    this.syncStatus.set(status);
+
+    const hasArtifact =
+      (status.status === 'Partial' || status.status === 'Ready') &&
+      !status.stale &&
+      status.cueCount > 0;
+
+    if (hasArtifact && (!this.syncMap() || (status.etag && status.etag !== this.syncMapETag))) {
+      void this.fetchSyncMap(textBookId, audioBookId, generation);
+    } else if (status.status === 'NotStarted' || status.stale) {
+      this.syncMap.set(null);
+      this.syncMapETag = null;
+    }
+
+    if (status.status === 'Queued' || status.status === 'Processing' || status.status === 'Partial') {
+      this.scheduleSyncPoll(textBookId, audioBookId, generation);
+      return;
+    }
+
+    if (status.status === 'Ready' && !status.stale) {
+      if (this.syncUserInitiated) {
+        this.syncUserInitiated = false;
+        if (status.coverageRatio > 0 && status.coverageRatio < 0.7) {
+          this.notice.set('Text synced with partial coverage. Some passages may not highlight.');
+        }
+      }
+      return;
+    }
+
+    if (status.status === 'Failed' && this.syncUserInitiated) {
+      this.syncUserInitiated = false;
+      this.notice.set(status.errorMessage || 'Could not sync text for this edition.');
+    }
+  }
+
+  private async fetchSyncMap(
+    textBookId: string,
+    audioBookId: string,
+    generation: number,
+  ): Promise<void> {
+    try {
+      const result = await firstValueFrom(
+        this.syncMapService.getMap(textBookId, audioBookId, this.syncMapETag),
+      );
+      if (generation !== this.syncGeneration || !this.active()) return;
+      if (result.notModified) return;
+      this.syncMap.set(result.map);
+      this.syncMapETag = result.etag ?? this.syncStatus()?.etag ?? null;
+    } catch {
+      // Non-fatal: keep playing audio; next poll will retry if still in progress.
+    }
+  }
+
+  private scheduleSyncPoll(textBookId: string, audioBookId: string, generation: number): void {
+    this.clearSyncPollTimer();
+    this.syncPollTimer = setTimeout(() => {
+      this.syncPollTimer = null;
+      if (generation !== this.syncGeneration || !this.active()) return;
+      void firstValueFrom(this.syncMapService.getStatus(textBookId, audioBookId))
+        .then((status) => {
+          if (generation !== this.syncGeneration || !this.active()) return;
+          this.applySyncStatus(status, textBookId, audioBookId, generation);
+        })
+        .catch(() => {
+          if (generation !== this.syncGeneration || !this.active()) return;
+          this.scheduleSyncPoll(textBookId, audioBookId, generation);
+        });
+    }, READ_ALONG_SYNC_POLL_MS);
+  }
+
+  private clearSyncPollTimer(): void {
+    if (this.syncPollTimer !== null) {
+      clearTimeout(this.syncPollTimer);
+      this.syncPollTimer = null;
+    }
+  }
+
+  private resetSyncState(): void {
+    this.syncGeneration++;
+    this.clearSyncPollTimer();
+    this.syncStatus.set(null);
+    this.syncMap.set(null);
+    this.syncMapETag = null;
+    this.syncPreparing.set(false);
+    this.syncUserInitiated = false;
+    this.followState.set('following');
+  }
+
+  private syncErrorMessage(error: unknown): string {
+    if (error instanceof HttpErrorResponse) {
+      const body = error.error as AlignmentProblemDetails | null;
+      const code = body?.title ?? '';
+      if (code === 'sync_transcription_unavailable' || ALIGNMENT_UNAVAILABLE_CODES.has(code)) {
+        return 'Live text sync needs speech-to-text configured in Settings.';
+      }
+      if (code === 'sync_unsupported_format') {
+        return 'Live text sync is currently supported for EPUB editions.';
+      }
+      if (body?.detail) {
+        return body.detail;
+      }
+    }
+    return 'Could not start text sync right now.';
   }
 
   ngOnDestroy(): void {

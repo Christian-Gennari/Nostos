@@ -126,6 +126,19 @@
   flex-shrink: 0;
 }
 
+.read-along-follow-pill {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  color: var(--color-text-main);
+  box-shadow: var(--shadow-sm);
+}
+
 .read-along-notice {
   pointer-events: auto;
   display: flex;

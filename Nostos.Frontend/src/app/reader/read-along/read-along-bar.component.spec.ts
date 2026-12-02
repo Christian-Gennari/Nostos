@@ -18,6 +18,24 @@ function createControllerStub() {
     rate: signal(1),
     notice: signal<string | null>(null),
     matching: signal(false),
+    syncStatus: signal<{
+      status: 'NotStarted' | 'Queued' | 'Processing' | 'Partial' | 'Ready' | 'Failed';
+      stale: boolean;
+      sttAvailable: boolean;
+      completedChunks: number;
+      totalChunks: number;
+      cueCount: number;
+      coverageRatio: number;
+      etag: string | null;
+      errorCode: string | null;
+      errorMessage: string | null;
+      updatedAtUtc: string | null;
+      completedAtUtc: string | null;
+    } | null>(null),
+    syncPreparing: signal(false),
+    syncInProgress: signal(false),
+    syncProgressLabel: signal<string | null>(null),
+    detached: signal(false),
     currentChapter: signal<string | null>('Chapter 1'),
     timeLabels: signal({ current: '2:00', total: '10:00' }),
     availableRates: COMMON_PLAYBACK_RATES,
@@ -99,8 +117,9 @@ describe('ReadAlongBarComponent', () => {
     expect(bar.hasAttribute('inert')).toBe(true);
   });
 
-  it('opens the companion menu and emits match and handoff actions', () => {
+  it('opens the companion menu and emits match, sync-text, and handoff actions', () => {
     controller.active.set(true);
+    fixture.componentRef.setInput('canSyncText', true);
     fixture.componentRef.setInput('editions', [
       { id: 'audio-1', type: 'audiobook', hasFile: true, progressPercent: 0, narrator: 'Narrator A' },
       { id: 'audio-2', type: 'audiobook', hasFile: true, progressPercent: 0, narrator: 'Narrator B' },
@@ -109,10 +128,12 @@ describe('ReadAlongBarComponent', () => {
 
     const matchPageSpy = vi.fn();
     const matchAudioSpy = vi.fn();
+    const prepareSyncSpy = vi.fn();
     const openFullSpy = vi.fn();
     const editionSpy = vi.fn();
     fixture.componentInstance.matchPageToAudio.subscribe(matchPageSpy);
     fixture.componentInstance.matchAudioToPage.subscribe(matchAudioSpy);
+    fixture.componentInstance.prepareSync.subscribe(prepareSyncSpy);
     fixture.componentInstance.openInAudioReader.subscribe(openFullSpy);
     fixture.componentInstance.editionSelected.subscribe(editionSpy);
 
@@ -120,6 +141,14 @@ describe('ReadAlongBarComponent', () => {
     optionsBtn.click();
     fixture.detectChanges();
 
+    const syncBtn = document.querySelector('[data-testid="read-along-sync-text"]') as HTMLButtonElement;
+    expect(syncBtn).not.toBeNull();
+    expect(syncBtn.textContent).toContain('Sync text');
+    syncBtn.click();
+    expect(prepareSyncSpy).toHaveBeenCalledTimes(1);
+
+    optionsBtn.click();
+    fixture.detectChanges();
     const matchPageBtn = document.querySelector('[data-testid="read-along-match-page"]') as HTMLButtonElement;
     expect(matchPageBtn).not.toBeNull();
     matchPageBtn.click();
@@ -129,6 +158,26 @@ describe('ReadAlongBarComponent', () => {
     fixture.detectChanges();
     (document.querySelector('[data-testid="read-along-open-full"]') as HTMLButtonElement).click();
     expect(openFullSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows Return to audio and Play from here pill while detached and emits both actions', () => {
+    controller.active.set(true);
+    controller.detached.set(true);
+    fixture.detectChanges();
+
+    const returnSpy = vi.fn();
+    const playFromHereSpy = vi.fn();
+    fixture.componentInstance.returnToAudio.subscribe(returnSpy);
+    fixture.componentInstance.playFromHere.subscribe(playFromHereSpy);
+
+    const pill = fixture.nativeElement.querySelector('[data-testid="read-along-detached"]') as HTMLElement;
+    expect(pill).not.toBeNull();
+
+    (fixture.nativeElement.querySelector('[data-testid="read-along-return-to-audio"]') as HTMLButtonElement).click();
+    expect(returnSpy).toHaveBeenCalledTimes(1);
+
+    (fixture.nativeElement.querySelector('[data-testid="read-along-play-from-here"]') as HTMLButtonElement).click();
+    expect(playFromHereSpy).toHaveBeenCalledTimes(1);
   });
 
   it('shows the load error banner with a working Try again button', () => {

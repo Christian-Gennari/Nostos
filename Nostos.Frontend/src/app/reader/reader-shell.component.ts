@@ -317,6 +317,51 @@ export class ReaderShell implements OnInit, OnDestroy {
       untracked(() => this.activatePendingReadAlong());
     });
 
+    // Keep ReadAlongController bound to the open ebook so dense EPUB sync maps
+    // load automatically when already prepared and reset on book switch.
+    effect(() => {
+      const bookId = this.book()?.id ?? null;
+      const isEpub = this.fileType() === 'epub';
+      untracked(() => this.readAlong.bindTextBook(bookId, isEpub));
+    });
+
+    // Drive live EPUB sentence highlighting and auto page-turns from the active
+    // dense sync cue (#1843).
+    effect(() => {
+      const epub = this.fileType() === 'epub' ? this.epubReader() : undefined;
+      const active = this.readAlong.active();
+      const hasCues = this.readAlong.hasSyncCues();
+      const cue = this.readAlong.activeCue();
+      const followState = this.readAlong.followState();
+      const returnTrigger = this.readAlong.returnToAudioTrigger();
+
+      untracked(() => {
+        const sync = epub?.readAlongSync;
+        if (!sync) return;
+        if (!active || !hasCues) {
+          sync.end();
+          return;
+        }
+        const force = returnTrigger !== this.lastReadAlongReturnTrigger;
+        this.lastReadAlongReturnTrigger = returnTrigger;
+        sync.setActive(true);
+        void sync.presentCue(cue, followState === 'following', { force });
+      });
+    });
+
+    // Manual page turns / TOC jumps detach auto-follow instead of pausing audio.
+    effect(() => {
+      const epub = this.fileType() === 'epub' ? this.epubReader() : undefined;
+      const count = epub?.readAlongSync?.userMoved() ?? 0;
+      untracked(() => {
+        if (count === this.lastReadAlongUserMove) return;
+        this.lastReadAlongUserMove = count;
+        if (count > 0 && this.readAlong.active() && this.readAlong.hasSyncCues()) {
+          this.readAlong.detachFollow();
+        }
+      });
+    });
+
     // While a book is read aloud, a headset's or lock screen's buttons drive it.
     effect(() => {
       const active = this.readAloud.active();
@@ -619,6 +664,8 @@ export class ReaderShell implements OnInit, OnDestroy {
   readonly readAlong = inject(ReadAlongController);
   private pendingReadAlongRequest: { audioBookId: string; startAt: number | null } | null = null;
   private observedReadAlongKey: string | null | undefined;
+  private lastReadAlongReturnTrigger = 0;
+  private lastReadAlongUserMove = 0;
 
   /** Playable companion audiobook editions of the open work. */
   readonly companionAudiobooks = computed<EditionSummaryDto[]>(() =>
@@ -708,6 +755,28 @@ export class ReaderShell implements OnInit, OnDestroy {
         ? (this.epubReader()?.visibleExcerpt?.() ?? null)
         : await (this.pdfReader()?.visibleExcerpt?.() ?? Promise.resolve(null));
     await this.readAlong.matchAudioToPage(bookId, excerpt);
+  }
+
+  prepareReadAlongSync(): void {
+    const spineIndex = this.fileType() === 'epub' ? (this.epubReader()?.currentSpineIndex?.() ?? null) : null;
+    void this.readAlong.prepareSync(spineIndex);
+  }
+
+  returnToReadAlongAudio(): void {
+    this.readAlong.returnToAudio();
+  }
+
+  async playReadAlongFromHere(): Promise<void> {
+    if (this.fileType() === 'epub') {
+      const cues = this.readAlong.syncMap()?.cues ?? [];
+      const cue = this.epubReader()?.readAlongSync?.cueAtVisiblePage(cues) ?? null;
+      if (cue) {
+        this.readAlong.seekToSyncedCue(cue);
+        return;
+      }
+    }
+    await this.matchAudioToPage();
+    this.readAlong.returnToAudio();
   }
 
   private navigateFromReadAlongMatch(result: AlignmentLocatedResult): void {

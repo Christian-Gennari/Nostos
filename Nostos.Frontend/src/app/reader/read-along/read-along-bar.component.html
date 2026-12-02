@@ -109,6 +109,17 @@
 
 <ng-template #companionMenu>
   <nostos-menu aria-label="Audiobook options" class="read-along-menu" data-testid="read-along-menu">
+    @if (canSyncText()) {
+    <button
+      nostosMenuItem
+      [icon]="syncMenuIcon()"
+      [disabled]="syncMenuDisabled()"
+      [hint]="syncMenuHint()"
+      (triggered)="prepareSync.emit()"
+      data-testid="read-along-sync-text"
+    >{{ syncMenuLabel() }}</button>
+    <hr nostosMenuSeparator />
+    }
     @if (canMatchPlace()) {
     <button
       nostosMenuItem
@@ -150,6 +161,28 @@
     >Open in audiobook player</button>
   </nostos-menu>
 </ng-template>
+
+@if (controller.detached()) {
+<div class="read-along-follow-pill" role="region" aria-label="Reading ahead of audio" data-testid="read-along-detached">
+  <button
+    appButton
+    variant="primary"
+    size="sm"
+    type="button"
+    (click)="returnToAudio.emit()"
+    data-testid="read-along-return-to-audio"
+  >Return to audio</button>
+  <button
+    appButton
+    variant="secondary"
+    size="sm"
+    type="button"
+    [disabled]="controller.matching()"
+    (click)="playFromHere.emit()"
+    data-testid="read-along-play-from-here"
+  >Play from here</button>
+</div>
+}
 
 @if (controller.loadError(); as error) {
 <div class="read-along-notice" role="alert" data-testid="read-along-error">
