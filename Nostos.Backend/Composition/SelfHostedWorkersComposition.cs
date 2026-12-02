@@ -31,6 +31,7 @@ public static class SelfHostedWorkersComposition
         services.AddHostedService<BackupWorker>();
         services.AddHostedService<LibraryReceiptRetentionWorker>();
         services.AddHostedService<BookTextIngestionWorker>();
+        services.AddHostedService<SyncAlignmentWorker>();
 
         return services;
     }

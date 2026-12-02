@@ -196,6 +196,7 @@ public static class NostosProductComposition
         if (policies.MapResumableBookUploadEndpoints)
             api.MapBookUploadEndpoints(policies);
         api.MapAlignmentEndpoints(policies);
+        api.MapBookSyncEndpoints(policies);
         api.MapProviderEndpoints(policies);
         api.MapProviderSettingsEndpoints();
         api.MapImportEndpoints();

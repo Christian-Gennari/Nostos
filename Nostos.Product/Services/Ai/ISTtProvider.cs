@@ -27,7 +27,26 @@ public interface ISTtProvider
         string? contentType,
         string? languageHint,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// Transcribes one audio stream requesting word- and segment-level
+    /// timestamps when the underlying transport supports them. Providers that
+    /// do not expose timestamp granularities fall back to <see cref="TranscribeAsync"/>.
+    /// </summary>
+    Task<SttResult> TranscribeWithTimestampsAsync(
+        Stream audio,
+        string fileName,
+        string? contentType,
+        string? languageHint,
+        CancellationToken ct = default) =>
+        TranscribeAsync(audio, fileName, contentType, languageHint, ct);
 }
+
+/// <summary>One timestamped word from a <c>verbose_json</c> transcript.</summary>
+public sealed record SttWord(string Word, double StartSeconds, double EndSeconds);
+
+/// <summary>One timestamped segment from a <c>verbose_json</c> transcript.</summary>
+public sealed record SttSegment(double StartSeconds, double EndSeconds, string Text);
 
 /// <summary>
 /// A successful transcription.
@@ -35,6 +54,12 @@ public interface ISTtProvider
 /// <see cref="Text"/> is already trimmed: the provider returns a leading space
 /// (measured, not theoretical). <see cref="Language"/> and
 /// <see cref="DurationSeconds"/> are whatever the provider reported and may be
-/// null when it does not say.
+/// null when it does not say. <see cref="Segments"/> and <see cref="Words"/>
+/// are populated when the provider returned timestamped verbose_json arrays.
 /// </summary>
-public sealed record SttResult(string Text, string? Language, double? DurationSeconds);
+public sealed record SttResult(
+    string Text,
+    string? Language,
+    double? DurationSeconds,
+    IReadOnlyList<SttSegment>? Segments = null,
+    IReadOnlyList<SttWord>? Words = null);

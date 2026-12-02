@@ -18,7 +18,8 @@ public sealed class AlignmentService(
     IAiUsageAccountingService usage,
     IAlignmentAnchorStore anchors,
     IAlignmentAudioRevisionProvider audioRevisions,
-    ILogger<AlignmentService> logger) : IAlignmentService
+    ILogger<AlignmentService> logger,
+    IBookSyncMapLookup? syncLookup = null) : IAlignmentService
 {
     private readonly AlignmentProbeReader probeReader = new();
     private readonly HedgedSttTranscriber sttTranscriber = new(
@@ -41,6 +42,55 @@ public sealed class AlignmentService(
 
         ValidatePair(source, target);
 
+        // Fast path: if a dense sync map already covers this exact revision and
+        // timestamp, answer immediately without spending an STT call.
+        AlignmentDocumentSnapshot? prefetchedSnapshot = null;
+        if (syncLookup is not null)
+        {
+            prefetchedSnapshot = await ReadDocumentAsync(target, ct);
+            if (prefetchedSnapshot.Revision is not null)
+            {
+                try
+                {
+                    var rev = await audioRevisions.GetAsync(source, ct);
+                    if (rev is not null)
+                    {
+                        var cue = await syncLookup.TryLocateAudioToTextAsync(
+                            source, target, rev, prefetchedSnapshot.Revision, positionSeconds, ct);
+                        if (cue is not null)
+                        {
+                            var fastSourceText = MatchedSourceText(
+                                prefetchedSnapshot.Document,
+                                cue.GlobalStartOffset,
+                                cue.GlobalEndOffset);
+
+                            return new AlignmentLocateResult(
+                                Located: true,
+                                Reason: null,
+                                Score: cue.Confidence,
+                                Excerpt: fastSourceText,
+                                Locator: new AlignmentLocator(
+                                    cue.SpineIndex,
+                                    cue.ResourceHref,
+                                    null,
+                                    cue.StartOffset),
+                                AnchorStored: false,
+                                Pdf: null,
+                                SourceText: fastSourceText);
+                        }
+                    }
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    LogAnchorFailure(source.Id, target.Id, ex);
+                }
+            }
+        }
+
         if (!await sttTranscriber.IsAvailableAsync(ct))
         {
             throw new AlignmentException(
@@ -49,7 +99,7 @@ public sealed class AlignmentService(
                 "Alignment transcription is not configured.");
         }
 
-        var snapshot = await ReadDocumentAsync(target, ct);
+        var snapshot = prefetchedSnapshot ?? await ReadDocumentAsync(target, ct);
         var matcher = new PassageMatcher(
             snapshot.Document,
             snapshot.ReadingAids);
@@ -232,6 +282,38 @@ public sealed class AlignmentService(
         {
             return AlignmentLocateAudioResult.Declined(
                 "duration_unknown");
+        }
+
+        if (syncLookup is not null && snapshot.Revision is not null)
+        {
+            try
+            {
+                var rev = await audioRevisions.GetAsync(target, ct);
+                if (rev is not null)
+                {
+                    var syncedPos = await syncLookup.TryLocateTextToAudioAsync(
+                        source, target, snapshot.Revision, rev, targetOffset, ct);
+                    if (syncedPos is { } pos && double.IsFinite(pos) && pos >= 0 && pos <= duration.Value)
+                    {
+                        return new AlignmentLocateAudioResult(
+                            Located: true,
+                            Reason: null,
+                            PositionSeconds: pos,
+                            ApproximatePositionSeconds: null,
+                            Probes: 0,
+                            Score: 1.0,
+                            AnchorStored: false);
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                LogAnchorFailure(target.Id, source.Id, ex);
+            }
         }
 
         if (!await sttTranscriber.IsAvailableAsync(ct))

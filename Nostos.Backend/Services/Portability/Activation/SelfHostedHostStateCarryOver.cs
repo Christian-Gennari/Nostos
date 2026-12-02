@@ -72,6 +72,10 @@ internal static class SelfHostedHostStateCarryOver
             HostStateCarryOverKind.Clear,
             "Derived audiobook/ebook anchors hold foreign keys to the old generation's books and are bound to its file revisions. They are rebuilt on demand, so none are carried into the imported library."),
         new(
+            typeof(BookSyncAlignmentModel),
+            HostStateCarryOverKind.Clear,
+            "Derived audiobook/ebook sync map jobs and metadata hold foreign keys to the old generation's books and are bound to its file revisions. They are regenerated on demand, so none are carried into the imported library."),
+        new(
             typeof(WritingCitationModel),
             HostStateCarryOverKind.Clear,
             "The notes a writing cites are derived from its content and hold foreign keys to the old generation's writings and notes. The candidate rebuilds them from the imported writings while it is materialized, so none are carried."),

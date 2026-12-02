@@ -16,6 +16,14 @@ public interface IAlignmentTranscriber
         string? contentType,
         string? languageHint,
         CancellationToken ct = default);
+
+    Task<SttResult> TranscribeWithTimestampsAsync(
+        Stream audio,
+        string fileName,
+        string? contentType,
+        string? languageHint,
+        CancellationToken ct = default) =>
+        TranscribeAsync(audio, fileName, contentType, languageHint, ct);
 }
 
 /// <summary>
@@ -37,4 +45,12 @@ public sealed class VoiceAlignmentTranscriber(
         string? languageHint,
         CancellationToken ct = default) =>
         provider.TranscribeAsync(audio, fileName, contentType, languageHint, ct);
+
+    public Task<SttResult> TranscribeWithTimestampsAsync(
+        Stream audio,
+        string fileName,
+        string? contentType,
+        string? languageHint,
+        CancellationToken ct = default) =>
+        provider.TranscribeWithTimestampsAsync(audio, fileName, contentType, languageHint, ct);
 }

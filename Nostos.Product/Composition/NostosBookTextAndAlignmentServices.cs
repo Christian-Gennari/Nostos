@@ -37,9 +37,16 @@ internal static class NostosBookTextAndAlignmentServices
         services.AddSingleton<AlignmentDocumentCache>();
         services.TryAddSingleton<IAlignmentDocumentProvider>(
             sp => sp.GetRequiredService<AlignmentDocumentCache>());
+        services.TryAddSingleton<BookSyncWorkSignal>();
         services.TryAddScoped<IAudioClipCutter, FfmpegAudioClipCutter>();
+        services.TryAddScoped<ISyncAudioChunkCutter, FfmpegSyncAudioChunkCutter>();
         services.TryAddScoped<IAlignmentAnchorStore, EfAlignmentAnchorStore>();
         services.TryAddScoped<IAlignmentAudioRevisionProvider, AlignmentAudioRevisionProvider>();
+        services.TryAddScoped<IBookSyncArtifactStorage, NoOpBookSyncArtifactStorage>();
+        services.TryAddScoped<ISyncMapGenerator, SttSyncMapGenerator>();
+        services.AddScoped<BookSyncService>();
+        services.TryAddScoped<IBookSyncService>(sp => sp.GetRequiredService<BookSyncService>());
+        services.TryAddScoped<IBookSyncMapLookup>(sp => sp.GetRequiredService<BookSyncService>());
         services.TryAddScoped<IAlignmentService, AlignmentService>();
         services.TryAddScoped<IAlignmentTranscriber, VoiceAlignmentTranscriber>();
 

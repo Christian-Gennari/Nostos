@@ -418,6 +418,94 @@ namespace Nostos.Backend.Migrations
                     b.UseTphMappingStrategy();
                 });
 
+            modelBuilder.Entity("Nostos.Backend.Data.Models.BookSyncAlignmentModel", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ArtifactETag")
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("AudioBookId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AudioRevision")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("CompletedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("CompletedChunks")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<double>("CoverageRatio")
+                        .HasColumnType("REAL");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("CueCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ErrorCode")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("GeneratorVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<double?>("PriorityAudioSeconds")
+                        .HasColumnType("REAL");
+
+                    b.Property<int?>("PrioritySpineIndex")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("TextBookId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TextRevision")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("TotalChunks")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AudioBookId");
+
+                    b.HasIndex("Status", "UpdatedAtUtc")
+                        .HasDatabaseName("IX_BookSyncAlignments_Status_UpdatedAt");
+
+                    b.HasIndex("TextBookId", "AudioBookId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_BookSyncAlignments_Pair");
+
+                    b.ToTable("BookSyncAlignments");
+                });
+
             modelBuilder.Entity("Nostos.Backend.Data.Models.BookUploadPartReceiptRecord", b =>
                 {
                     b.Property<Guid>("SessionId")
@@ -2163,6 +2251,25 @@ namespace Nostos.Backend.Migrations
                         .IsRequired();
 
                     b.Navigation("Work");
+                });
+
+            modelBuilder.Entity("Nostos.Backend.Data.Models.BookSyncAlignmentModel", b =>
+                {
+                    b.HasOne("Nostos.Backend.Data.Models.BookModel", "AudioBook")
+                        .WithMany()
+                        .HasForeignKey("AudioBookId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Nostos.Backend.Data.Models.BookModel", "TextBook")
+                        .WithMany()
+                        .HasForeignKey("TextBookId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("AudioBook");
+
+                    b.Navigation("TextBook");
                 });
 
             modelBuilder.Entity("Nostos.Backend.Data.Models.BookUploadPartReceiptRecord", b =>
