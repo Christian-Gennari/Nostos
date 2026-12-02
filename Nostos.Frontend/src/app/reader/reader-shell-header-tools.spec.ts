@@ -235,11 +235,12 @@ describe('ReaderShell header tools', () => {
     }
   });
 
-  it('puts search, the other edition and feedback in More, grouped', async () => {
+  it('puts search, listen along, the other edition and feedback in More, grouped', async () => {
     const fixture = await render(pdfWithAudiobook);
 
     expect(openMore(fixture)).toEqual([
       'Search in book',
+      'Listen along',
       'Continue in the audiobook',
       'Send feedback',
     ]);
@@ -336,5 +337,18 @@ describe('ReaderShell header tools', () => {
     const audio = await render(audioBook);
     expect(headerTools(audio)).toEqual(['Contents', 'Notes & highlights']);
     expect(moreButton(audio)).toBeNull();
+  });
+
+  it('offers Follow along in the ebook from an audiobook when a companion ebook exists', async () => {
+    const fixture = await render({
+      ...audioBook,
+      otherEditions: [{ id: 'ebook-2', type: 'ebook', format: 'EPUB', fileName: 'book.epub', progressPercent: 0, hasFile: true }],
+    });
+
+    expect(openMore(fixture)).toEqual([
+      'Follow along in the ebook',
+      'Continue in the ebook',
+      'Send feedback',
+    ]);
   });
 });

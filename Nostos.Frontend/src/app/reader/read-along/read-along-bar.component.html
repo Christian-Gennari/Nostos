@@ -1,0 +1,167 @@
+@if (controller.active()) {
+<div
+  class="read-along-bar"
+  [class.is-resting]="resting()"
+  [attr.aria-hidden]="resting() ? 'true' : null"
+  [attr.inert]="resting() ? '' : null"
+  role="group"
+  aria-label="Companion audiobook player"
+  data-testid="read-along-bar"
+>
+  <div class="read-along-transport">
+    <button
+      appIconButton
+      icon="arrow-counter-clockwise"
+      [glyphSize]="18"
+      [disabled]="controller.loading()"
+      (click)="controller.skip(-15)"
+      title="Back 15 seconds"
+      aria-label="Back 15 seconds"
+      data-testid="read-along-back"
+    ></button>
+    <button
+      appButton
+      variant="primary"
+      type="button"
+      class="read-along-toggle"
+      [busy]="buffering()"
+      (click)="controller.togglePlay()"
+      [title]="toggleLabel()"
+      [attr.aria-label]="toggleLabel()"
+      data-testid="read-along-toggle"
+    >
+      @if (!buffering()) {
+      <nostos-icon [name]="controller.playing() ? 'pause' : 'play'" weight="fill" [size]="20"></nostos-icon>
+      }
+    </button>
+    <button
+      appIconButton
+      icon="arrow-clockwise"
+      [glyphSize]="18"
+      [disabled]="controller.loading()"
+      (click)="controller.skip(15)"
+      title="Forward 15 seconds"
+      aria-label="Forward 15 seconds"
+      data-testid="read-along-forward"
+    ></button>
+  </div>
+
+  <span class="read-along-divider" aria-hidden="true"></span>
+
+  <div class="read-along-timeline">
+    <div class="read-along-meta">
+      <span class="read-along-time" data-testid="read-along-time">
+        {{ controller.timeLabels().current }} / {{ controller.timeLabels().total }}
+      </span>
+      @if (statusLine(); as status) {
+      <span class="read-along-chapter" [title]="status" data-testid="read-along-status">{{ status }}</span>
+      }
+    </div>
+    <input
+      appRange
+      type="range"
+      class="read-along-scrubber"
+      min="0"
+      [max]="controller.duration() || 100"
+      step="1"
+      [value]="controller.currentTime()"
+      [disabled]="controller.loading() || controller.duration() <= 0"
+      (input)="onScrub($event)"
+      aria-label="Audiobook position"
+      data-testid="read-along-scrubber"
+    />
+  </div>
+
+  <span class="read-along-divider" aria-hidden="true"></span>
+
+  <nostos-playback-speed-menu
+    class="read-along-rate"
+    [rate]="controller.rate()"
+    [rates]="controller.availableRates"
+    [step]="controller.rateStep"
+    [min]="controller.rateMin"
+    [max]="controller.rateMax"
+    (rateChange)="controller.setRate($event)"
+    data-testid="read-along-rate"
+  />
+
+  <button
+    appIconButton
+    icon="dots-three"
+    [glyphSize]="18"
+    [nostosMenuTriggerFor]="companionMenu"
+    title="Audiobook options"
+    aria-label="Audiobook options"
+    data-testid="read-along-options"
+  ></button>
+
+  <button
+    appIconButton
+    icon="x"
+    [glyphSize]="18"
+    (click)="controller.stop()"
+    title="Close audiobook player"
+    aria-label="Close audiobook player"
+    data-testid="read-along-stop"
+  ></button>
+</div>
+}
+
+<ng-template #companionMenu>
+  <nostos-menu aria-label="Audiobook options" class="read-along-menu" data-testid="read-along-menu">
+    @if (canMatchPlace()) {
+    <button
+      nostosMenuItem
+      icon="crosshair"
+      [disabled]="controller.loading() || controller.matching()"
+      hint="Jump the ebook to this moment"
+      (triggered)="matchPageToAudio.emit()"
+      data-testid="read-along-match-page"
+    >Match page to audio</button>
+    <button
+      nostosMenuItem
+      icon="headphones"
+      [disabled]="controller.loading() || controller.matching()"
+      hint="Move the audiobook to this page"
+      (triggered)="matchAudioToPage.emit()"
+      data-testid="read-along-match-audio"
+    >Match audio to page</button>
+    <hr nostosMenuSeparator />
+    }
+    @if (hasMultipleEditions()) {
+    <div class="read-along-menu-heading" role="presentation">Audiobook edition</div>
+    <div nostosMenuGroup>
+      @for (edition of editions(); track edition.id) {
+      <button
+        nostosMenuItemRadio
+        [checked]="controller.audioBookId() === edition.id"
+        (triggered)="editionSelected.emit(edition.id)"
+      >{{ editionLabel(edition) }}</button>
+      }
+    </div>
+    <hr nostosMenuSeparator />
+    }
+    <button
+      nostosMenuItem
+      icon="arrow-square-out"
+      hint="Switch to the full audiobook view"
+      (triggered)="openInAudioReader.emit()"
+      data-testid="read-along-open-full"
+    >Open in audiobook player</button>
+  </nostos-menu>
+</ng-template>
+
+@if (controller.loadError(); as error) {
+<div class="read-along-notice" role="alert" data-testid="read-along-error">
+  <span>{{ error }}</span>
+  <button appButton variant="secondary" size="sm" type="button" (click)="controller.retryLoad()" data-testid="read-along-retry">
+    Try again
+  </button>
+  <button appIconButton icon="x" size="xs" (click)="controller.stop()" aria-label="Close audiobook player"></button>
+</div>
+} @else if (controller.notice(); as notice) {
+<div class="read-along-notice" role="status" aria-live="polite" data-testid="read-along-notice">
+  <span>{{ notice }}</span>
+  <button appIconButton icon="x" size="xs" (click)="controller.dismissNotice()" aria-label="Dismiss"></button>
+</div>
+}
