@@ -67,7 +67,7 @@
 - **Readers for every format:** an EPUB reader with adjustable typography, a PDF reader, and an audiobook player with chapters, speed control and a sleep timer.
 - **Highlights and notes on the page:** select text to highlight it, and click a highlight to open its note.
 - **Passages:** save a long stretch of a book, a range of PDF pages or a clip of an audiobook, and read or play it again on its own.
-- **Switch between ebook and audiobook:** if you have both editions, continue in the other one near where you are (needs a speech-to-text provider; otherwise each edition opens where you left it).
+- **Read along & switch editions:** if you have both an ebook and an audiobook of the same work, listen to the audiobook right inside the ebook reader with zero setup — and optionally prepare live EPUB sentence highlighting and automatic page turns with a speech-to-text provider (local Whisper or hosted). See [Read along](docs/read-along.md).
 - **Read aloud:** listen to any EPUB or PDF with your device's voice or a natural voice from a speech server.
 - **Bring your highlights:** import highlights and notes from Kobo, KOReader, a Kindle's `My Clippings.txt` or Readwise — through its export API with an access token, or a CSV export — review them, then add them to the right books.
 
@@ -216,7 +216,7 @@ Nostos/
 
 - **[docs.nostos.page](https://docs.nostos.page):** guides for Nostos Cloud and self-hosting.
 - **[Releases](https://github.com/Christian-Gennari/Nostos/releases):** what's new. How releases are made: [docs/releases.md](docs/releases.md).
-- **Guides in this repo:** [External media](docs/external-media.md) · [Calibre import](docs/calibre-import.md) · [Read aloud](docs/read-aloud.md) · [Content providers](docs/content-providers.md) · [Library portability](docs/cloud/portability.md) · [SelfHosted activation & recovery](docs/selfhosted-activation-recovery.md)
+- **Guides in this repo:** [External media](docs/external-media.md) · [Calibre import](docs/calibre-import.md) · [Read aloud](docs/read-aloud.md) · [Read along](docs/read-along.md) · [Content providers](docs/content-providers.md) · [Library portability](docs/cloud/portability.md) · [SelfHosted activation & recovery](docs/selfhosted-activation-recovery.md)
 - **For developers and agents:** [REST API](Nostos.Backend/_docs/endpoints.md) · [Library skill for agents](.agents/skills/nostos-library/SKILL.md) · [Deployment capabilities](docs/cloud/deployment-modes.md) · [PostgreSQL compatibility](docs/cloud/postgresql-compatibility-spike.md)
 - **History:** completed designs, point-in-time assessments and spikes are kept in [docs/archive](docs/archive/README.md), separate from current docs.
 - **[Security policy](SECURITY.md):** how to report a vulnerability.

@@ -9,6 +9,7 @@ The backend uses ASP.NET Core **Minimal API** pattern. Endpoints are organized a
 api.MapBooksEndpoints(policies);
 if (policies.MapResumableBookUploadEndpoints) api.MapBookUploadEndpoints(policies);
 api.MapAlignmentEndpoints(policies);
+api.MapBookSyncEndpoints(policies);
 api.MapProviderEndpoints(policies);
 api.MapProviderSettingsEndpoints();
 api.MapImportEndpoints();
@@ -50,6 +51,7 @@ MCP all depend on a policy or service the host supplies.
 | Group | Prefix | Notes |
 | --- | --- | --- |
 | Books | `/api/books` | Metadata, progress, locations, file, cover, ISBN lookup, reading-history import (`/api/books/imports`) and alignment anchors |
+| Book sync | `/api/books/{textBookId}/sync/{audioBookId}` | Dense read-along sync map status, opt-in preparation, ETag-cached map download and deletion |
 | Resumable book uploads | `/api/books` | Part-based upload for a book whose file is large; host-gated |
 | Providers | `/api/providers` | Browse external catalogues and start an acquisition |
 | Provider settings | `/api/settings/providers` | Enable/disable sources, including disabled ones |
