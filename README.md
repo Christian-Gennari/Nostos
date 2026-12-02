@@ -33,7 +33,7 @@
 
 ## What is Nostos?
  
- Nostos is an open-source, self-hosted home for people who read and write. It brings physical books, EPUBs, PDFs and audiobooks into one quiet library, keeps saved passages and notes attached to the exact page they came from, and lets you bring quotations into your drafts with verified citations.
+ Nostos is an open-source, self-hosted home for people who read and write. It brings physical books, EPUBs, PDFs and audiobooks into one quiet library, keeps saved passages and notes attached to the page, chapter or timestamp they came from, and lets you bring quotations into your drafts with verified citations.
  
  It connects the whole journey in one place: **Read → Notice → Capture → Return → Write.**
  
