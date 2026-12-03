@@ -155,7 +155,8 @@
 }
 
 @media (max-width: 560px) {
-  .read-along-timeline {
+  .read-along-timeline,
+  .read-along-timeline + .read-along-divider {
     display: none;
   }
 }
