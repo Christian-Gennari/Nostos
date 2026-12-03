@@ -202,6 +202,30 @@ public sealed record BookSyncMapResult(
     string ETag);
 
 /// <summary>
+/// Marker service registered by a host that provides durable artifact storage,
+/// background processing, and database schema for dense audiobook-to-EPUB text
+/// sync. Both <c>GET /api/runtime/capabilities</c> (<c>supportsBookSync</c>)
+/// and <c>MapBookSyncEndpoints</c> consult this single registration so hosts
+/// without it fail closed (no routes mapped, no DB lookup in alignment
+/// fast-path, and no Sync text UI).
+/// </summary>
+public interface IBookSyncAvailability
+{
+}
+
+/// <summary>
+/// Default marker implementation registered by hosts that enable dense book sync.
+/// </summary>
+public sealed class BookSyncEnabled : IBookSyncAvailability
+{
+    public static BookSyncEnabled Instance { get; } = new();
+
+    private BookSyncEnabled()
+    {
+    }
+}
+
+/// <summary>
 /// Fast-path lookup into an existing ready/partial sync map so one-shot
 /// alignment endpoints can answer without calling STT when covered.
 /// </summary>
@@ -222,6 +246,38 @@ public interface IBookSyncMapLookup
         string audioRevision,
         int textGlobalOffset,
         CancellationToken ct = default);
+}
+
+/// <summary>
+/// No-op fast-path lookup used on hosts that do not register
+/// <see cref="IBookSyncAvailability"/>. Returns <c>null</c> without querying
+/// <c>BookSyncAlignments</c>.
+/// </summary>
+public sealed class NoOpBookSyncMapLookup : IBookSyncMapLookup
+{
+    public static NoOpBookSyncMapLookup Instance { get; } = new();
+
+    private NoOpBookSyncMapLookup()
+    {
+    }
+
+    public Task<SyncMapCue?> TryLocateAudioToTextAsync(
+        AudioBookModel audio,
+        EBookModel text,
+        string audioRevision,
+        string textRevision,
+        double positionSeconds,
+        CancellationToken ct = default) =>
+        Task.FromResult<SyncMapCue?>(null);
+
+    public Task<double?> TryLocateTextToAudioAsync(
+        EBookModel text,
+        AudioBookModel audio,
+        string textRevision,
+        string audioRevision,
+        int textGlobalOffset,
+        CancellationToken ct = default) =>
+        Task.FromResult<double?>(null);
 }
 
 public interface IBookSyncService

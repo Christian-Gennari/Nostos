@@ -79,6 +79,7 @@ import {
   readPassageMark,
   writePassageMark,
 } from './passage/passage-mark';
+import { DeploymentCapabilitiesService } from '../core/services/deployment-capabilities.service';
 import { FeedbackLinkService } from '../core/services/feedback-link.service';
 import { AssistantContextService } from '../ui/assistant/assistant-context.service';
 import { AssistantService } from '../ui/assistant/assistant.service';
@@ -318,11 +319,12 @@ export class ReaderShell implements OnInit, OnDestroy {
     });
 
     // Keep ReadAlongController bound to the open ebook so dense EPUB sync maps
-    // load automatically when already prepared and reset on book switch.
+    // load automatically when the host advertises supportsBookSync and a map
+    // is already prepared, and stay dark on hosts without book sync.
     effect(() => {
       const bookId = this.book()?.id ?? null;
-      const isEpub = this.fileType() === 'epub';
-      untracked(() => this.readAlong.bindTextBook(bookId, isEpub));
+      const canSync = this.canSyncReadAlongText();
+      untracked(() => this.readAlong.bindTextBook(bookId, canSync));
     });
 
     // Drive live EPUB sentence highlighting and auto page-turns from the active
@@ -661,6 +663,7 @@ export class ReaderShell implements OnInit, OnDestroy {
 
   // --- Read along (companion audiobook inside ebook reader) ---
 
+  private readonly deploymentCapabilities = inject(DeploymentCapabilitiesService);
   readonly readAlong = inject(ReadAlongController);
   private pendingReadAlongRequest: { audioBookId: string; startAt: number | null } | null = null;
   private observedReadAlongKey: string | null | undefined;
@@ -682,6 +685,15 @@ export class ReaderShell implements OnInit, OnDestroy {
       !this.loadError() &&
       (this.fileType() === 'epub' || this.fileType() === 'pdf') &&
       this.companionAudiobooks().length > 0,
+  );
+
+  /**
+   * Dense audiobook-to-EPUB text sync is offered only on EPUBs when the server
+   * explicitly advertises `supportsBookSync: true`; hosts without it fail
+   * closed to Phase 1 companion playback + one-tap matching.
+   */
+  readonly canSyncReadAlongText = computed(
+    () => this.fileType() === 'epub' && this.deploymentCapabilities.supportsBookSync(),
   );
 
   readonly canFollowAlongInEbook = computed(

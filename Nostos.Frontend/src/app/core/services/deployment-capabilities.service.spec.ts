@@ -123,6 +123,7 @@ describe('DeploymentCapabilitiesService', () => {
     expect(service.isSelfHosted()).toBe(false);
     expect(service.supportsExternalMediaLibraries()).toBe(false);
     expect(service.supportsCalibre()).toBe(false);
+    expect(service.supportsBookSync()).toBe(false);
     expect(service.accountManagementUrl()).toBeNull();
 
     const pendingPromise = firstValueFrom(service.get());
@@ -178,6 +179,7 @@ describe('DeploymentCapabilitiesService', () => {
     expect(service.supportsResumableBookUploads()).toBe(true);
     expect(service.supportsMcpConnectedApps()).toBe(true);
     expect(service.supportsCarrelDevices()).toBe(true);
+    expect(service.supportsBookSync()).toBe(false);
     expect(service.accountManagementUrl()).toBe('https://nostos.page/account');
     expect(service.feedbackUrl()).toBe('https://nostos.page/feedback?from=settings');
   });
@@ -216,6 +218,7 @@ describe('DeploymentCapabilitiesService', () => {
       usageMeteringAvailable: false,
       supportsExternalMediaLibraries: true,
       supportsCalibreImport: true,
+      supportsBookSync: true,
     });
 
     await retryPromise;
@@ -227,5 +230,6 @@ describe('DeploymentCapabilitiesService', () => {
     expect(service.supportsExternalMediaLibraries()).toBe(true);
     expect(service.supportsCalibreImport()).toBe(true);
     expect(service.supportsCalibre()).toBe(true);
+    expect(service.supportsBookSync()).toBe(true);
   });
 });

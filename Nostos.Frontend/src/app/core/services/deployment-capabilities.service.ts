@@ -103,6 +103,9 @@ export class DeploymentCapabilitiesService {
   readonly supportsCarrelDevices = computed(
     () => this._capabilities()?.supportsCarrelDevices === true,
   );
+  readonly supportsBookSync = computed(
+    () => this._capabilities()?.supportsBookSync === true,
+  );
 
   get(refresh = false): Observable<DeploymentCapabilities> {
     if (refresh || !this.capabilities$) {

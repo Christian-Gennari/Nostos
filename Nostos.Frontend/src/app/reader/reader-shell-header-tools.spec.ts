@@ -4,6 +4,7 @@ import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angul
 import { BehaviorSubject, of, throwError } from 'rxjs';
 
 import { ReaderShell } from './reader-shell.component';
+import { EpubReader } from './epub-reader/epub-reader.component';
 import { PdfReader } from './pdf-reader/pdf-reader.component';
 import { AudioReader } from './audio-reader/audio-reader.component';
 import { BooksService } from '../core/services/books.service';
@@ -20,6 +21,24 @@ import { BrainTopicSuggestionsService } from '../brain/brain-topic-suggestions.s
 @Component({ standalone: true, template: '' })
 class BlankComponent {}
 
+@Component({ selector: 'app-epub-reader', standalone: true, template: '' })
+class EpubReaderStub {
+  bookId = input.required<string>();
+  book = input<unknown>(null);
+  highlightColour = input<unknown>(null);
+  notes = input<unknown>(null);
+  noteCreated = output<unknown>();
+  noteLocated = output<unknown>();
+  selectionCaptured = output<unknown>();
+  selectionAnchored = output<unknown>();
+  selectionTouchRect = output<unknown>();
+  selectionDismissed = output<void>();
+  commitFailed = output<unknown>();
+  exitRequested = output<void>();
+  searchRequested = output<void>();
+  surfaceInteracted = output<void>();
+  highlightActivated = output<unknown>();
+}
 
 @Component({ selector: 'app-pdf-reader', standalone: true, template: '' })
 class PdfReaderStub {
@@ -44,6 +63,15 @@ class AudioReaderStub {
   book = input<unknown>(null);
   contentsRequested = output<void>();
 }
+
+const epubBook = {
+  id: 'book-1',
+  title: 'An EPUB book',
+  type: 'epub',
+  hasFile: true,
+  fileName: 'book-1.epub',
+  lastLocation: null,
+};
 
 const pdfBook = {
   id: 'book-1',
@@ -115,9 +143,9 @@ describe('ReaderShell header tools', () => {
     const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
 
     TestBed.overrideComponent(ReaderShell, {
-      remove: { imports: [PdfReader, AudioReader], providers: [BrainTopicSuggestionsService] },
+      remove: { imports: [EpubReader, PdfReader, AudioReader], providers: [BrainTopicSuggestionsService] },
       add: {
-        imports: [PdfReaderStub, AudioReaderStub],
+        imports: [EpubReaderStub, PdfReaderStub, AudioReaderStub],
         // The notes panel's topic suggestions talk to Ask Nostos; not under test here.
         providers: [{ provide: BrainTopicSuggestionsService, useValue: { namesFor: () => [], stateFor: () => 'off' } }],
       },
@@ -350,5 +378,22 @@ describe('ReaderShell header tools', () => {
       'Continue in the ebook',
       'Send feedback',
     ]);
+  });
+
+  it('keeps dense read-along text sync off when the host does not advertise supportsBookSync', async () => {
+    const cloudFixture = await render(epubBook);
+    expect(cloudFixture.componentInstance.canSyncReadAlongText()).toBe(false);
+    cloudFixture.destroy();
+  });
+
+  it('enables dense read-along text sync on EPUB (not PDF) when supportsBookSync is true', async () => {
+    capabilities = { ...selfHostedCapabilities, supportsBookSync: true };
+    const selfHostedPdf = await render(pdfBook);
+    expect(selfHostedPdf.componentInstance.canSyncReadAlongText()).toBe(false);
+    selfHostedPdf.destroy();
+
+    const selfHostedEpub = await render(epubBook);
+    expect(selfHostedEpub.componentInstance.canSyncReadAlongText()).toBe(true);
+    selfHostedEpub.destroy();
   });
 });

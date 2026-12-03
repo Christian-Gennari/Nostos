@@ -295,6 +295,9 @@ public sealed class BookSyncService(
         string audioRevision,
         CancellationToken ct)
     {
+        if (artifactStorage is NoOpBookSyncArtifactStorage)
+            return null;
+
         var row = await db.BookSyncAlignments
             .AsNoTracking()
             .FirstOrDefaultAsync(

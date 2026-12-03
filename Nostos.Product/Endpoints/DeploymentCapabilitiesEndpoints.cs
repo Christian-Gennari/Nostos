@@ -33,7 +33,8 @@ public static class DeploymentCapabilitiesEndpoints
                 services.GetService<IServiceProviderIsService>()?.IsService(typeof(IMcpConnectedApps)) == true,
                 services.GetService<ICalibreLibraryAvailability>(),
                 services.GetService<ICalibreUploadAvailability>(),
-                services.GetService<Nostos.Backend.Services.Carrel.CarrelSyncService>() is not null)))
+                services.GetService<Nostos.Backend.Services.Carrel.CarrelSyncService>() is not null,
+                services.GetService<Nostos.Product.Alignment.IBookSyncAvailability>() is not null)))
             .AllowAnonymous()
             // Configuration and service registrations only; it never opens the
             // library database. A page reloaded during an activation cutover
@@ -51,7 +52,8 @@ public static class DeploymentCapabilitiesEndpoints
         bool mcpConnectedApps = false,
         ICalibreLibraryAvailability? calibre = null,
         ICalibreUploadAvailability? calibreUpload = null,
-        bool carrelDevices = false) =>
+        bool carrelDevices = false,
+        bool bookSync = false) =>
         new(
             DeploymentMode: deployment.Mode.ToString(),
             RequiresAuthentication: deployment.Capabilities.RequiresAuthentication,
@@ -114,7 +116,12 @@ public static class DeploymentCapabilitiesEndpoints
             SupportsMcpConnectedApps: mcpConnectedApps,
             // The Carrel Sync Protocol (WP8): a host that registered the
             // device store answers /carrel/v1 and shows Settings → Devices.
-            SupportsCarrelDevices: carrelDevices);
+            SupportsCarrelDevices: carrelDevices,
+            // Dense audiobook-to-EPUB live text sync (#1842/#1843): advertised
+            // by the exact same IBookSyncAvailability registration that maps
+            // /api/books/{text}/sync/{audio}/*. Hosts without it keep Phase 1
+            // companion playback and one-tap matching while hiding Sync text.
+            SupportsBookSync: bookSync);
 }
 
 public sealed record DeploymentCapabilitiesResponse(
@@ -155,4 +162,11 @@ public sealed record DeploymentCapabilitiesResponse(
     /// The Carrel Sync Protocol (WP8) is available: devices can pair, and
     /// Settings shows the Devices section. Absent/false hides both.
     /// </summary>
-    bool SupportsCarrelDevices = false);
+    bool SupportsCarrelDevices = false,
+    /// <summary>
+    /// Dense audiobook-to-EPUB live text sync (#1842/#1843) is served here:
+    /// the host maps <c>/api/books/{text}/sync/{audio}/*</c>, persists sync
+    /// map artifacts, and runs background alignment. Absent/false hides Sync
+    /// text while keeping companion audiobook playback available.
+    /// </summary>
+    bool SupportsBookSync = false);

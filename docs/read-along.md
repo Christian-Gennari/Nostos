@@ -38,7 +38,9 @@ read, so closing either view leaves both books right where you stopped.
 ## Live EPUB text sync
 
 Live text sync is opt-in per book pair and never runs automatically when you
-open a book.
+open a book. It is offered on hosts that advertise `supportsBookSync: true` in
+`GET /api/runtime/capabilities` (SelfHosted); hosts without it keep the
+companion audiobook player and one-tap matching while hiding **Sync text**.
 
 1. Open an EPUB and start **Listen along**.
 2. Open the companion bar's options menu (`⋯`) and choose **Sync text**.

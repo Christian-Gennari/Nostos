@@ -20,10 +20,17 @@ public static class BookSyncEndpoints
         int? PrioritySpineIndex = null,
         bool Force = false);
 
-    public static IEndpointRouteBuilder MapBookSyncEndpoints(
+    /// <summary>
+    /// Maps the dense read-along sync routes only when the host registered
+    /// <see cref="IBookSyncAvailability"/>; returns whether routes were mapped.
+    /// </summary>
+    public static bool MapBookSyncEndpoints(
         this IEndpointRouteBuilder routes,
         NostosProductEndpointPolicies? policies = null)
     {
+        if (routes.ServiceProvider.GetService<IBookSyncAvailability>() is null)
+            return false;
+
         policies ??= NostosProductEndpointPolicies.None;
 
         var readGroup = routes.MapGroup("/api/books");
@@ -39,7 +46,7 @@ public static class BookSyncEndpoints
 
         mutateGroup.MapPost("/{textBookId:guid}/sync/{audioBookId:guid}/prepare", PrepareAsync);
 
-        return routes;
+        return true;
     }
 
     private static async Task<IResult> GetStatusAsync(

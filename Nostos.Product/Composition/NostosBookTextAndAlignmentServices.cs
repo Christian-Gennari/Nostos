@@ -46,7 +46,12 @@ internal static class NostosBookTextAndAlignmentServices
         services.TryAddScoped<ISyncMapGenerator, SttSyncMapGenerator>();
         services.AddScoped<BookSyncService>();
         services.TryAddScoped<IBookSyncService>(sp => sp.GetRequiredService<BookSyncService>());
-        services.TryAddScoped<IBookSyncMapLookup>(sp => sp.GetRequiredService<BookSyncService>());
+        // Only query BookSyncAlignments on the one-shot alignment fast-path when
+        // the host opted into dense book sync; otherwise stay a zero-DB no-op.
+        services.TryAddScoped<IBookSyncMapLookup>(sp =>
+            sp.GetService<IBookSyncAvailability>() is not null
+                ? sp.GetRequiredService<BookSyncService>()
+                : NoOpBookSyncMapLookup.Instance);
         services.TryAddScoped<IAlignmentService, AlignmentService>();
         services.TryAddScoped<IAlignmentTranscriber, VoiceAlignmentTranscriber>();
 

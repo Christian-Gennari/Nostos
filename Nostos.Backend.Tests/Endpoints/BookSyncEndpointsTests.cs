@@ -32,6 +32,13 @@ public sealed class BookSyncEndpointsTests
         using var harness = new Harness();
         using var client = harness.Client();
 
+        var capsRes = await client.GetAsync("/api/runtime/capabilities");
+        capsRes.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var doc = JsonDocument.Parse(await capsRes.Content.ReadAsStringAsync()))
+        {
+            doc.RootElement.GetProperty("supportsBookSync").GetBoolean().Should().BeTrue();
+        }
+
         var (epubId, audioId) = await SeedPairAsync(client, harness);
 
         // 1. Initial status is NotStarted

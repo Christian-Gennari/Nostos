@@ -1663,7 +1663,10 @@ changes that collide with another book return `duplicate_identifier`.
 
 ## Book Sync — `/api/books/{textBookId}/sync/{audioBookId}`
 
-Dense audiobook-to-EPUB read-along sync map endpoints. Both `textBookId` (an
+Dense audiobook-to-EPUB read-along sync map endpoints. Mapped only on hosts that
+register `IBookSyncAvailability` (advertised as `supportsBookSync: true` in
+`GET /api/runtime/capabilities`); hosts without it return `404` and omit the
+fast-path database lookup during one-shot alignment. Both `textBookId` (an
 EPUB ebook) and `audioBookId` (an audiobook) must exist and belong to the same
 work (`WorkId`). Pair validation returns `400 sync_invalid_request`, `404
 alignment_book_not_found`, or `422` (`alignment_target_not_epub`,

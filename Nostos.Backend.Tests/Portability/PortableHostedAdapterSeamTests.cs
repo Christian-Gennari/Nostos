@@ -164,6 +164,27 @@ public sealed class PortableHostedAdapterSeamTests
 
         using var capabilities = await client.GetAsync(DeploymentCapabilitiesEndpoints.Route);
         capabilities.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var doc = System.Text.Json.JsonDocument.Parse(await capabilities.Content.ReadAsStringAsync()))
+        {
+            doc.RootElement.GetProperty("supportsBookSync").GetBoolean().Should().BeFalse();
+        }
+
+        // Dense book sync fails closed when the host does not register IBookSyncAvailability:
+        // no routes mapped (404) and alignment fast-path resolves to the zero-DB no-op lookup.
+        var textId = Guid.NewGuid();
+        var audioId = Guid.NewGuid();
+        using var syncStatus = await client.GetAsync($"/api/books/{textId}/sync/{audioId}/status");
+        syncStatus.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        using var syncPrepare = await client.PostAsync(
+            $"/api/books/{textId}/sync/{audioId}/prepare",
+            new StringContent("{}", Encoding.UTF8, "application/json"));
+        syncPrepare.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        using (var scope = app.Services.CreateScope())
+        {
+            scope.ServiceProvider
+                .GetRequiredService<Nostos.Product.Alignment.IBookSyncMapLookup>()
+                .Should().BeSameAs(Nostos.Product.Alignment.NoOpBookSyncMapLookup.Instance);
+        }
 
         using var preflight = await client.PostAsync(
             "/api/portability/migration/preflight",

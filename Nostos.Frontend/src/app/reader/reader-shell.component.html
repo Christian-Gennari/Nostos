@@ -447,7 +447,7 @@
     [editions]="companionAudiobooks()"
     [resting]="immersiveReader() && !chromeShown()"
     [canMatchPlace]="fileType() === 'epub' || fileType() === 'pdf'"
-    [canSyncText]="fileType() === 'epub'"
+    [canSyncText]="canSyncReadAlongText()"
     (editionSelected)="selectReadAlongEdition($event)"
     (matchPageToAudio)="matchPageToAudio()"
     (matchAudioToPage)="matchAudioToPage()"

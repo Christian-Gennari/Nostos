@@ -49,6 +49,8 @@ public static class SelfHostedPathsAndStorageComposition
         services.AddScoped<
             Nostos.Product.Alignment.IBookSyncArtifactStorage,
             Nostos.Backend.Services.Alignment.FileBookSyncArtifactStorage>();
+        services.AddSingleton<Nostos.Product.Alignment.IBookSyncAvailability>(
+            Nostos.Product.Alignment.BookSyncEnabled.Instance);
         services.AddScoped<IBookTextIngestionScheduler, BookTextIngestionScheduler>();
         // Scheduling a book wakes the in-process ingestion worker instead of it polling.
         services.AddSingleton<BookTextWorkSignal>();

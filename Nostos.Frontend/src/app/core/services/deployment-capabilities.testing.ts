@@ -117,6 +117,9 @@ export function createDeploymentCapabilitiesServiceMock(
   const supportsCarrelDevices = computed(
     () => _capabilities()?.supportsCarrelDevices === true,
   );
+  const supportsBookSync = computed(
+    () => _capabilities()?.supportsBookSync === true,
+  );
 
   const get = vi.fn((refresh = false): Observable<DeploymentCapabilities> =>
     defer(() => {
@@ -174,6 +177,7 @@ export function createDeploymentCapabilitiesServiceMock(
     supportsResumableBookUploads,
     supportsMcpConnectedApps,
     supportsCarrelDevices,
+    supportsBookSync,
     get,
     peek,
     setCapabilities: (capabilities: DeploymentCapabilities | null) => {
