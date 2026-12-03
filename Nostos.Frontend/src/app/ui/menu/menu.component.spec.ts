@@ -10,9 +10,19 @@ import { NOSTOS_MENU } from './menu.component';
     <button type="button" id="trigger" [nostosMenuTriggerFor]="more">More</button>
     <ng-template #more>
       <nostos-menu>
+        <div nostosMenuLabel>Actions</div>
         <button nostosMenuItem icon="pencil-simple" (triggered)="log.push('edit')">Edit</button>
         <button nostosMenuItem [disabled]="true" (triggered)="log.push('locked')">Locked</button>
         <hr nostosMenuSeparator />
+        <button
+          nostosMenuItem
+          icon="arrow-square-out"
+          trailingIcon="arrow-right"
+          hint="Opens in another view"
+          (triggered)="log.push('switch')"
+        >
+          Switch
+        </button>
         <button nostosMenuItem icon="trash" tone="danger" (triggered)="log.push('remove')">
           Remove
         </button>
@@ -50,7 +60,12 @@ describe('Menu', () => {
 
     expect(menu()?.getAttribute('role')).toBe('menu');
     expect(trigger().getAttribute('aria-expanded')).toBe('true');
-    expect(items().map((item) => item.textContent?.trim())).toEqual(['Edit', 'Locked', 'Remove']);
+    expect(items().map((item) => item.querySelector('.nostos-menu-item__label')?.textContent?.trim())).toEqual([
+      'Edit',
+      'Locked',
+      'Switch',
+      'Remove',
+    ]);
     expect(items().every((item) => item.getAttribute('role') === 'menuitem')).toBe(true);
   });
 
@@ -76,11 +91,20 @@ describe('Menu', () => {
     expect(fixture.componentInstance.log).toEqual([]);
   });
 
-  it('marks a destructive item and renders its icon and the separator', () => {
+  it('marks a destructive item and renders icons, trailing icon, section label, and separator', () => {
     trigger().click();
     fixture.detectChanges();
 
-    expect(items()[2].classList).toContain('nostos-menu-item--danger');
+    const sectionLabel = document.querySelector('.nostos-menu-label');
+    expect(sectionLabel?.textContent?.trim()).toBe('Actions');
+    expect(sectionLabel?.getAttribute('role')).toBe('presentation');
+
+    expect(items()[2].classList).toContain('nostos-menu-item--with-hint');
+    expect(items()[2].classList).toContain('nostos-menu-item--with-trailing');
+    expect(items()[2].querySelector('.nostos-menu-item__icon')).toBeTruthy();
+    expect(items()[2].querySelector('.nostos-menu-item__trailing')).toBeTruthy();
+
+    expect(items()[3].classList).toContain('nostos-menu-item--danger');
     expect(items()[0].querySelector('nostos-icon')).toBeTruthy();
     expect(items()[1].querySelector('nostos-icon')).toBeNull();
     expect(document.querySelector('hr.nostos-menu-separator')?.getAttribute('role')).toBe('separator');

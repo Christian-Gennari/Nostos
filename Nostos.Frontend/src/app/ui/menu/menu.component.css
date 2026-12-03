@@ -87,9 +87,26 @@
   white-space: normal;
 }
 
-.nostos-menu-item--with-hint nostos-icon {
+.nostos-menu-item--with-hint.nostos-menu-item--with-trailing {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.nostos-menu-item--with-hint > .nostos-menu-item__icon {
   grid-row: 1 / span 2;
   margin-top: 1px;
+}
+
+.nostos-menu-item .nostos-menu-item__trailing {
+  margin-inline-start: auto;
+  color: var(--color-text-muted);
+}
+
+.nostos-menu-item--with-hint > .nostos-menu-item__trailing {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  align-self: center;
+  margin-top: 0;
+  margin-inline-start: 0.25rem;
 }
 
 .nostos-menu-item--with-hint .nostos-menu-item__label,
@@ -135,6 +152,21 @@
   margin: 4px 0;
   border: 0;
   background: var(--border-color);
+}
+
+/* Quiet section heading inside a grouped menu: sentence case at a readable
+   size on --color-text-muted (same 4.5:1 floor as .side-nav .section-label). */
+.nostos-menu-label {
+  padding: 0.35rem 0.65rem 0.2rem;
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+  font-weight: var(--fw-medium);
+  line-height: 1.3;
+  user-select: none;
+}
+
+.nostos-menu-label:first-child {
+  padding-top: 0.25rem;
 }
 
 @media (pointer: coarse) {

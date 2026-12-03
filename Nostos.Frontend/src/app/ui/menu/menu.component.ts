@@ -88,14 +88,18 @@ export class MenuComponent {}
     '[attr.type]': 'isLink ? null : "button"',
     '[class.nostos-menu-item--danger]': "tone() === 'danger'",
     '[class.nostos-menu-item--with-hint]': '!!hint()',
+    '[class.nostos-menu-item--with-trailing]': '!!trailingIcon()',
   },
   template: `
     @if (icon(); as name) {
-      <nostos-icon [name]="name" [size]="16" />
+      <nostos-icon class="nostos-menu-item__icon" [name]="name" [size]="16" />
     }
     <span class="nostos-menu-item__label"><ng-content /></span>
     @if (hint(); as text) {
       <span class="nostos-menu-item__hint">{{ text }}</span>
+    }
+    @if (trailingIcon(); as name) {
+      <nostos-icon class="nostos-menu-item__trailing" [name]="name" [size]="14" />
     }
   `,
 })
@@ -103,6 +107,8 @@ export class MenuItemComponent {
   /** A link row (`<a nostosMenuItem href>`) keeps its own navigation. */
   protected readonly isLink = inject(ElementRef).nativeElement.tagName === 'A';
   readonly icon = input<NostosIconName | null>(null);
+  /** Quiet trailing glyph (e.g. an arrow for actions that leave the current view). */
+  readonly trailingIcon = input<NostosIconName | null>(null);
   readonly tone = input<MenuItemTone>('default');
   /**
    * A second, quieter line under the label, for a menu whose labels alone do
@@ -179,6 +185,17 @@ export class MenuGroupDirective {}
   host: { class: 'nostos-menu-separator', role: 'separator' },
 })
 export class MenuSeparatorDirective {}
+
+/**
+ * Quiet section heading inside a menu (`role="presentation"` so arrow-key
+ * navigation moves straight between actionable items).
+ */
+@Directive({
+  selector: '[nostosMenuLabel]',
+  standalone: true,
+  host: { class: 'nostos-menu-label', role: 'presentation' },
+})
+export class MenuSectionLabelDirective {}
 
 /** Opens a `nostos-menu` template from any native button. */
 @Directive({
@@ -308,5 +325,6 @@ export const NOSTOS_MENU = [
   MenuItemRadioComponent,
   MenuGroupDirective,
   MenuSeparatorDirective,
+  MenuSectionLabelDirective,
   MenuTriggerDirective,
 ] as const;
