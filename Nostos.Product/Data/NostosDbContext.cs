@@ -35,6 +35,7 @@ public class NostosDbContext : DbContext
 
     public DbSet<BookModel> Books => Set<BookModel>();
     public DbSet<AlignmentAnchorModel> AlignmentAnchors => Set<AlignmentAnchorModel>();
+    public DbSet<BookSyncAlignmentModel> BookSyncAlignments => Set<BookSyncAlignmentModel>();
     public DbSet<WorkModel> Works => Set<WorkModel>();
     public DbSet<WritingModel> Writings => Set<WritingModel>();
     public DbSet<WritingNoteModel> WritingNotes => Set<WritingNoteModel>();

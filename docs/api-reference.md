@@ -1661,6 +1661,133 @@ changes that collide with another book return `duplicate_identifier`.
 
 ---
 
+## Book Sync — `/api/books/{textBookId}/sync/{audioBookId}`
+
+Dense audiobook-to-EPUB read-along sync map endpoints. Mapped only on hosts that
+register `IBookSyncAvailability` (advertised as `supportsBookSync: true` in
+`GET /api/runtime/capabilities`); hosts without it return `404` and omit the
+fast-path database lookup during one-shot alignment. Both `textBookId` (an
+EPUB ebook) and `audioBookId` (an audiobook) must exist and belong to the same
+work (`WorkId`). Pair validation returns `400 sync_invalid_request`, `404
+alignment_book_not_found`, or `422` (`alignment_target_not_epub`,
+`alignment_source_not_audio`, `alignment_work_mismatch`).
+
+### `GET /api/books/{textBookId}/sync/{audioBookId}/status`
+
+Return the current sync state for an ebook + audiobook pair.
+
+**Response:** `200 OK`
+
+```json
+{
+  "status": "NotStarted|Queued|Processing|Partial|Ready|Failed",
+  "stale": false,
+  "sttAvailable": true,
+  "completedChunks": 4,
+  "totalChunks": 12,
+  "cueCount": 318,
+  "coverageRatio": 0.94,
+  "etag": "opaque-revision-tag-or-null",
+  "errorCode": null,
+  "errorMessage": null,
+  "updatedAtUtc": "2026-12-02T20:00:00Z",
+  "completedAtUtc": null
+}
+```
+
+- `stale` is `true` when either edition's underlying file revision or the
+  sync generator version has changed since the map was built.
+- `Partial` indicates at least one chunk has been aligned and saved; clients
+  can already fetch the map and highlight cues while remaining chunks process.
+
+### `POST /api/books/{textBookId}/sync/{audioBookId}/prepare`
+
+Opt in to preparing (or regenerating) a dense sync map in the background.
+Protected by `IAiAccessPolicy` and the host's expensive-mutation rate limit
+policy when configured.
+
+**Body (all fields optional):**
+
+```json
+{
+  "priorityAudioSeconds": 420.5,
+  "prioritySpineIndex": 3,
+  "force": false
+}
+```
+
+- `priorityAudioSeconds` / `prioritySpineIndex` hint which part of the book to
+  align first so live highlighting starts near the reader's current location.
+- `force: true` regenerates even if an up-to-date `Ready` map already exists.
+
+**Responses:**
+
+| Status | Meaning |
+| --- | --- |
+| `202 Accepted` | Preparation queued or already in progress (`BookSyncStatusDto` body) |
+| `200 OK` | An up-to-date `Ready` map already exists and `force` was `false` (`BookSyncStatusDto` body) |
+| `403 Forbidden` | Host AI access policy disallows alignment transcription (`stt_access_denied`) |
+| `422 Unprocessable Entity` | Pair validation failed (wrong book type, work mismatch, or non-EPUB ebook) |
+| `503 Service Unavailable` | No speech-to-text provider is configured/available |
+
+### `GET /api/books/{textBookId}/sync/{audioBookId}/map`
+
+Download the latest serialized sync map (`Partial` or `Ready`).
+
+**Headers:**
+- Response sets `ETag: "<etag>"` and `Cache-Control: private, no-cache`.
+- Send `If-None-Match: "<etag>"` (strong or `W/` weak form) to poll
+  incrementally during `Partial` preparation; unchanged maps answer `304 Not
+  Modified`.
+
+**Responses:**
+- `200 OK` with `SyncMapDocument`:
+
+```json
+{
+  "version": 1,
+  "textBookId": "guid",
+  "audioBookId": "guid",
+  "textRevision": "string",
+  "audioRevision": "string",
+  "generatorVersion": "nostos-sync-v1",
+  "isPartial": false,
+  "totalAudioSeconds": 28410.5,
+  "coverageRatio": 0.96,
+  "cues": [
+    {
+      "startMs": 12400,
+      "endMs": 16850,
+      "spineIndex": 2,
+      "resourceHref": "OEBPS/chapter1.xhtml",
+      "startOffset": 0,
+      "endOffset": 74,
+      "globalStartOffset": 1420,
+      "globalEndOffset": 1494,
+      "confidence": 0.97
+    }
+  ],
+  "gaps": [
+    {
+      "startMs": 0,
+      "endMs": 12400,
+      "reason": "unaligned"
+    }
+  ]
+}
+```
+
+- `304 Not Modified` when `If-None-Match` matches the current `ETag`.
+- `404 sync_map_not_found` when no map has been built yet (or preparation has
+  not produced its first chunk).
+
+### `DELETE /api/books/{textBookId}/sync/{audioBookId}`
+
+Delete the sync metadata row and compressed sync map artifact for the pair.
+Idempotent: deleting a pair with no map still returns `204 No Content`.
+
+---
+
 ## Error Handling
 
 Errors come in four shapes, and a client should be ready for all of them.

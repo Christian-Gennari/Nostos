@@ -63,7 +63,7 @@ public sealed class TopicKindsMigrationTests : IDisposable
         await using (var db = new NostosDbContext(options))
         {
             await db.GetService<IMigrator>().MigrateAsync(PreviousMigration);
-            (await db.Database.GetPendingMigrationsAsync()).Should().Equal(migrationId);
+            (await db.Database.GetPendingMigrationsAsync()).Should().StartWith(migrationId);
         }
 
         (await TableExistsAsync(path, "TopicKinds")).Should().BeFalse();
@@ -76,7 +76,7 @@ public sealed class TopicKindsMigrationTests : IDisposable
         await using (var db = new NostosDbContext(options))
         {
             await db.GetService<IMigrator>().MigrateAsync(migrationId);
-            (await db.Database.GetPendingMigrationsAsync()).Should().BeEmpty();
+            (await db.Database.GetPendingMigrationsAsync()).Should().NotContain(migrationId);
         }
 
         (await TableExistsAsync(path, "TopicKinds")).Should().BeTrue();

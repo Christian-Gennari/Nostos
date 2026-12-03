@@ -259,6 +259,18 @@ public sealed class DeploymentConfigurationTests
             .HostedBrowserIntegrationEnabled.Should().BeFalse();
     }
 
+    [Fact]
+    public void Book_sync_is_advertised_only_when_the_host_registers_availability()
+    {
+        var cloud = DeploymentDescriptor.For(DeploymentMode.Cloud);
+        var selfHosted = DeploymentDescriptor.For(DeploymentMode.SelfHosted);
+
+        DeploymentCapabilitiesEndpoints.ToResponse(cloud).SupportsBookSync.Should().BeFalse();
+        DeploymentCapabilitiesEndpoints.ToResponse(selfHosted).SupportsBookSync.Should().BeFalse();
+        DeploymentCapabilitiesEndpoints.ToResponse(cloud, bookSync: true).SupportsBookSync.Should().BeTrue();
+        DeploymentCapabilitiesEndpoints.ToResponse(selfHosted, bookSync: true).SupportsBookSync.Should().BeTrue();
+    }
+
     private static IConfiguration BuildConfiguration(string mode, string? accountManagementUrl = null)
     {
         var values = new Dictionary<string, string?>

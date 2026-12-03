@@ -429,6 +429,9 @@ public sealed class PortableCompletenessInventoryTests
             ["AlignmentAnchorModel"] = ExcludedEntity(
                 "Derived audiobook/ebook alignment anchors, bound to exact file revisions and rebuilt on demand by transcription; regeneratable state rather than portable library content."),
 
+            ["BookSyncAlignmentModel"] = ExcludedEntity(
+                "Derived dense audiobook/EPUB sync map job state and metadata, bound to exact file revisions and regenerated on demand; regeneratable state rather than portable library content."),
+
             ["WritingCitationModel"] = ExcludedEntity(
                 "Derived index of the notes a writing cites (issue #1162), rebuilt from the writing's portable Content on every save and on import; regeneratable state rather than portable library content, and the verifier never counts it."),
 

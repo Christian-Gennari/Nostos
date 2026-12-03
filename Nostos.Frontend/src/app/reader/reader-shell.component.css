@@ -184,7 +184,8 @@
    overlay (immersive), it clears the safe area and the pager. It keeps that
    place while the chrome rests (the transport fades out with it, see
    `resting`), so it never moves under a thumb. */
-.reader-layout.immersive app-read-aloud-bar {
+.reader-layout.immersive app-read-aloud-bar,
+.reader-layout.immersive app-read-along-bar {
   bottom: calc(64px + 0.75rem + env(safe-area-inset-bottom, 0px));
 }
 /* On a wide screen the pager (40rem, centred) leaves room beside it for the
@@ -192,7 +193,8 @@
    last lines of the page. Narrower, it rises above the pager. It takes the
    left side: the right corner of the strip is Ask Nostos's. */
 @media (min-width: 1480px) {
-  .reader-layout.immersive app-read-aloud-bar {
+  .reader-layout.immersive app-read-aloud-bar,
+  .reader-layout.immersive app-read-along-bar {
     left: 1.5rem;
     right: auto;
     bottom: 5px;

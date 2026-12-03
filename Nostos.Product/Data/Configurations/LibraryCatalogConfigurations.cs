@@ -108,6 +108,61 @@ internal sealed class AlignmentAnchorModelConfiguration : IEntityTypeConfigurati
     }
 }
 
+// --- DERIVED DENSE AUDIOBOOK / EPUB SYNC MAPS ---
+// One active sync alignment row per (TextBookId, AudioBookId) pair.
+// Cascade deletes remove it when either edition is deleted.
+// Derived and excluded from portable library state.
+internal sealed class BookSyncAlignmentModelConfiguration : IEntityTypeConfiguration<BookSyncAlignmentModel>
+{
+    public void Configure(EntityTypeBuilder<BookSyncAlignmentModel> builder)
+    {
+        builder.HasKey(s => s.Id);
+
+        builder.HasOne(s => s.TextBook)
+            .WithMany()
+            .HasForeignKey(s => s.TextBookId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasOne(s => s.AudioBook)
+            .WithMany()
+            .HasForeignKey(s => s.AudioBookId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.Property(s => s.TextRevision)
+            .IsRequired()
+            .HasMaxLength(512);
+
+        builder.Property(s => s.AudioRevision)
+            .IsRequired()
+            .HasMaxLength(128);
+
+        builder.Property(s => s.GeneratorVersion)
+            .IsRequired()
+            .HasMaxLength(64);
+
+        builder.Property(s => s.Status)
+            .HasConversion<string>()
+            .IsRequired()
+            .HasMaxLength(32);
+
+        builder.Property(s => s.ArtifactETag)
+            .HasMaxLength(128);
+
+        builder.Property(s => s.ErrorCode)
+            .HasMaxLength(100);
+
+        builder.Property(s => s.ErrorMessage)
+            .HasMaxLength(500);
+
+        builder.HasIndex(s => new { s.TextBookId, s.AudioBookId })
+            .IsUnique()
+            .HasDatabaseName("IX_BookSyncAlignments_Pair");
+
+        builder.HasIndex(s => new { s.Status, s.UpdatedAtUtc })
+            .HasDatabaseName("IX_BookSyncAlignments_Status_UpdatedAt");
+    }
+}
+
 // --- COLLECTIONS PHASE 1: EXPLICIT RESTRICTIVE FKs ---
 // A collection that has children or books must never be deleted by
 // a raw SQL DELETE: the database itself rejects it (the service

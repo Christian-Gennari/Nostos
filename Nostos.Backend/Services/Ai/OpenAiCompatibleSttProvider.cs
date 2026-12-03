@@ -50,12 +50,40 @@ public sealed class OpenAiCompatibleSttProvider(
 
         var effective = await config.GetEffectiveSttAsync(ct);
         return await TranscribeWithConfigAsync(
-            audio, fileName, contentType, languageHint, effective, ct);
+            audio, fileName, contentType, languageHint, effective, includeTimestamps: false, ct);
+    }
+
+    public async Task<SttResult> TranscribeWithTimestampsAsync(
+        Stream audio,
+        string fileName,
+        string? contentType,
+        string? languageHint,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(audio);
+
+        var effective = await config.GetEffectiveSttAsync(ct);
+        return await TranscribeWithConfigAsync(
+            audio, fileName, contentType, languageHint, effective, includeTimestamps: true, ct);
     }
 
     /// <summary>
     /// Sends one multipart transcription using a previously resolved configuration.
     /// Alignment uses this without changing the voice provider's default settings.
+    /// </summary>
+    public Task<SttResult> TranscribeWithConfigAsync(
+        Stream audio,
+        string fileName,
+        string? contentType,
+        string? languageHint,
+        EffectiveAiProviderConfig effective,
+        CancellationToken ct = default) =>
+        TranscribeWithConfigAsync(
+            audio, fileName, contentType, languageHint, effective, includeTimestamps: false, ct);
+
+    /// <summary>
+    /// Sends one multipart transcription using a previously resolved configuration,
+    /// optionally requesting word- and segment-level timestamp granularities.
     /// </summary>
     public async Task<SttResult> TranscribeWithConfigAsync(
         Stream audio,
@@ -63,6 +91,7 @@ public sealed class OpenAiCompatibleSttProvider(
         string? contentType,
         string? languageHint,
         EffectiveAiProviderConfig effective,
+        bool includeTimestamps,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(audio);
@@ -106,6 +135,11 @@ public sealed class OpenAiCompatibleSttProvider(
         // Sent verbatim. Do not "simplify" the groq/ prefix away.
         form.Add(new StringContent(effective.Model), "model");
         form.Add(new StringContent(ResponseFormat), "response_format");
+        if (includeTimestamps)
+        {
+            form.Add(new StringContent("word"), "timestamp_granularities[]");
+            form.Add(new StringContent("segment"), "timestamp_granularities[]");
+        }
         if (!string.IsNullOrWhiteSpace(languageHint))
         {
             form.Add(new StringContent(languageHint), "language");
@@ -226,17 +260,104 @@ public sealed class OpenAiCompatibleSttProvider(
             throw SttException.InvalidResponse("the body was empty");
         }
 
+        List<SttSegment>? segments = null;
+        List<SttWord>? words = null;
+
+        if (transcript.Segments is { Count: > 0 })
+        {
+            segments = new List<SttSegment>(transcript.Segments.Count);
+            foreach (var seg in transcript.Segments)
+            {
+                if (seg is null ||
+                    seg.Start is not { } start ||
+                    seg.End is not { } end ||
+                    !double.IsFinite(start) ||
+                    !double.IsFinite(end) ||
+                    start < 0 ||
+                    end < start)
+                {
+                    continue;
+                }
+
+                var segText = (seg.Text ?? string.Empty).Trim();
+                if (segText.Length > 0)
+                {
+                    segments.Add(new SttSegment(start, end, segText));
+                }
+
+                if (transcript.Words is not { Count: > 0 } && seg.Words is { Count: > 0 })
+                {
+                    words ??= new List<SttWord>();
+                    AppendValidWords(words, seg.Words);
+                }
+            }
+
+            if (segments.Count == 0)
+            {
+                segments = null;
+            }
+        }
+
+        if (transcript.Words is { Count: > 0 })
+        {
+            words = new List<SttWord>(transcript.Words.Count);
+            AppendValidWords(words, transcript.Words);
+        }
+
+        if (words is { Count: 0 })
+        {
+            words = null;
+        }
+
         // The gateway returns a leading space on the text. Trim it here so no
         // caller has to know that quirk.
         return new SttResult(
             (transcript.Text ?? string.Empty).Trim(),
             transcript.Language,
-            transcript.Duration);
+            transcript.Duration,
+            segments,
+            words);
+    }
+
+    private static void AppendValidWords(List<SttWord> destination, IReadOnlyList<VerboseWord?> source)
+    {
+        foreach (var word in source)
+        {
+            if (word is null ||
+                word.Start is not { } start ||
+                word.End is not { } end ||
+                !double.IsFinite(start) ||
+                !double.IsFinite(end) ||
+                start < 0 ||
+                end < start)
+            {
+                continue;
+            }
+
+            var text = (word.Word ?? string.Empty).Trim();
+            if (text.Length > 0)
+            {
+                destination.Add(new SttWord(text, start, end));
+            }
+        }
     }
 
     /// <summary>The subset of the verbose_json response this provider reads.</summary>
     private sealed record VerboseTranscript(
         [property: JsonPropertyName("text")] string? Text,
         [property: JsonPropertyName("language")] string? Language,
-        [property: JsonPropertyName("duration")] double? Duration);
+        [property: JsonPropertyName("duration")] double? Duration,
+        [property: JsonPropertyName("segments")] IReadOnlyList<VerboseSegment?>? Segments = null,
+        [property: JsonPropertyName("words")] IReadOnlyList<VerboseWord?>? Words = null);
+
+    private sealed record VerboseSegment(
+        [property: JsonPropertyName("start")] double? Start,
+        [property: JsonPropertyName("end")] double? End,
+        [property: JsonPropertyName("text")] string? Text,
+        [property: JsonPropertyName("words")] IReadOnlyList<VerboseWord?>? Words = null);
+
+    private sealed record VerboseWord(
+        [property: JsonPropertyName("word")] string? Word,
+        [property: JsonPropertyName("start")] double? Start,
+        [property: JsonPropertyName("end")] double? End);
 }

@@ -84,6 +84,9 @@ public sealed class FileBookTextArtifactStorage(
             derived,
             keep.SourceSha256,
             Safe(keep.ExtractorVersion)));
+        var syncDirectory = Path.GetFullPath(Path.Combine(
+            derived,
+            Nostos.Backend.Services.Alignment.FileBookSyncArtifactStorage.SyncDirectoryName));
 
         foreach (var file in Directory.EnumerateFiles(
             derived,
@@ -92,10 +95,11 @@ public sealed class FileBookTextArtifactStorage(
         {
             ct.ThrowIfCancellationRequested();
             var full = Path.GetFullPath(file);
-            if (!full.StartsWith(
-                    keepDirectory + Path.DirectorySeparatorChar,
-                    StringComparison.Ordinal)
-                && !string.Equals(full, keepDirectory, StringComparison.Ordinal))
+            var inKeep = full.StartsWith(keepDirectory + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                || string.Equals(full, keepDirectory, StringComparison.Ordinal);
+            var inSync = full.StartsWith(syncDirectory + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                || string.Equals(full, syncDirectory, StringComparison.Ordinal);
+            if (!inKeep && !inSync)
             {
                 File.Delete(full);
             }
@@ -108,6 +112,12 @@ public sealed class FileBookTextArtifactStorage(
             .OrderByDescending(path => path.Length))
         {
             ct.ThrowIfCancellationRequested();
+            var fullDir = Path.GetFullPath(directory);
+            if (string.Equals(fullDir, syncDirectory, StringComparison.Ordinal)
+                || fullDir.StartsWith(syncDirectory + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            {
+                continue;
+            }
             if (Directory.Exists(directory)
                 && !Directory.EnumerateFileSystemEntries(directory).Any())
             {

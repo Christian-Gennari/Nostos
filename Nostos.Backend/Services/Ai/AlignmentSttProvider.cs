@@ -12,12 +12,29 @@ public sealed class AlignmentSttProvider(
     OpenAiCompatibleSttProvider multipartProvider,
     JsonBase64SttProvider jsonProvider) : ISTtProvider
 {
-    public async Task<SttResult> TranscribeAsync(
+    public Task<SttResult> TranscribeAsync(
         Stream audio,
         string fileName,
         string? contentType,
         string? languageHint,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        TranscribeCoreAsync(audio, fileName, contentType, languageHint, includeTimestamps: false, ct);
+
+    public Task<SttResult> TranscribeWithTimestampsAsync(
+        Stream audio,
+        string fileName,
+        string? contentType,
+        string? languageHint,
+        CancellationToken ct = default) =>
+        TranscribeCoreAsync(audio, fileName, contentType, languageHint, includeTimestamps: true, ct);
+
+    private async Task<SttResult> TranscribeCoreAsync(
+        Stream audio,
+        string fileName,
+        string? contentType,
+        string? languageHint,
+        bool includeTimestamps,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(audio);
 
@@ -43,6 +60,7 @@ public sealed class AlignmentSttProvider(
                     contentType,
                     languageHint,
                     effective.Provider,
+                    includeTimestamps,
                     ct),
 
             AlignmentTranscriptionApiStyles.JsonBase64 =>

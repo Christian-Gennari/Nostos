@@ -21,4 +21,12 @@ public sealed class SettingsAlignmentTranscriber(
         string? languageHint,
         CancellationToken ct = default) =>
         provider.TranscribeAsync(audio, fileName, contentType, languageHint, ct);
+
+    public Task<SttResult> TranscribeWithTimestampsAsync(
+        Stream audio,
+        string fileName,
+        string? contentType,
+        string? languageHint,
+        CancellationToken ct = default) =>
+        provider.TranscribeWithTimestampsAsync(audio, fileName, contentType, languageHint, ct);
 }

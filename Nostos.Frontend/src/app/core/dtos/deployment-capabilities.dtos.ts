@@ -75,4 +75,12 @@ export interface DeploymentCapabilities {
    * the section hidden; never inferred from `deploymentMode`.
    */
   supportsCarrelDevices?: boolean;
+  /**
+   * Dense audiobook-to-EPUB live text sync (#1842/#1843) is served here: the
+   * host maps `/api/books/{text}/sync/{audio}/*` and persists sync maps.
+   * Absent/false keeps Sync text hidden while leaving companion audiobook
+   * playback and one-tap matching available; never inferred from
+   * `deploymentMode`.
+   */
+  supportsBookSync?: boolean;
 }

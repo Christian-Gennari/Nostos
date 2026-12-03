@@ -296,6 +296,22 @@
             </button>
             }
 
+            @if (readAlongTarget()) {
+            <button
+              appButton
+              variant="secondary"
+              size="lg"
+              class="secondary-action"
+              data-testid="read-along-action"
+              aria-label="Read and listen"
+              title="Open the ebook with the audiobook playing alongside"
+              (click)="openReadAlong()"
+            >
+              <nostos-icon name="headphones" [size]="18"></nostos-icon>
+              <span class="action-label">Read &amp; listen</span>
+            </button>
+            }
+
             <button
               appButton
               variant="secondary"

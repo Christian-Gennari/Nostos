@@ -511,4 +511,22 @@ describe('BookDetail across editions', () => {
       expect(component.pendingWorkAction()).toBeNull();
     });
   });
+
+  describe('Read & listen action', () => {
+    it('offers Read & listen when the work has both an ebook and an audiobook', async () => {
+      await setup(twoEditions());
+
+      const btn = el().querySelector('[data-testid="read-along-action"]') as HTMLButtonElement | null;
+      expect(btn).not.toBeNull();
+      expect(btn!.textContent).toContain('Read & listen');
+      expect(component.readAlongTarget()).toEqual({ textBookId: 'b1', audioBookId: 'b2' });
+    });
+
+    it('omits Read & listen for a single-edition ebook', async () => {
+      await setup({ ...epub, otherEditions: [] });
+
+      expect(el().querySelector('[data-testid="read-along-action"]')).toBeNull();
+      expect(component.readAlongTarget()).toBeNull();
+    });
+  });
 });

@@ -53,6 +53,7 @@ import { EditionSummaryDto } from '../core/dtos/book.dtos';
 import { SwitchEditionDialog } from './switch-edition/switch-edition-dialog.component';
 import { EditionPlaceKeeper, KeeperPlace } from './switch-edition/edition-place-keeper';
 import { AlignmentService } from '../core/services/alignment.service';
+import type { AlignmentLocatedResult } from '../core/dtos/alignment.dtos';
 import {
   draftChanged,
   draftForNote,
@@ -78,6 +79,7 @@ import {
   readPassageMark,
   writePassageMark,
 } from './passage/passage-mark';
+import { DeploymentCapabilitiesService } from '../core/services/deployment-capabilities.service';
 import { FeedbackLinkService } from '../core/services/feedback-link.service';
 import { AssistantContextService } from '../ui/assistant/assistant-context.service';
 import { AssistantService } from '../ui/assistant/assistant.service';
@@ -109,6 +111,8 @@ function createdAtOf(note: Note): number {
 
 import { BrowserVoice } from './read-aloud/browser-voice';
 import { ReadAloudBarComponent } from './read-aloud/read-aloud-bar.component';
+import { ReadAlongBarComponent } from './read-along/read-along-bar.component';
+import { ReadAlongController } from './read-along/read-along-controller';
 import { ReaderViewSettings } from './reader-view-settings.component';
 import { ReaderPassageSheet } from './reader-passage-sheet.component';
 import { ReaderNotesPanel } from './reader-notes-panel.component';
@@ -191,6 +195,7 @@ import { EmptyStateComponent } from '../ui/empty-state/empty-state.component';
     IconButtonComponent,
     ButtonComponent,
     ReadAloudBarComponent,
+    ReadAlongBarComponent,
     ReaderViewSettings,
     ReaderPassageSheet,
     ReaderNotesPanel,
@@ -206,6 +211,7 @@ import { EmptyStateComponent } from '../ui/empty-state/empty-state.component';
   ],
   providers: [
     ReadAloudController,
+    ReadAlongController,
     BrainNoteActionsService,
     BrainTopicSuggestionsService,
     ReaderTimers,
@@ -290,6 +296,71 @@ export class ReaderShell implements OnInit, OnDestroy {
         this.readAloudServer.set(null);
         this.readAloud.setVoices(this.browserVoice);
         this.readAloud.attach(source);
+      });
+    });
+
+    // Prefetch the first companion audiobook when an ebook opens so tapping
+    // "Listen along" can construct and play audio synchronously in the gesture
+    // (required by iOS Safari autoplay policy).
+    effect(() => {
+      const type = this.fileType();
+      const companions = this.companionAudiobooks();
+      if ((type === 'epub' || type === 'pdf') && companions.length > 0) {
+        untracked(() => this.readAlong.prefetch(companions[0].id));
+      }
+    });
+
+    // Consume a pending ?listen=<audioBookId>&at=<seconds> deep link once the
+    // ebook and its companion edition list have loaded.
+    effect(() => {
+      if (!this.ready() || !this.activeReader()) return;
+      this.companionAudiobooks();
+      untracked(() => this.activatePendingReadAlong());
+    });
+
+    // Keep ReadAlongController bound to the open ebook so dense EPUB sync maps
+    // load automatically when the host advertises supportsBookSync and a map
+    // is already prepared, and stay dark on hosts without book sync.
+    effect(() => {
+      const bookId = this.book()?.id ?? null;
+      const canSync = this.canSyncReadAlongText();
+      untracked(() => this.readAlong.bindTextBook(bookId, canSync));
+    });
+
+    // Drive live EPUB sentence highlighting and auto page-turns from the active
+    // dense sync cue (#1843).
+    effect(() => {
+      const epub = this.fileType() === 'epub' ? this.epubReader() : undefined;
+      const active = this.readAlong.active();
+      const hasCues = this.readAlong.hasSyncCues();
+      const cue = this.readAlong.activeCue();
+      const followState = this.readAlong.followState();
+      const returnTrigger = this.readAlong.returnToAudioTrigger();
+
+      untracked(() => {
+        const sync = epub?.readAlongSync;
+        if (!sync) return;
+        if (!active || !hasCues) {
+          sync.end();
+          return;
+        }
+        const force = returnTrigger !== this.lastReadAlongReturnTrigger;
+        this.lastReadAlongReturnTrigger = returnTrigger;
+        sync.setActive(true);
+        void sync.presentCue(cue, followState === 'following', { force });
+      });
+    });
+
+    // Manual page turns / TOC jumps detach auto-follow instead of pausing audio.
+    effect(() => {
+      const epub = this.fileType() === 'epub' ? this.epubReader() : undefined;
+      const count = epub?.readAlongSync?.userMoved() ?? 0;
+      untracked(() => {
+        if (count === this.lastReadAlongUserMove) return;
+        this.lastReadAlongUserMove = count;
+        if (count > 0 && this.readAlong.active() && this.readAlong.hasSyncCues()) {
+          this.readAlong.detachFollow();
+        }
       });
     });
 
@@ -572,6 +643,8 @@ export class ReaderShell implements OnInit, OnDestroy {
   readonly hasMoreTools = computed(
     () =>
       this.moreHasReadingTools() ||
+      this.canListenAlong() ||
+      this.canFollowAlongInEbook() ||
       this.canSwitchEdition() ||
       !!this.feedbackUrl() ||
       this.canMarkPassageHere(),
@@ -586,6 +659,197 @@ export class ReaderShell implements OnInit, OnDestroy {
     this.moreTrigger?.close();
     this.moreButton?.nativeElement.focus();
     void action.call(this);
+  }
+
+  // --- Read along (companion audiobook inside ebook reader) ---
+
+  private readonly deploymentCapabilities = inject(DeploymentCapabilitiesService);
+  readonly readAlong = inject(ReadAlongController);
+  private pendingReadAlongRequest: { audioBookId: string; startAt: number | null } | null = null;
+  private observedReadAlongKey: string | null | undefined;
+  private lastReadAlongReturnTrigger = 0;
+  private lastReadAlongUserMove = 0;
+
+  /** Playable companion audiobook editions of the open work. */
+  readonly companionAudiobooks = computed<EditionSummaryDto[]>(() =>
+    this.switchableEditions().filter((edition) => edition.type?.toLowerCase() === 'audiobook'),
+  );
+
+  /** Playable companion EPUB/PDF editions of the open work (for AudioReader handoff). */
+  readonly companionReadableTextEditions = computed<EditionSummaryDto[]>(() =>
+    this.switchableEditions().filter((edition) => isReadableTextEdition(edition)),
+  );
+
+  readonly canListenAlong = computed(
+    () =>
+      !this.loadError() &&
+      (this.fileType() === 'epub' || this.fileType() === 'pdf') &&
+      this.companionAudiobooks().length > 0,
+  );
+
+  /**
+   * Dense audiobook-to-EPUB text sync is offered only on EPUBs when the server
+   * explicitly advertises `supportsBookSync: true`; hosts without it fail
+   * closed to Phase 1 companion playback + one-tap matching.
+   */
+  readonly canSyncReadAlongText = computed(
+    () => this.fileType() === 'epub' && this.deploymentCapabilities.supportsBookSync(),
+  );
+
+  readonly canFollowAlongInEbook = computed(
+    () =>
+      !this.loadError() &&
+      this.fileType() === 'audio' &&
+      this.companionReadableTextEditions().length > 0,
+  );
+
+  readonly followAlongInEbookLabel = computed(() =>
+    this.companionReadableTextEditions().length === 1
+      ? 'Follow along in the ebook'
+      : 'Follow along in an ebook',
+  );
+
+  toggleReadAlong(): void {
+    if (this.readAlong.active()) {
+      this.readAlong.stop();
+      return;
+    }
+    const target = this.companionAudiobooks()[0];
+    if (!target) return;
+    if (this.readAloud.active()) this.readAloud.stop();
+    this.chromeVisible.set(true);
+    this.readAlong.start(target.id, { autoPlay: true });
+  }
+
+  selectReadAlongEdition(audioBookId: string): void {
+    if (!audioBookId) return;
+    if (this.readAloud.active()) this.readAloud.stop();
+    this.readAlong.start(audioBookId, { autoPlay: true });
+  }
+
+  followAlongInEbook(): void {
+    const book = this.book();
+    const candidates = this.companionReadableTextEditions();
+    if (!book?.id || candidates.length === 0) return;
+
+    // Prefer EPUB over PDF when both exist.
+    const preferred =
+      candidates.find((edition) => isEpubEdition(edition)) ?? candidates[0];
+    const handoffPos = this.audioReader()?.handoffPosition?.() ?? null;
+    const queryParams: Record<string, string | number> = { listen: book.id };
+    if (handoffPos !== null && Number.isFinite(handoffPos) && handoffPos > 0) {
+      queryParams['at'] = Math.floor(handoffPos);
+    }
+    void this.router.navigate(['/read', preferred.id], { queryParams });
+  }
+
+  openCompanionAudioReader(): void {
+    const handoff = this.readAlong.handoffToAudioReader();
+    if (!handoff) return;
+    this.readAlong.stop();
+    const queryParams: Record<string, number> =
+      handoff.positionSeconds > 0 ? { sourceTime: Math.floor(handoff.positionSeconds) } : {};
+    void this.router.navigate(['/read', handoff.audioBookId], { queryParams });
+  }
+
+  matchPageToAudio(): void {
+    const bookId = this.book()?.id;
+    if (!bookId) return;
+    void this.readAlong.matchPageToAudio(bookId, (result) => this.navigateFromReadAlongMatch(result));
+  }
+
+  async matchAudioToPage(): Promise<void> {
+    const bookId = this.book()?.id;
+    const type = this.fileType();
+    if (!bookId || (type !== 'epub' && type !== 'pdf')) return;
+    const excerpt =
+      type === 'epub'
+        ? (this.epubReader()?.visibleExcerpt?.() ?? null)
+        : await (this.pdfReader()?.visibleExcerpt?.() ?? Promise.resolve(null));
+    await this.readAlong.matchAudioToPage(bookId, excerpt);
+  }
+
+  prepareReadAlongSync(): void {
+    const spineIndex = this.fileType() === 'epub' ? (this.epubReader()?.currentSpineIndex?.() ?? null) : null;
+    void this.readAlong.prepareSync(spineIndex);
+  }
+
+  returnToReadAlongAudio(): void {
+    this.readAlong.returnToAudio();
+  }
+
+  async playReadAlongFromHere(): Promise<void> {
+    if (this.fileType() === 'epub') {
+      const cues = this.readAlong.syncMap()?.cues ?? [];
+      const cue = this.epubReader()?.readAlongSync?.cueAtVisiblePage(cues) ?? null;
+      if (cue) {
+        this.readAlong.seekToSyncedCue(cue);
+        return;
+      }
+    }
+    await this.matchAudioToPage();
+    this.readAlong.returnToAudio();
+  }
+
+  private navigateFromReadAlongMatch(result: AlignmentLocatedResult): void {
+    const reader = this.activeReader();
+    if (!reader?.goToSource) return;
+
+    if (this.fileType() === 'epub' && result.locator) {
+      void reader.goToSource({
+        type: 'epub',
+        epubCfi: result.locator.cfi ?? null,
+        epubResourceHref: result.locator.resourceHref ?? null,
+        epubSpineIndex: result.locator.spineIndex ?? null,
+        epubTextOffset: result.locator.textOffset ?? null,
+        excerpt: result.sourceText ?? result.excerpt,
+        markSentence: true,
+      });
+      return;
+    }
+
+    if (this.fileType() === 'pdf' && result.pdf) {
+      void reader.goToSource({
+        type: 'pdf',
+        pdfPage: result.pdf.pageNumber,
+        pdfPageLabel: result.pdf.pageLabel ?? null,
+        excerpt: result.sourceText ?? result.excerpt,
+      });
+    }
+  }
+
+  private onReadAlongParams(params: ParamMap | null | undefined): void {
+    const listen = params?.get('listen')?.trim() || null;
+    const atRaw = params?.get('at');
+    const atNum = atRaw !== null && atRaw !== undefined && atRaw.trim() !== '' ? Number(atRaw) : Number.NaN;
+    const startAt = Number.isFinite(atNum) && atNum >= 0 ? atNum : null;
+    const key = listen ? `${listen.toLowerCase()}@${startAt ?? ''}` : null;
+
+    if (key === this.observedReadAlongKey) return;
+    this.observedReadAlongKey = key;
+    this.pendingReadAlongRequest = listen ? { audioBookId: listen, startAt } : null;
+
+    if (this.pendingReadAlongRequest && this.ready()) {
+      this.timers.after(0, () => this.activatePendingReadAlong());
+    }
+  }
+
+  private activatePendingReadAlong(): void {
+    const req = this.pendingReadAlongRequest;
+    if (!req) return;
+    if (!this.isLoadedBookForCurrentRoute()) return;
+    const type = this.fileType();
+    if (type !== 'epub' && type !== 'pdf') return;
+
+    const match = this.companionAudiobooks().find(
+      (edition) => edition.id.toLowerCase() === req.audioBookId.toLowerCase(),
+    );
+    if (!match) return;
+
+    this.pendingReadAlongRequest = null;
+    if (this.readAloud.active()) this.readAloud.stop();
+    this.chromeVisible.set(true);
+    this.readAlong.start(match.id, { startAt: req.startAt, autoPlay: true });
   }
 
   // --- Read aloud ---
@@ -655,6 +919,10 @@ export class ReaderShell implements OnInit, OnDestroy {
     if (this.readAloud.active()) {
       this.readAloud.stop();
       return;
+    }
+
+    if (this.readAlong.active()) {
+      this.readAlong.stop();
     }
 
     // Inside the tap: a phone only lets audio start from one, and asking the
@@ -740,12 +1008,12 @@ export class ReaderShell implements OnInit, OnDestroy {
 
   /**
    * Where the place keeper would look: a text edition being read, with an
-   * audiobook edition to continue in. Null while the dialog has the floor.
+   * audiobook edition to continue in. Null while the dialog or read-along has the floor.
    */
   private async keeperPlace(): Promise<KeeperPlace | null> {
     const book = this.book();
     const type = this.fileType();
-    if (!book?.id || this.loadError() || this.switchEditionOpen()) return null;
+    if (!book?.id || this.loadError() || this.switchEditionOpen() || this.readAlong.active()) return null;
     if (type !== 'epub' && type !== 'pdf') return null;
 
     const audio = this.switchableEditions().find(
@@ -1115,7 +1383,7 @@ export class ReaderShell implements OnInit, OnDestroy {
       active
       && typeof active.closest === 'function'
       && active.closest(
-        '.reader-header, .reader-toolbar, .notes-panel, .toc-panel, .typo-panel, .reader-search-panel, .read-aloud-bar',
+        '.reader-header, .reader-toolbar, .notes-panel, .toc-panel, .typo-panel, .reader-search-panel, .read-aloud-bar, .read-along-bar',
       )
     ) {
       active.blur();
@@ -1207,6 +1475,7 @@ export class ReaderShell implements OnInit, OnDestroy {
     this.timers.clear(this.searchDebounce);
     this.searchDebounce = null;
     this.placeKeeper.stop();
+    this.readAlong.stop();
     this.activeReader()?.clearSearch?.();
     this.bookNavigationSubscription?.unsubscribe();
     this.sourceNavigationSubscription?.unsubscribe();
@@ -1249,6 +1518,8 @@ export class ReaderShell implements OnInit, OnDestroy {
     // Clear transient format state while the previous mounted reader is still
     // reachable. Once ready=false, activeReader() deliberately disappears.
     this.closeSearch(false);
+    this.readAlong.stop();
+    this.readAlong.clearPrefetchCache();
     this.currentRouteBookId = id;
     const generation = ++this.bookLoadGeneration;
 
@@ -1271,10 +1542,12 @@ export class ReaderShell implements OnInit, OnDestroy {
     // key when the route book changes so a cross-book citation is consumed
     // after the new reader binds rather than being mistaken for a duplicate.
     this.observedGroundedSourceKey = undefined;
+    this.observedReadAlongKey = undefined;
     // ActivatedRoute.snapshot is already updated for the navigation when
     // paramMap emits. Reading it here avoids briefly carrying the previous
     // book's source query into the new reader if query params are also changing.
     this.onGroundedSourceParams(this.route.snapshot.queryParamMap);
+    this.onReadAlongParams(this.route.snapshot.queryParamMap);
 
     this.booksService.get(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (b) => {
@@ -1287,6 +1560,7 @@ export class ReaderShell implements OnInit, OnDestroy {
           if (generation !== this.bookLoadGeneration) return;
           this.ready.set(true);
           this.navigateGroundedSource(this.sourceNavigationGeneration);
+          this.activatePendingReadAlong();
         });
       },
       error: (err: unknown) => {
@@ -1323,11 +1597,13 @@ export class ReaderShell implements OnInit, OnDestroy {
         .pipe(takeUntilDestroyed(this.destroyRef))
         .subscribe((params) => {
           this.onGroundedSourceParams(params);
+          this.onReadAlongParams(params);
         });
       return;
     }
 
     this.onGroundedSourceParams(this.route.snapshot.queryParamMap);
+    this.onReadAlongParams(this.route.snapshot.queryParamMap);
   }
 
   private onGroundedSourceParams(params: ParamMap | null | undefined): void {
@@ -2339,3 +2615,21 @@ export class ReaderShell implements OnInit, OnDestroy {
     event.preventDefault();
   }
 }
+
+function isReadableTextEdition(edition: EditionSummaryDto): boolean {
+  if (!edition.hasFile) return false;
+  const type = edition.type?.toLowerCase();
+  if (type === 'audiobook' || type === 'physical') return false;
+  const ext = edition.fileName?.split('.').pop()?.trim().toLowerCase();
+  if (ext === 'txt' || ext === 'mobi' || ext === 'azw3') return false;
+  if (ext === 'epub' || ext === 'pdf') return true;
+  const fmt = edition.format?.trim().toLowerCase();
+  return fmt === 'epub' || fmt === 'pdf' || type === 'ebook';
+}
+
+function isEpubEdition(edition: EditionSummaryDto): boolean {
+  const ext = edition.fileName?.split('.').pop()?.trim().toLowerCase();
+  if (ext === 'epub') return true;
+  return edition.format?.trim().toLowerCase() === 'epub';
+}
+
