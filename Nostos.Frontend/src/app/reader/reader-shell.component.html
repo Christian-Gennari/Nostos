@@ -136,23 +136,6 @@
         data-testid="reader-search-toggle"
       >Search in book</button>
       }
-      @if (canListenAlong()) {
-      <button
-        nostosMenuItem
-        [icon]="readAlong.active() ? 'stop' : 'headphones'"
-        [hint]="readAlong.active() ? null : 'Play the audiobook while you read'"
-        (triggered)="fromMoreMenu(toggleReadAlong)"
-        data-testid="read-along-start"
-      >{{ readAlong.active() ? 'Stop listening along' : 'Listen along' }}</button>
-      }
-      @if (readAloudOffered()) {
-      <button
-        nostosMenuItem
-        [icon]="readAloud.active() ? 'stop' : 'speaker-high'"
-        (triggered)="fromMoreMenu(toggleReadAloud)"
-        data-testid="read-aloud-start"
-      >{{ readAloud.active() ? 'Stop reading aloud' : 'Read aloud' }}</button>
-      }
       @if (canMarkPassageHere()) {
       <!-- A passage end where the reader stands (issue #1018): the page on
            screen, or the time playing. A scanned PDF has nothing to select. -->
@@ -164,25 +147,56 @@
         data-testid="reader-mark-passage-here"
       >{{ passageMark() ? 'Complete passage here' : 'Mark passage here' }}</button>
       }
+      @if (moreHasListenTools()) {
+      @if (moreHasPageTools()) {
+      <hr nostosMenuSeparator />
+      }
+      <div nostosMenuLabel data-testid="reader-more-section-listen">Listen while reading</div>
+      @if (canListenAlong()) {
+      <button
+        nostosMenuItem
+        [icon]="readAlong.active() ? 'stop' : 'headphones'"
+        [hint]="listenAlongHint()"
+        (triggered)="fromMoreMenu(toggleReadAlong)"
+        data-testid="read-along-start"
+      >{{ readAlong.active() ? 'Stop listening along' : 'Listen along' }}</button>
+      }
+      @if (readAloudOffered()) {
+      <button
+        nostosMenuItem
+        [icon]="readAloud.active() ? 'stop' : 'waveform'"
+        [hint]="readAloud.active() ? null : 'Text-to-speech voice'"
+        (triggered)="fromMoreMenu(toggleReadAloud)"
+        data-testid="read-aloud-start"
+      >{{ readAloud.active() ? 'Stop reading aloud' : 'Read aloud' }}</button>
+      }
+      }
       @if (canFollowAlongInEbook()) {
+      @if (moreHasPageTools() || moreHasListenTools()) {
+      <hr nostosMenuSeparator />
+      }
+      <div nostosMenuLabel data-testid="reader-more-section-follow">Read while listening</div>
       <button
         nostosMenuItem
         icon="book-open"
-        hint="Read the ebook while this audiobook plays"
+        [hint]="followAlongInEbookHint()"
         (triggered)="fromMoreMenu(followAlongInEbook)"
         data-testid="read-along-follow-ebook"
       >{{ followAlongInEbookLabel() }}</button>
       }
       @if (canSwitchEdition()) {
-      <!-- Continue in another edition of the same work, present only when one
-           exists and can be opened. It names where it leads. -->
-      @if (moreHasReadingTools() || canFollowAlongInEbook()) {
+      <!-- Leave this reader and open another edition of the same work at the
+           current spot. Distinct icon + trailing arrow separate it from
+           in-place Listen along / Follow along. -->
+      @if (moreHasPageTools() || moreHasListenTools() || canFollowAlongInEbook()) {
       <hr nostosMenuSeparator />
       }
+      <div nostosMenuLabel data-testid="reader-more-section-switch">Switch edition</div>
       <button
         nostosMenuItem
-        [icon]="switchEditionIcon()"
-        hint="Picks up where you are"
+        icon="arrow-square-out"
+        trailingIcon="arrow-right"
+        [hint]="switchEditionHint()"
         aria-haspopup="dialog"
         (triggered)="fromMoreMenu(openSwitchEdition)"
         data-testid="reader-switch-edition"
@@ -191,7 +205,7 @@
       @if (feedbackUrl(); as feedbackHref) {
       <!-- Cloud only, and offered even when the book fails to load, which is
            exactly when a problem is worth reporting. -->
-      @if (moreHasReadingTools() || canSwitchEdition()) {
+      @if (moreHasPageTools() || moreHasListenTools() || canFollowAlongInEbook() || canSwitchEdition()) {
       <hr nostosMenuSeparator />
       }
       <button

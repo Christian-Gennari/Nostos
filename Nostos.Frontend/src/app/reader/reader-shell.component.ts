@@ -41,6 +41,7 @@ import { ButtonComponent } from '../ui/button/button.component';
 import {
   MenuComponent,
   MenuItemComponent,
+  MenuSectionLabelDirective,
   MenuSeparatorDirective,
   MenuTriggerDirective,
 } from '../ui/menu/menu.component';
@@ -205,6 +206,7 @@ import { EmptyStateComponent } from '../ui/empty-state/empty-state.component';
     ReaderHighlightCard,
     MenuComponent,
     MenuItemComponent,
+    MenuSectionLabelDirective,
     MenuSeparatorDirective,
     MenuTriggerDirective,
     EmptyStateComponent,
@@ -618,10 +620,16 @@ export class ReaderShell implements OnInit, OnDestroy {
   /** The More menu names the edition it opens when there is just one. */
   readonly switchEditionLabel = computed(() => {
     if (this.switchableEditions().length === 1) {
-      if (this.switchEditionIcon() === 'headphones') return 'Continue in the audiobook';
-      if (this.switchEditionIcon() === 'book-open') return 'Continue in the ebook';
+      if (this.switchEditionIcon() === 'headphones') return 'Switch to audiobook';
+      if (this.switchEditionIcon() === 'book-open') return 'Switch to ebook';
     }
-    return 'Continue in another edition';
+    return 'Switch to another edition';
+  });
+
+  readonly switchEditionHint = computed(() => {
+    if (this.fileType() === 'audio') return 'Stop audio · pick up at this spot';
+    if (this.fileType() === 'pdf') return 'Leave PDF · pick up at this page';
+    return 'Leave ebook · pick up at this page';
   });
 
   // --- More menu ---
@@ -635,19 +643,28 @@ export class ReaderShell implements OnInit, OnDestroy {
   @ViewChild('moreTrigger', { read: ElementRef }) private moreButton?: ElementRef<HTMLButtonElement>;
   readonly moreOpen = signal(false);
 
-  /** Search and read aloud: the More items that need an open EPUB or PDF. */
+  /** Search: the More item that needs an open EPUB or PDF. */
   readonly moreHasReadingTools = computed(
     () => !this.loadError() && (this.fileType() === 'epub' || this.fileType() === 'pdf'),
   );
 
+  /** Page-level tools shown at the top of More before grouped audio/edition sections. */
+  readonly moreHasPageTools = computed(
+    () => this.moreHasReadingTools() || this.canMarkPassageHere(),
+  );
+
+  /** In-page audio modes (paired audiobook listen-along and/or TTS read-aloud). */
+  readonly moreHasListenTools = computed(
+    () => this.canListenAlong() || this.readAloudOffered(),
+  );
+
   readonly hasMoreTools = computed(
     () =>
-      this.moreHasReadingTools() ||
-      this.canListenAlong() ||
+      this.moreHasPageTools() ||
+      this.moreHasListenTools() ||
       this.canFollowAlongInEbook() ||
       this.canSwitchEdition() ||
-      !!this.feedbackUrl() ||
-      this.canMarkPassageHere(),
+      !!this.feedbackUrl(),
   );
 
   /**
@@ -696,6 +713,13 @@ export class ReaderShell implements OnInit, OnDestroy {
     () => this.fileType() === 'epub' && this.deploymentCapabilities.supportsBookSync(),
   );
 
+  readonly listenAlongHint = computed(() => {
+    if (this.readAlong.active()) return null;
+    return this.canSyncReadAlongText()
+      ? 'Paired audiobook · syncs with text'
+      : 'Paired audiobook · plays alongside';
+  });
+
   readonly canFollowAlongInEbook = computed(
     () =>
       !this.loadError() &&
@@ -705,9 +729,18 @@ export class ReaderShell implements OnInit, OnDestroy {
 
   readonly followAlongInEbookLabel = computed(() =>
     this.companionReadableTextEditions().length === 1
-      ? 'Follow along in the ebook'
+      ? 'Follow along in ebook'
       : 'Follow along in an ebook',
   );
+
+  readonly followAlongInEbookHint = computed(() => {
+    const hasSyncableEpub =
+      this.deploymentCapabilities.supportsBookSync() &&
+      this.companionReadableTextEditions().some((edition) => isEpubEdition(edition));
+    return hasSyncableEpub
+      ? 'Keep audio playing · show synced text'
+      : 'Keep audio playing · read alongside';
+  });
 
   toggleReadAlong(): void {
     if (this.readAlong.active()) {

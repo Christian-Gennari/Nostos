@@ -248,6 +248,13 @@ describe('ReaderShell header tools', () => {
     return document.querySelector(`[data-testid="reader-more-menu"] [data-testid="${testId}"]`);
   }
 
+  function moreSectionLabels(): string[] {
+    return Array.from(
+      document.querySelectorAll('[data-testid="reader-more-menu"] .nostos-menu-label'),
+      (label) => label.textContent?.trim() ?? '',
+    );
+  }
+
   it('holds Contents, Notes, View settings and More for a PDF', async () => {
     const fixture = await render(pdfWithAudiobook);
 
@@ -263,17 +270,21 @@ describe('ReaderShell header tools', () => {
     }
   });
 
-  it('puts search, listen along, the other edition and feedback in More, grouped', async () => {
+  it('puts search, listen along, the other edition and feedback in More, grouped with section labels', async () => {
     const fixture = await render(pdfWithAudiobook);
 
     expect(openMore(fixture)).toEqual([
       'Search in book',
       'Listen along',
-      'Continue in the audiobook',
+      'Switch to audiobook',
       'Send feedback',
     ]);
-    expect(document.querySelectorAll('[data-testid="reader-more-menu"] hr').length).toBe(2);
-    expect(moreItem('reader-switch-edition')?.textContent).toContain('Picks up where you are');
+    expect(moreSectionLabels()).toEqual(['Listen while reading', 'Switch edition']);
+    expect(document.querySelectorAll('[data-testid="reader-more-menu"] hr').length).toBe(3);
+    expect(moreItem('read-along-start')?.textContent).toContain('Paired audiobook · plays alongside');
+    const switchItem = moreItem('reader-switch-edition');
+    expect(switchItem?.textContent).toContain('Leave PDF · pick up at this page');
+    expect(switchItem?.querySelector('.nostos-menu-item__trailing')).toBeTruthy();
   });
 
   it('keeps search visible but disabled until the reader can search', async () => {
@@ -334,6 +345,7 @@ describe('ReaderShell header tools', () => {
 
     expect(headerTools(fixture)).toEqual(['Contents', 'Notes & highlights', 'More reading tools']);
     expect(openMore(fixture)).toEqual(['Send feedback']);
+    expect(moreSectionLabels()).toEqual([]);
     expect(document.querySelectorAll('[data-testid="reader-more-menu"] hr').length).toBe(0);
   });
 
@@ -353,13 +365,14 @@ describe('ReaderShell header tools', () => {
       ],
     });
 
-    expect(openMore(fixture)).toContain('Continue in another edition');
+    expect(openMore(fixture)).toContain('Switch to another edition');
   });
 
   it('omits feedback on SelfHosted, and More with it when nothing else is left', async () => {
     capabilities = selfHostedCapabilities;
     const pdf = await render();
     expect(openMore(pdf)).toEqual(['Search in book']);
+    expect(document.querySelectorAll('[data-testid="reader-more-menu"] hr').length).toBe(0);
     pdf.destroy();
 
     const audio = await render(audioBook);
@@ -367,17 +380,21 @@ describe('ReaderShell header tools', () => {
     expect(moreButton(audio)).toBeNull();
   });
 
-  it('offers Follow along in the ebook from an audiobook when a companion ebook exists', async () => {
+  it('offers Follow along in ebook from an audiobook when a companion ebook exists', async () => {
     const fixture = await render({
       ...audioBook,
       otherEditions: [{ id: 'ebook-2', type: 'ebook', format: 'EPUB', fileName: 'book.epub', progressPercent: 0, hasFile: true }],
     });
 
     expect(openMore(fixture)).toEqual([
-      'Follow along in the ebook',
-      'Continue in the ebook',
+      'Follow along in ebook',
+      'Switch to ebook',
       'Send feedback',
     ]);
+    expect(moreSectionLabels()).toEqual(['Read while listening', 'Switch edition']);
+    expect(document.querySelectorAll('[data-testid="reader-more-menu"] hr').length).toBe(2);
+    expect(moreItem('read-along-follow-ebook')?.textContent).toContain('Keep audio playing · read alongside');
+    expect(moreItem('reader-switch-edition')?.textContent).toContain('Stop audio · pick up at this spot');
   });
 
   it('keeps dense read-along text sync off when the host does not advertise supportsBookSync', async () => {
@@ -386,14 +403,28 @@ describe('ReaderShell header tools', () => {
     cloudFixture.destroy();
   });
 
-  it('enables dense read-along text sync on EPUB (not PDF) when supportsBookSync is true', async () => {
+  it('enables dense read-along text sync on EPUB (not PDF) when supportsBookSync is true and updates hints', async () => {
     capabilities = { ...selfHostedCapabilities, supportsBookSync: true };
     const selfHostedPdf = await render(pdfBook);
     expect(selfHostedPdf.componentInstance.canSyncReadAlongText()).toBe(false);
     selfHostedPdf.destroy();
 
-    const selfHostedEpub = await render(epubBook);
+    const selfHostedEpub = await render({
+      ...epubBook,
+      otherEditions: [{ id: 'book-2', type: 'audiobook', progressPercent: 0, hasFile: true }],
+    });
     expect(selfHostedEpub.componentInstance.canSyncReadAlongText()).toBe(true);
+    openMore(selfHostedEpub);
+    expect(moreItem('read-along-start')?.textContent).toContain('Paired audiobook · syncs with text');
+    expect(moreItem('reader-switch-edition')?.textContent).toContain('Leave ebook · pick up at this page');
     selfHostedEpub.destroy();
+
+    const syncedAudio = await render({
+      ...audioBook,
+      otherEditions: [{ id: 'ebook-2', type: 'ebook', format: 'EPUB', fileName: 'book.epub', progressPercent: 0, hasFile: true }],
+    });
+    openMore(syncedAudio);
+    expect(moreItem('read-along-follow-ebook')?.textContent).toContain('Keep audio playing · show synced text');
+    syncedAudio.destroy();
   });
 });
