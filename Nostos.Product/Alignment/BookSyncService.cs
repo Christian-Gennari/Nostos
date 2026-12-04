@@ -23,7 +23,8 @@ public sealed class BookSyncService(
     ISyncMapGenerator generator,
     IBookSyncArtifactStorage artifactStorage,
     BookSyncWorkSignal workSignal,
-    ILogger<BookSyncService> logger) : IBookSyncService, IBookSyncMapLookup
+    ILogger<BookSyncService> logger,
+    IAlignmentAudioDurationResolver? durationResolver = null) : IBookSyncService, IBookSyncMapLookup
 {
     public const int MaxErrorMessageLength = 500;
     public const int MaxErrorCodeLength = 100;
@@ -72,7 +73,7 @@ public sealed class BookSyncService(
     {
         ValidateSyncPair(textBook, audioBook);
 
-        var duration = AlignmentAudioDuration.GetSeconds(audioBook);
+        var duration = await ResolveDurationSecondsAsync(audioBook, ct);
         if (duration is null || !double.IsFinite(duration.Value) || duration.Value <= 0)
         {
             throw new AlignmentException(
@@ -395,7 +396,7 @@ public sealed class BookSyncService(
 
             ValidateSyncPair(textBook, audioBook);
 
-            var duration = AlignmentAudioDuration.GetSeconds(audioBook);
+            var duration = await ResolveDurationSecondsAsync(audioBook, ct);
             if (duration is null || !double.IsFinite(duration.Value) || duration.Value <= 0)
             {
                 await MarkFailedAsync(jobId, expectedAttempt, "sync_duration_unknown", "The audiobook duration could not be determined.", ct);
@@ -577,6 +578,49 @@ public sealed class BookSyncService(
                 422,
                 "The two editions do not belong to the same work.");
         }
+    }
+
+    private async Task<double?> ResolveDurationSecondsAsync(
+        AudioBookModel audioBook,
+        CancellationToken ct)
+    {
+        var stored = AlignmentAudioDuration.GetSeconds(audioBook);
+        if (stored is { } s && double.IsFinite(s) && s > 0)
+            return s;
+
+        if (durationResolver is null)
+            return null;
+
+        var probed = await durationResolver.ResolveSecondsAsync(audioBook, ct);
+        if (probed is not { } resolved || !double.IsFinite(resolved) || resolved <= 0)
+            return null;
+
+        // Backfill single-file duration so SyncAudioChunkCutter, AlignmentService,
+        // and future sync sessions do not need to re-probe stored media.
+        if (string.IsNullOrWhiteSpace(audioBook.FileDetails.TracksJson) &&
+            AlignmentAudioDuration.ParseSeconds(audioBook.Duration) is null)
+        {
+            var formatted = AlignmentAudioDuration.FormatSeconds(resolved);
+            audioBook.Duration = formatted;
+            try
+            {
+                await db.Books
+                    .OfType<AudioBookModel>()
+                    .Where(b => b.Id == audioBook.Id)
+                    .ExecuteUpdateAsync(
+                        setters => setters.SetProperty(b => b.Duration, formatted),
+                        ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogDebug(
+                    "Could not backfill probed duration for audio book {AudioBookId}; exception type {ExceptionType}.",
+                    audioBook.Id,
+                    ex.GetType().Name);
+            }
+        }
+
+        return resolved;
     }
 
     private static (string Code, string Message) MapFailure(Exception ex) =>

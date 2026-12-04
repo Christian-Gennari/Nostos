@@ -55,7 +55,7 @@ public sealed class BookFileCommit(
         }
         else
         {
-            metadataService.EnrichBookMetadata(book, content);
+            metadataService.EnrichBookMetadata(book, content, fileName);
         }
     }
 

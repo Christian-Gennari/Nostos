@@ -247,6 +247,7 @@ public sealed class NostosProductCompositionTests
         AssertRegistered(services, typeof(IAudioClipCutter), typeof(FfmpegAudioClipCutter), ServiceLifetime.Scoped);
         AssertRegistered(services, typeof(IAlignmentAnchorStore), typeof(EfAlignmentAnchorStore), ServiceLifetime.Scoped);
         AssertRegistered(services, typeof(IAlignmentAudioRevisionProvider), typeof(AlignmentAudioRevisionProvider), ServiceLifetime.Scoped);
+        AssertRegistered(services, typeof(IAlignmentAudioDurationResolver), typeof(FfmpegAlignmentAudioDurationResolver), ServiceLifetime.Scoped);
         AssertRegistered(services, typeof(IAlignmentService), typeof(AlignmentService), ServiceLifetime.Scoped);
         AssertRegistered(services, typeof(IAlignmentTranscriber), typeof(VoiceAlignmentTranscriber), ServiceLifetime.Scoped);
 

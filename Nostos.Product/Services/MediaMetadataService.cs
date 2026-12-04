@@ -1,6 +1,7 @@
 using System.Text.Json;
 using ATL; // Library for Audio/Metadata extraction
 using Nostos.Backend.Data.Models;
+using Nostos.Product.Alignment;
 
 namespace Nostos.Backend.Services;
 
@@ -45,14 +46,26 @@ public class MediaMetadataService
     /// inspect audio directly from a stream, so remote uploads do not need a
     /// durable local file merely to discover chapters/duration.
     /// </summary>
-    public bool EnrichBookMetadata(BookModel book, Stream content)
+    public bool EnrichBookMetadata(BookModel book, Stream content) =>
+        EnrichBookMetadata(book, content, fileName: null);
+
+    /// <summary>
+    /// Stream-based metadata extraction with an optional filename hint so ATL
+    /// receives the exact audio MIME type (e.g. <c>audio/mp4</c> for <c>.m4b</c>)
+    /// instead of relying solely on stream sniffing.
+    /// </summary>
+    public bool EnrichBookMetadata(BookModel book, Stream content, string? fileName)
     {
         try
         {
             if (content.CanSeek)
                 content.Position = 0;
 
-            return ApplyMetadata(book, new Track(content));
+            var mimeType = ResolveAudioMimeType(fileName);
+            var track = mimeType is not null
+                ? new Track(content, mimeType)
+                : new Track(content);
+            return ApplyMetadata(book, track);
         }
         catch (Exception ex)
         {
@@ -62,6 +75,23 @@ public class MediaMetadataService
                 ex.GetType().Name);
             return false;
         }
+    }
+
+    private static string? ResolveAudioMimeType(string? fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName))
+            return null;
+
+        return Path.GetExtension(fileName).ToLowerInvariant() switch
+        {
+            ".mp3" => "audio/mpeg",
+            ".m4b" or ".m4a" or ".mp4" or ".aac" => "audio/mp4",
+            ".ogg" or ".oga" => "audio/ogg",
+            ".opus" => "audio/opus",
+            ".flac" => "audio/flac",
+            ".wav" => "audio/wav",
+            _ => null,
+        };
     }
 
     private static bool ApplyMetadata(BookModel book, Track track)
@@ -85,8 +115,7 @@ public class MediaMetadataService
             && track.Duration > 0
         )
         {
-            var duration = TimeSpan.FromSeconds(track.Duration);
-            audioBook.Duration = duration.ToString(@"hh\:mm\:ss");
+            audioBook.Duration = AlignmentAudioDuration.FormatSeconds(track.Duration);
         }
 
         return true;
