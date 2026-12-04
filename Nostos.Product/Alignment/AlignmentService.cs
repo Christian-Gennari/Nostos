@@ -19,7 +19,8 @@ public sealed class AlignmentService(
     IAlignmentAnchorStore anchors,
     IAlignmentAudioRevisionProvider audioRevisions,
     ILogger<AlignmentService> logger,
-    IBookSyncMapLookup? syncLookup = null) : IAlignmentService
+    IBookSyncMapLookup? syncLookup = null,
+    IAlignmentAudioDurationResolver? durationResolver = null) : IAlignmentService
 {
     private readonly AlignmentProbeReader probeReader = new();
     private readonly HedgedSttTranscriber sttTranscriber = new(
@@ -275,6 +276,11 @@ public sealed class AlignmentService(
         var totalSpoken = matcher.TotalSpoken;
 
         var duration = AlignmentAudioDuration.GetSeconds(target);
+        if ((duration is null || !double.IsFinite(duration.Value) || duration.Value <= 0) &&
+            durationResolver is not null)
+        {
+            duration = await durationResolver.ResolveSecondsAsync(target, ct);
+        }
 
         if (duration is null ||
             !double.IsFinite(duration.Value) ||

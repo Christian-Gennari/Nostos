@@ -42,6 +42,7 @@ internal static class NostosBookTextAndAlignmentServices
         services.TryAddScoped<ISyncAudioChunkCutter, FfmpegSyncAudioChunkCutter>();
         services.TryAddScoped<IAlignmentAnchorStore, EfAlignmentAnchorStore>();
         services.TryAddScoped<IAlignmentAudioRevisionProvider, AlignmentAudioRevisionProvider>();
+        services.TryAddScoped<IAlignmentAudioDurationResolver, FfmpegAlignmentAudioDurationResolver>();
         services.TryAddScoped<IBookSyncArtifactStorage, NoOpBookSyncArtifactStorage>();
         services.TryAddScoped<ISyncMapGenerator, SttSyncMapGenerator>();
         services.AddScoped<BookSyncService>();

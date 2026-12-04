@@ -377,6 +377,93 @@ public sealed class BookSyncServiceTests
         }
     }
 
+    [Fact]
+    public async Task BookSyncService_probes_and_backfills_missing_audiobook_duration()
+    {
+        await using var conn = new SqliteConnection("DataSource=:memory:");
+        await conn.OpenAsync();
+        var dbOptions = new DbContextOptionsBuilder<NostosDbContext>()
+            .UseSqlite(conn)
+            .Options;
+        await using var db = new NostosDbContext(dbOptions);
+        await db.Database.EnsureCreatedAsync();
+
+        var work = new WorkModel { Title = "Dialogues and Essays", NormalizedTitle = "dialogues and essays", NormalizedAuthor = "seneca" };
+        var epub = new EBookModel { WorkId = work.Id, Title = "Dialogues and Essays", Author = "Seneca" };
+        epub.FileDetails.FileName = "seneca.epub";
+        epub.FileDetails.HasFile = true;
+
+        var audio = new AudioBookModel { WorkId = work.Id, Title = "Dialogues and Essays", Author = "Seneca", Duration = null };
+        audio.FileDetails.FileName = "seneca.m4b";
+        audio.FileDetails.HasFile = true;
+
+        db.Works.Add(work);
+        db.Books.AddRange(epub, audio);
+        await db.SaveChangesAsync();
+
+        var textInfo = new StoredAssetInfo("seneca.epub", "application/epub+zip", 1024, "etag-epub-v1", DateTimeOffset.UtcNow);
+        var assets = new FakeAssetStorage(textInfo);
+        var audioRev = new FakeAudioRevisionProvider("audio-rev-v1");
+        var artifactStorage = new InMemorySyncArtifactStorage();
+        var signal = new BookSyncWorkSignal();
+
+        var blockText = "One thing alone can bring us peace, an agreement to treat one another with kindness.";
+        var doc = new BookTextExtractedDocument(
+            BookTextSourceFormat.Epub,
+            [
+                new BookTextArtifactBlock(
+                    0,
+                    blockText,
+                    [],
+                    [new BookTextSourceSegment(0, blockText.Length, new EpubBookTextSourceLocator(0, "ch1.xhtml", null, 0, blockText.Length))]),
+            ]);
+
+        var textRevision = AlignmentRevisions.Text(epub.Id, textInfo)!;
+        var docProvider = new FakeDocProvider(new AlignmentDocumentSnapshot(doc, textRevision));
+        var generator = new FakeSyncMapGenerator();
+        var probeCount = 0;
+        var resolver = new StubDurationResolver(_ =>
+        {
+            probeCount++;
+            return 3723.0;
+        });
+
+        var service = new BookSyncService(
+            db,
+            assets,
+            [new EpubBookTextExtractor()],
+            docProvider,
+            audioRev,
+            generator,
+            artifactStorage,
+            signal,
+            NullLogger<BookSyncService>.Instance,
+            resolver);
+
+        var (queued, accepted) = await service.PrepareAsync(epub, audio, new PrepareBookSyncRequest(PriorityAudioSeconds: 120));
+        accepted.Should().BeTrue();
+        queued.Status.Should().Be("Queued");
+        probeCount.Should().Be(1);
+
+        // Duration was backfilled in memory and in the DB so the worker won't have to re-probe.
+        audio.Duration.Should().Be("01:02:03");
+        var persisted = await db.Books.AsNoTracking().OfType<AudioBookModel>().SingleAsync(b => b.Id == audio.Id);
+        persisted.Duration.Should().Be("01:02:03");
+
+        var worked = await service.ProcessNextQueuedAsync(TimeSpan.FromMinutes(15));
+        worked.Should().BeTrue();
+        probeCount.Should().Be(1);
+
+        var ready = await service.GetStatusAsync(epub, audio);
+        ready.Status.Should().Be("Ready");
+    }
+
+    private sealed class StubDurationResolver(Func<AudioBookModel, double?> resolve) : IAlignmentAudioDurationResolver
+    {
+        public Task<double?> ResolveSecondsAsync(AudioBookModel book, CancellationToken ct = default) =>
+            Task.FromResult(resolve(book));
+    }
+
     private sealed class CaptureHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
