@@ -152,43 +152,46 @@
       <hr nostosMenuSeparator />
       }
       <div nostosMenuLabel data-testid="reader-more-section-listen">Listen while reading</div>
-      @if (canListenAlong()) {
+      @if (readAlong.active()) {
       <button
         nostosMenuItem
-        [icon]="readAlong.active() ? 'stop' : 'headphones'"
-        [hint]="listenAlongHint()"
+        icon="stop"
         (triggered)="fromMoreMenu(toggleReadAlong)"
-        data-testid="read-along-start"
-      >{{ readAlong.active() ? 'Stop listening along' : 'Listen along' }}</button>
-      }
-      @if (readAloudOffered()) {
+        data-testid="read-along-stop-listening"
+      >Stop listening along</button>
+      } @else if (readAloud.active()) {
       <button
         nostosMenuItem
-        [icon]="readAloud.active() ? 'stop' : 'waveform'"
-        [hint]="readAloud.active() ? null : 'Text-to-speech voice'"
+        icon="stop"
         (triggered)="fromMoreMenu(toggleReadAloud)"
         data-testid="read-aloud-start"
-      >{{ readAloud.active() ? 'Stop reading aloud' : 'Read aloud' }}</button>
-      }
-      }
-      @if (canFollowAlongInEbook()) {
-      @if (moreHasPageTools() || moreHasListenTools()) {
-      <hr nostosMenuSeparator />
-      }
-      <div nostosMenuLabel data-testid="reader-more-section-follow">Read while listening</div>
+      >Stop reading aloud</button>
+      } @else if (canListenAlong()) {
+      <!-- More than one way to listen without leaving the page: the dialog
+           offers the paired audiobook and the read-aloud voice side by side. -->
       <button
         nostosMenuItem
-        icon="book-open"
-        [hint]="followAlongInEbookHint()"
-        (triggered)="fromMoreMenu(followAlongInEbook)"
-        data-testid="read-along-follow-ebook"
-      >{{ followAlongInEbookLabel() }}</button>
+        icon="headphones"
+        [hint]="listenHint()"
+        aria-haspopup="dialog"
+        (triggered)="fromMoreMenu(openListen)"
+        data-testid="reader-listen"
+      >Listen</button>
+      } @else {
+      <button
+        nostosMenuItem
+        icon="waveform"
+        hint="Text-to-speech voice"
+        (triggered)="fromMoreMenu(toggleReadAloud)"
+        data-testid="read-aloud-start"
+      >Read aloud</button>
+      }
       }
       @if (canSwitchEdition()) {
       <!-- Leave this reader and open another edition of the same work at the
            current spot. Distinct icon + trailing arrow separate it from
-           in-place Listen along / Follow along. -->
-      @if (moreHasPageTools() || moreHasListenTools() || canFollowAlongInEbook()) {
+           in-place listening. -->
+      @if (moreHasPageTools() || moreHasListenTools()) {
       <hr nostosMenuSeparator />
       }
       <div nostosMenuLabel data-testid="reader-more-section-switch">Switch edition</div>
@@ -205,7 +208,7 @@
       @if (feedbackUrl(); as feedbackHref) {
       <!-- Cloud only, and offered even when the book fails to load, which is
            exactly when a problem is worth reporting. -->
-      @if (moreHasPageTools() || moreHasListenTools() || canFollowAlongInEbook() || canSwitchEdition()) {
+      @if (moreHasPageTools() || moreHasListenTools() || canSwitchEdition()) {
       <hr nostosMenuSeparator />
       }
       <button
@@ -564,6 +567,17 @@
   />
   }
 </div>
+
+<app-listen-dialog
+  [isOpen]="listenOpen()"
+  [bookTitle]="book()?.title ?? null"
+  [audiobooks]="companionAudiobooks()"
+  [syncsText]="canSyncReadAlongText()"
+  [readAloudOffered]="readAloudOffered()"
+  (listenAlong)="chooseListenAlong($event)"
+  (readAloud)="chooseReadAloud()"
+  (closed)="listenOpen.set(false)"
+/>
 
 <app-switch-edition-dialog
   [isOpen]="switchEditionOpen()"

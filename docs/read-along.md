@@ -21,12 +21,13 @@ Both editions need to belong to the same work in your library. Nostos groups
 editions automatically when title and author match; if yours are separate, open
 one book's page and link the other edition to it.
 
-- **From an ebook (EPUB or PDF):** open the reader menu (`⋯`) and choose
-  **Listen along**. The companion audiobook bar docks at the bottom of the
-  reader and resumes where you last left off in the audiobook.
-- **From an audiobook:** open the reader menu (`⋯`) and choose **Follow along in
-  the ebook**. Nostos opens the ebook edition with the companion bar already
-  attached to your current audio position.
+Open the ebook (EPUB or PDF), open the reader menu (`⋯`) and choose **Listen**.
+The dialog offers each paired audiobook and **Read aloud** (a text-to-speech
+voice). Choose the audiobook: the companion bar docks at the bottom of the
+reader and resumes where you last left off in the audiobook.
+
+Read along starts only from the ebook reader. From an audiobook, use **Switch
+to ebook** in the reader menu to continue in the text at the same place.
 
 If the work has more than one audiobook edition, open the companion bar's
 options menu (`⋯`) to switch between them. Starting Read along stops Read aloud
@@ -42,7 +43,7 @@ open a book. It is offered on hosts that advertise `supportsBookSync: true` in
 `GET /api/runtime/capabilities` (SelfHosted); hosts without it keep the
 companion audiobook player and one-tap matching while hiding **Sync text**.
 
-1. Open an EPUB and start **Listen along**.
+1. Open an EPUB and choose **Listen** → the paired audiobook.
 2. Open the companion bar's options menu (`⋯`) and choose **Sync text**.
 3. Nostos prepares a dense timestamp-to-sentence map in the background, starting
    around your current position so highlighting begins quickly while the rest of

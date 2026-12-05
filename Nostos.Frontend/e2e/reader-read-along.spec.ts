@@ -5,7 +5,8 @@
  * Seeds one work holding both an EPUB (Jonathan Harker's Journal) and a valid
  * MP3 audiobook against the real backend + freshly built Angular production
  * bundle. Verifies:
- *  - "Listen along" in the ebook reader menu opens the docked companion player.
+ *  - "Listen" in the ebook reader menu opens the Listen dialog, and choosing
+ *    the paired audiobook there opens the docked companion player.
  *  - A ready sync map highlights the active sentence in the EPUB iframe without
  *    mutating DOM and keeps the bar clear of horizontal overflow.
  *  - Opening the companion options menu shows Sync / Re-sync text, Match page
@@ -21,7 +22,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { apiPost, apiPut, loadFixture } from './support/fixture';
-import { waitForLayoutSettled } from './support/waits';
+import { waitForAnimations, waitForLayoutSettled } from './support/waits';
 
 const EPUB_BYTES = readFileSync(path.join(__dirname, 'assets', 'reader-margins.epub'));
 const EVIDENCE_DIR = path.join(__dirname, 'visual-evidence', 'read-along');
@@ -195,12 +196,20 @@ test.describe('Read-Along companion player & live EPUB text sync (#1841, #1843)'
       // Before activating Read-Along (standard reader view).
       await targetPage.screenshot({ path: path.join(EVIDENCE_DIR, `before-${cfg.id}.png`) });
 
-      // Open More reading tools -> click "Listen along".
+      // Open More reading tools -> Listen -> choose the paired audiobook.
       await targetPage.getByTestId('reader-more').click();
-      const listenAlongBtn = targetPage.getByTestId('read-along-start');
-      await expect(listenAlongBtn).toBeVisible();
-      await expect(listenAlongBtn).toContainText('Listen along');
-      await listenAlongBtn.click();
+      const listenBtn = targetPage.getByTestId('reader-listen');
+      await expect(listenBtn).toBeVisible();
+      await expect(listenBtn).toContainText('Listen');
+      await waitForAnimations(targetPage);
+      await targetPage.screenshot({ path: path.join(EVIDENCE_DIR, `more-menu-${cfg.id}.png`) });
+      await listenBtn.click();
+      const listenDialog = targetPage.getByTestId('listen-dialog');
+      await expect(listenDialog).toBeVisible();
+      await waitForAnimations(targetPage);
+      await waitForLayoutSettled(targetPage, '[data-testid="listen-dialog"]');
+      await targetPage.screenshot({ path: path.join(EVIDENCE_DIR, `listen-dialog-${cfg.id}.png`) });
+      await targetPage.getByTestId('listen-dialog-audiobook').click();
 
       // Wait for companion bar to appear and audio metadata to load.
       const bar = targetPage.getByTestId('read-along-bar');
