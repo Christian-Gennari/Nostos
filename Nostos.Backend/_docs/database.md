@@ -62,9 +62,8 @@ This means **no manual migration steps are needed** for deployment.
 
 The authoritative list is `Nostos.Backend/Migrations/` itself — one
 `<timestamp>_<Name>.cs` plus its `.Designer.cs` per migration, alongside the
-model snapshot. The migrations are the files in `Nostos.Backend/Migrations/`;
-list that folder for the current set and the newest one. Do not maintain a copy
-of the list here: it drifts within days.
+model snapshot. List that folder for the current count and the newest
+migration. Do not maintain a copy of the list here: it drifts within days.
 
 ## Creating New Migrations
 
