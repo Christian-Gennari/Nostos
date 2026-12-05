@@ -221,7 +221,7 @@ names on both prefixes.
 | `GET`    | `/{id}/related`     | Topics that share notes with this one                                | `ITopicRepository` |
 | `GET`    | `/{id}/writings`    | Writings citing the topic's notes (`?limit=`, default 5, max 500)    | `ITopicRepository` |
 | `GET`    | `/graph`            | Whole-brain topic co-occurrence graph                                | `ITopicRepository` |
-| `PUT`    | `/kind`             | Set or clear one kind on 1–500 topics (source `reader`)              | `ITopicRepository` |
+| `PUT`    | `/kind`             | Set or clear one kind on 1–500 topics (source `reader`); `kindId: null` clears both kind and source | `ITopicRepository` |
 | `PUT`    | `/{id}`             | Rename (merges into an existing topic of that name)                  | `ITopicRepository` |
 | `PUT`    | `/{id}/description` | Set or clear the reader's description (max 4000 characters)          | `ITopicRepository` |
 | `POST`   | `/{id}/merge`       | Merge this topic into `targetId`                                     | `ITopicRepository` |
