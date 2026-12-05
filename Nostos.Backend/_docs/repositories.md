@@ -75,7 +75,7 @@ Manages `NoteModel` entities with eager loading support.
 
 ## ITopicRepository / TopicRepository
 
-Manages `TopicModel` entities and the `NoteTopics` join table.
+Manages `TopicModel` entities, their `TopicKindModel` categories, and the `NoteTopics` join table.
 
 | Method                                 | Description                                                                                        |
 | -------------------------------------- | -------------------------------------------------------------------------------------------------- |
@@ -96,6 +96,15 @@ Manages `TopicModel` entities and the `NoteTopics` join table.
 | `AddNoteLink(link)`                    | Add single `NoteTopicModel` to context                                                             |
 | `DeleteOrphanedAsync(ct)`              | `ExecuteDeleteAsync` — topics with zero note links and no description. Returns count deleted       |
 | `MergeCaseVariantsAsync(ct)`           | Merges topics whose key is not their name's folded form, then sets every key. Returns count merged |
+| `GetAllKindsAsync()`                   | All kinds in sort order, each with its topic count                                                 |
+| `CreateKindAsync(name, colorKey)`      | Create a kind; conflicts on duplicate name or colour, refuses at the 12-kind limit                 |
+| `UpdateKindAsync(id, name, colorKey, sortOrder, swapColor)` | Update one kind; `swapColor` exchanges two colours atomically                     |
+| `ReorderKindsAsync(ids)`               | Write every position 1..N in one transaction; conflict unless `ids` is exactly the current set     |
+| `DeleteKindAsync(id)`                  | Delete a kind and clear `KindId` and `KindSource` on its topics                                    |
+| `SetTopicsKindAsync(topicIds, kindId, source)` | Set or clear one kind on many topics (the reader's bulk action)                             |
+| `SetTopicKindsAsync(assignments, source, overwriteReaderKinds, ignoreUnknownTopicIds)` | One kind per topic in a batch; may skip reader-set kinds and report unknown ids |
+| `GetPageWithUsageAsync(page, pageSize, unkindedOnly, kindId)` | One page for classification, with the untyped total                        |
+| `GetByIdsAsync(ids)`                   | The listed topics with usage counts, for a batch classification                                    |
 
 ---
 

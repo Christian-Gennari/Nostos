@@ -144,9 +144,29 @@ Auto-created from `[[brackets]]` in notes.
 | `Topic`          | `string`                      | Topic name as the reader wrote it            |
 | `NormalizedName` | `string`                      | Name folded to its identity key; unique      |
 | `Description`    | `string?`                     | The reader's own words (max 4000 characters) |
+| `KindId`         | `Guid?`                       | Optional kind; null when the topic is untyped |
+| `KindSource`     | `string?`                     | Who set the kind (`reader`, `assistant`, `connected-app`); null exactly when `KindId` is null |
 | `NoteTopics`     | `ICollection<NoteTopicModel>` | Linked notes                                 |
 
-**Index:** `NormalizedName` (unique) — one topic per name in any case.
+**Indexes:** `NormalizedName` (unique, one topic per name in any case), `KindId`.
+
+**Kind invariant.** `KindSource` is null exactly when `KindId` is null. No database constraint enforces this. The foreign key `FK_Topics_TopicKinds_KindId` is `ON DELETE SET NULL`, which clears only `KindId`, so `TopicRepository.DeleteKindAsync` clears `KindSource` itself in the same transaction. Any new code that clears or deletes a kind must do the same. `Kind` is the inverse navigation of `TopicKindModel.Topics`.
+
+## TopicKindModel
+
+A reader-editable category for topics. A library has at most 12 (`TopicKindModel.MaxKinds`). Six built-ins are seeded by the `AddTopicKinds` migration (Person, Idea, Place, Work, Event, Field); the reader can rename, recolour or delete each of them.
+
+| Property         | Type                          | Description                                                  |
+| ---------------- | ----------------------------- | ------------------------------------------------------------ |
+| `Id`             | `Guid`                        | Primary key                                                  |
+| `Name`           | `string`                      | Display name, max 100; setting it updates `NormalizedName`   |
+| `NormalizedName` | `string`                      | Name folded to its identity key, max 100; unique             |
+| `ColorKey`       | `string`                      | Palette key, max 16, `kind-1` … `kind-12`; unique            |
+| `SortOrder`      | `int`                         | Display order, 1..N                                          |
+| `CreatedAt`      | `DateTime`                    | UTC creation timestamp                                       |
+| `Topics`         | `ICollection<TopicModel>`     | Topics carrying this kind                                    |
+
+**Indexes:** `NormalizedName` (unique), `ColorKey` (unique).
 
 ## NoteTopicModel (Join Table)
 
@@ -205,3 +225,6 @@ Hierarchical file system for the writing studio.
 | `Collections`     | `ParentId`       | Non-unique |
 | `Writings`        | `ParentId`       | Non-unique |
 | `Topics`          | `NormalizedName` | **Unique** |
+| `Topics`          | `KindId`         | Non-unique |
+| `TopicKinds`      | `NormalizedName` | **Unique** |
+| `TopicKinds`      | `ColorKey`       | **Unique** |

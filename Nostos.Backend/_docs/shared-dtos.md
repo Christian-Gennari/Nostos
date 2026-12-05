@@ -140,16 +140,37 @@ sidebar's descendant-inclusive book count and is deliberately separate from
 ```csharp
 // List and detail
 record TopicDto(Guid Id, string Name, int UsageCount, int NoteMatchCount = 0,
-                string? NoteMatchSnippet = null, string? Description = null);
+                string? NoteMatchSnippet = null, string? Description = null,
+                Guid? KindId = null, string? KindSource = null);
 record TopicDetailDto(Guid Id, string Name, List<NoteContextDto> Notes);
 record TopicStatsDto(int TotalTopics, int TotalReferences, int SingleNoteTopics,
                      string? MostUsedName, int MostUsedCount);
 record RelatedTopicDto(Guid Id, string Name, int SharedNotes, List<Guid> SharedNoteIds);
 
 // Whole-brain knowledge graph
-record TopicGraphNodeDto(Guid Id, string Name, int UsageCount);
+record TopicGraphNodeDto(Guid Id, string Name, int UsageCount, Guid? KindId = null);
 record TopicGraphEdgeDto(Guid SourceId, Guid TargetId, int SharedNotes);
 record TopicGraphDto(List<TopicGraphNodeDto> Nodes, List<TopicGraphEdgeDto> Edges);
+
+// One page for the assistant's paged classification read
+record TopicPageDto(IReadOnlyList<TopicDto> Items, int Page, int PageSize,
+                    int Total, int TotalPages, int UnkindedTotal,
+                    int? NextPage = null);
+
+// Topic kinds
+record TopicKindDto(Guid Id, string Name, string ColorKey, int SortOrder,
+                    DateTime CreatedAt, int TopicCount = 0);
+record CreateTopicKindDto(string Name, string ColorKey);
+record UpdateTopicKindDto(string? Name = null, string? ColorKey = null,
+                          int? SortOrder = null, bool SwapColor = false);
+record ReorderTopicKindsDto(IReadOnlyList<Guid>? Ids);
+record SetTopicsKindDto(IReadOnlyList<Guid> TopicIds, Guid? KindId);
+record SetTopicsKindResultDto(IReadOnlyList<Guid> UpdatedTopicIds, Guid? KindId,
+                              string? KindSource,
+                              IReadOnlyList<Guid>? SetTopicIds = null,
+                              IReadOnlyList<Guid>? ClearedTopicIds = null,
+                              IReadOnlyList<Guid>? SkippedReaderKindTopicIds = null,
+                              IReadOnlyList<Guid>? UnknownTopicIds = null);
 
 // Requests
 record CreateTopicDto(string Topic);
@@ -165,6 +186,11 @@ record TopicWritingUsageDto(int Total, List<TopicWritingDto> Writings,
 record TopicWritingDto(Guid Id, string Name, DateTime UpdatedAt);
 record NoteCitationCountDto(Guid NoteId, int Writings, List<Guid>? WritingIds = null);
 ```
+
+A topic kind is one of at most 12 reader-editable categories, each with a unique
+folded name and a unique palette key (`kind-1` … `kind-12`). `KindSource` records
+who set a topic's kind: `reader`, `assistant` or `connected-app`
+(`TopicKindSources`).
 
 A topic detail's notes:
 

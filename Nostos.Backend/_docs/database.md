@@ -62,9 +62,9 @@ This means **no manual migration steps are needed** for deployment.
 
 The authoritative list is `Nostos.Backend/Migrations/` itself — one
 `<timestamp>_<Name>.cs` plus its `.Designer.cs` per migration, alongside the
-model snapshot. At the time of writing there are **63 migrations**; the newest is
-`20261113123425_ConvertLegacyPhysicalBooksWithFiles`. Do not maintain a copy of
-the list here: it drifts within days.
+model snapshot. The migrations are the files in `Nostos.Backend/Migrations/`;
+list that folder for the current set and the newest one. Do not maintain a copy
+of the list here: it drifts within days.
 
 ## Creating New Migrations
 
@@ -138,14 +138,14 @@ membership; `Books.CollectionId` no longer exists.
 
 ## Database Sets
 
-`NostosDbContext` (`Nostos.Product/Data/NostosDbContext.cs`) declares **42
+`NostosDbContext` (`Nostos.Product/Data/NostosDbContext.cs`) declares **44
 `DbSet<>` properties**, so the class is the authoritative inventory rather than
 a table here. They fall into these groups:
 
-- **Library:** `Books`, `Works`, `AlignmentAnchors`, `Collections`,
-  `BookCollections`, `ReadingListEntries`, `BookAcquisitions`,
+- **Library:** `Books`, `Works`, `AlignmentAnchors`, `BookSyncAlignments`,
+  `Collections`, `BookCollections`, `ReadingListEntries`, `BookAcquisitions`,
   `ExternalMediaLinks`
-- **Knowledge:** `Notes`, `Topics`, `NoteTopics`, `NoteCommandReceipts`,
+- **Knowledge:** `Notes`, `Topics`, `TopicKinds`, `NoteTopics`, `NoteCommandReceipts`,
   `NoteImportBookLinks`, `NoteImportBatches`, `NoteImportBatchNotes`,
   `BookImportBatches`, `BookImportBatchBooks`
 - **Writing:** `Writings`, `WritingNotes`, `WritingCitations`
