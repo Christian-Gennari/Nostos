@@ -106,19 +106,51 @@ public sealed class FileBookSyncArtifactStorage(
         return Task.CompletedTask;
     }
 
+    /// <summary>
+    /// Deletes every map the book is part of: the maps stored under its own
+    /// prefix when it is the text side, and the maps stored under other books'
+    /// prefixes when it is the audio side. The layout is fixed and one level
+    /// deep, so the audio side is one directory probe per book folder.
+    /// </summary>
     public Task DeleteForBookAsync(
         Guid bookId,
         CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        var syncDir = Path.Combine(
+        DeleteDirectoryIfExists(Path.Combine(
             _root,
             bookId.ToString(),
             FileBookTextArtifactStorage.DerivedDirectoryName,
-            SyncDirectoryName);
-        if (Directory.Exists(syncDir))
-            Directory.Delete(syncDir, recursive: true);
+            SyncDirectoryName));
+
+        if (!Directory.Exists(_root))
+            return Task.CompletedTask;
+
+        var audioName = bookId.ToString();
+        foreach (var bookDirectory in Directory.EnumerateDirectories(_root))
+        {
+            ct.ThrowIfCancellationRequested();
+            DeleteDirectoryIfExists(Path.Combine(
+                bookDirectory,
+                FileBookTextArtifactStorage.DerivedDirectoryName,
+                SyncDirectoryName,
+                audioName));
+        }
+
         return Task.CompletedTask;
+    }
+
+    private static void DeleteDirectoryIfExists(string directory)
+    {
+        try
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            // Removed concurrently; nothing left to delete.
+        }
     }
 
     private string PairDirectory(Guid textBookId, Guid audioBookId) =>

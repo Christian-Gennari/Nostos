@@ -497,8 +497,25 @@ public sealed class BookSyncService(
         if (updated == 0)
         {
             // Row was deleted or superseded by a newer Force request; stop working.
+            // The artifact was written before the guarded update, so when the
+            // pair's row is gone (a book or the map was deleted mid-run) nothing
+            // would ever find or delete it again. A superseded run keeps the
+            // file: the pair's newer run writes to the same path.
+            if (etag is not null)
+                await DeleteOrphanedArtifactAsync(textBookId, audioBookId);
             throw new OperationCanceledException("Sync job was superseded or deleted.");
         }
+    }
+
+    private async Task DeleteOrphanedArtifactAsync(Guid textBookId, Guid audioBookId)
+    {
+        var rowExists = await db.BookSyncAlignments
+            .AsNoTracking()
+            .AnyAsync(
+                s => s.TextBookId == textBookId && s.AudioBookId == audioBookId,
+                CancellationToken.None);
+        if (!rowExists)
+            await artifactStorage.DeleteAsync(textBookId, audioBookId, CancellationToken.None);
     }
 
     private async Task MarkFailedAsync(
