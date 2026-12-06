@@ -44,6 +44,7 @@ public static class PersistenceRegistration
                 $"Data Source={fullPath}",
                 sqlite => sqlite.MigrationsAssembly(
                     typeof(PersistenceRegistration).Assembly.FullName));
+            options.AddInterceptors(SqliteBusyTimeoutInterceptor.Instance);
         });
         return services;
     }
