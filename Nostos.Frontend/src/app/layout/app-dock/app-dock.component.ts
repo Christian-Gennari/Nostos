@@ -4,6 +4,7 @@ import {
   ElementRef,
   HostListener,
   afterNextRender,
+  computed,
   inject,
   signal,
   viewChild,
@@ -27,6 +28,12 @@ import { isPhoneViewport } from '../../ui/breakpoints';
 import { NOSTOS_MENU } from '../../ui/menu/menu.component';
 import { CommandPaletteService } from '../../ui/command-palette/command-palette.service';
 import { AssistantLauncherService } from '../../ui/assistant/assistant-launcher.service';
+import { DeploymentCapabilitiesService } from '../../core/services/deployment-capabilities.service';
+import { CloudEntryService } from '../../core/services/cloud-entry.service';
+import { CloudAuthService } from '../../core/services/cloud-auth.service';
+import { CloudAccountPlanService } from '../../core/services/cloud-account-plan.service';
+import { AccountAvatarComponent } from './account-avatar.component';
+import { AccountMenuHeaderComponent } from './account-menu-header.component';
 
 /** The phone rail's breakpoint, matching the dock's own stylesheet. */
 const isNarrowViewport = isPhoneViewport;
@@ -34,7 +41,14 @@ const isNarrowViewport = isPhoneViewport;
 @Component({
   standalone: true,
   selector: 'app-app-dock',
-  imports: [RouterLink, RouterLinkActive, NostosIconComponent, ...NOSTOS_MENU],
+  imports: [
+    RouterLink,
+    RouterLinkActive,
+    NostosIconComponent,
+    AccountAvatarComponent,
+    AccountMenuHeaderComponent,
+    ...NOSTOS_MENU,
+  ],
   template: `
     <nav class="app-dock-container" aria-label="Main navigation">
       <div class="dock-bar" #dockBar [class.has-pending]="pendingDestination() !== null">
@@ -116,11 +130,30 @@ const isNarrowViewport = isPhoneViewport;
           <span class="label">Studio</span>
         </a>
 
-        @if (isNarrow()) {
-          <!-- One More on every phone, whatever the deployment: the menu holds
-               Search everything and Settings, and Send feedback where there is a
-               link, so SelfHosted and Cloud read the same. It opens as a bottom
-               sheet at this width (nostos-menu). -->
+        @if (isNarrow() && isCloud()) {
+          <!-- On Cloud the fifth slot is the account: You, with the avatar as
+               its icon. The same account menu opens as a bottom sheet at this
+               width, with Search everything first (it was More's job). -->
+          <button
+            type="button"
+            class="dock-item dock-item-account"
+            [class.dock-item-open]="accountOpen()"
+            [nostosMenuTriggerFor]="accountMenu"
+            (menuOpened)="onAccountMenuOpened()"
+            (menuClosed)="accountOpen.set(false)"
+            [attr.aria-label]="accountLabel()"
+            [title]="accountTitle()"
+            data-testid="dock-account"
+          >
+            <span class="dock-icon">
+              <app-account-avatar [account]="account()" [size]="24"></app-account-avatar>
+            </span>
+            <span class="label" aria-hidden="true">You</span>
+          </button>
+        } @else if (isNarrow()) {
+          <!-- One More on every SelfHosted phone: the menu holds Search
+               everything and Settings. It opens as a bottom sheet at this width
+               (nostos-menu). -->
           <button
             type="button"
             class="dock-item"
@@ -197,6 +230,25 @@ const isNarrowViewport = isPhoneViewport;
                Library / Brain / Studio first. The label stays in the DOM as the
                accessible name and the tooltip carries it for the pointer. -->
           <span class="dock-divider" aria-hidden="true"></span>
+          @if (isCloud()) {
+            <!-- On Cloud one avatar replaces Feedback and Settings: both move
+                 into the account menu with Sign out. -->
+            <button
+              type="button"
+              class="dock-item dock-item-utility dock-item-account"
+              [class.dock-item-open]="accountOpen()"
+              [nostosMenuTriggerFor]="accountMenu"
+              (menuOpened)="onAccountMenuOpened()"
+              (menuClosed)="accountOpen.set(false)"
+              [attr.aria-label]="accountLabel()"
+              [title]="accountTitle()"
+              data-testid="dock-account"
+            >
+              <span class="dock-icon">
+                <app-account-avatar [account]="account()" [size]="28"></app-account-avatar>
+              </span>
+            </button>
+          } @else {
           @if (feedbackUrl(); as feedbackHref) {
             <a
               class="dock-item dock-item-utility"
@@ -231,9 +283,68 @@ const isNarrowViewport = isPhoneViewport;
             </span>
             <span class="label">Settings</span>
           </a>
+          }
         }
       </div>
     </nav>
+
+    <ng-template #accountMenu>
+      <nostos-menu aria-label="Account" class="account-menu" data-testid="account-menu">
+        <app-account-menu-header [account]="account()" [planName]="planName()"></app-account-menu-header>
+        <hr nostosMenuSeparator />
+        @if (isNarrow()) {
+          <button
+            nostosMenuItem
+            icon="binoculars"
+            data-testid="account-menu-search"
+            (triggered)="palette.open()"
+          >
+            Search everything
+          </button>
+        }
+        <button
+          nostosMenuItem
+          icon="gear-six"
+          data-testid="account-menu-settings"
+          (triggered)="router.navigateByUrl('/settings')"
+        >
+          Settings
+        </button>
+        @if (accountManagementUrl(); as accountHref) {
+          <a
+            nostosMenuItem
+            icon="credit-card"
+            trailingIcon="arrow-up-right"
+            [href]="accountHref"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="account-menu-billing"
+            >Account &amp; billing</a
+          >
+        }
+        @if (feedbackUrl(); as feedbackHref) {
+          <a
+            nostosMenuItem
+            icon="paper-plane-tilt"
+            trailingIcon="arrow-up-right"
+            [href]="feedbackHref"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="account-menu-feedback"
+            >Send feedback</a
+          >
+        }
+        <hr nostosMenuSeparator />
+        <button
+          nostosMenuItem
+          icon="sign-out"
+          data-testid="account-menu-sign-out"
+          (triggered)="signOut()"
+        >
+          Sign out
+        </button>
+      </nostos-menu>
+    </ng-template>
   `,
   changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
@@ -374,6 +485,19 @@ const isNarrowViewport = isPhoneViewport;
       .dock-item-open {
         background: var(--dock-hover);
         color: var(--dock-item-active-ink);
+      }
+
+      /* The account trigger: the avatar is the whole icon. While its menu is
+         open a ring in the brand accent says which control owns it. */
+      .dock-item-account app-account-avatar {
+        transition: box-shadow var(--motion-fast) ease;
+      }
+
+      .dock-item-account.dock-item-open app-account-avatar,
+      .dock-item-account[aria-expanded='true'] app-account-avatar {
+        box-shadow:
+          0 0 0 2px var(--dock-surface),
+          0 0 0 3.5px var(--color-brand-accent);
       }
 
       .label {
@@ -650,6 +774,28 @@ export class AppDockComponent {
   /** Whether the More menu is open: the trigger reads as pressed. */
   readonly moreOpen = signal(false);
   readonly feedbackUrl = inject(FeedbackLinkService).url;
+  readonly isCloud = inject(DeploymentCapabilitiesService).isCloud;
+  readonly accountManagementUrl = inject(DeploymentCapabilitiesService).accountManagementUrl;
+  private readonly cloudEntry = inject(CloudEntryService);
+  private readonly cloudAuth = inject(CloudAuthService);
+  /** The signed-in Cloud account, for the avatar and the menu header. */
+  readonly account = this.cloudEntry.account;
+  private readonly accountPlan = inject(CloudAccountPlanService);
+  /**
+   * The account's plan for the header chip: the subscription's plan once the
+   * account summary answers, else the offer onboarding named; null hides it.
+   */
+  readonly planName = computed(() => this.accountPlan.planName() ?? this.cloudEntry.planName());
+  /** Whether the Cloud account menu is open: the avatar shows a ring. */
+  readonly accountOpen = signal(false);
+  readonly accountLabel = computed(() => {
+    const name = this.account()?.displayName?.trim();
+    return name ? `Account: ${name}` : 'Account';
+  });
+  readonly accountTitle = computed(() => {
+    const account = this.account();
+    return account?.displayName?.trim() || account?.email || 'Account';
+  });
   readonly launcher = inject(AssistantLauncherService);
 
   /** Destination chosen by the pointer but not yet committed by the router. */
@@ -700,9 +846,10 @@ export class AppDockComponent {
   @HostListener('window:resize')
   onResize(): void {
     const narrow = isNarrowViewport();
+    // Crossing the breakpoint swaps the trigger elements, and the CDK closes
+    // their menus with them.
+    if (narrow !== this.isNarrow()) this.accountOpen.set(false);
     this.isNarrow.set(narrow);
-    // Crossing to the wide shell removes the More trigger, and the CDK closes
-    // its menu with it.
     if (!narrow) this.moreOpen.set(false);
     this.movePill();
   }
@@ -727,6 +874,16 @@ export class AppDockComponent {
       pill.style.width = `${itemRect.width}px`;
       pill.style.transform = `translateX(${itemRect.left - barRect.left}px)`;
     });
+  }
+
+  onAccountMenuOpened(): void {
+    this.accountOpen.set(true);
+    this.accountPlan.load();
+  }
+
+  /** Exactly what Settings → Account → Sign out does: clear the kept books, then leave through the BFF. */
+  signOut(): void {
+    void this.cloudAuth.logout();
   }
 
   getLink(prefix: string): UrlTree {

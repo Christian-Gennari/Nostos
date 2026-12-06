@@ -76,6 +76,21 @@ export class CloudEntryService {
   readonly productReady = computed(() => this.view().kind === 'product');
   readonly selectedOffer = computed(() => this.view().onboarding?.selectedOffer ?? null);
 
+  /** The signed-in Cloud account (name and email), or null when signed out or SelfHosted. */
+  readonly account = computed(() => {
+    const session = this.session();
+    return session?.authenticated ? session.account : null;
+  });
+
+  /**
+   * The plan name of a ready (subscribed and provisioned) account, for the
+   * account menu. Null whenever it is not known; nothing waits on it.
+   */
+  readonly planName = computed(() => {
+    const onboarding = this.view().onboarding;
+    return onboarding?.state === 'ready' ? onboarding.selectedOffer?.planName?.trim() || null : null;
+  });
+
   /**
    * Server-authoritative migration capability (#680 plan §4). False or absent
    * keeps the legacy first-run import; true mounts the shared import flow.
@@ -630,7 +645,7 @@ export class CloudEntryService {
   private completeFirstRun(): void {
     this.clearFirstRunMarker();
     this.actionError.set(null);
-    this.view.set({ kind: 'product' });
+    this.view.set({ kind: 'product', onboarding: this.view().onboarding });
   }
 
   private clearFirstRunMarker(): void {

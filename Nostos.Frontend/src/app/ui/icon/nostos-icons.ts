@@ -185,6 +185,11 @@ import trash from '@phosphor-icons/core/regular/trash.svg';
 import tray from '@phosphor-icons/core/regular/tray.svg';
 import uploadSimple from '@phosphor-icons/core/regular/upload-simple.svg';
 import userCircle from '@phosphor-icons/core/regular/user-circle.svg';
+import user from '@phosphor-icons/core/regular/user.svg';
+import sealCheck from '@phosphor-icons/core/regular/seal-check.svg';
+import creditCard from '@phosphor-icons/core/regular/credit-card.svg';
+import signOut from '@phosphor-icons/core/regular/sign-out.svg';
+import arrowUpRight from '@phosphor-icons/core/regular/arrow-up-right.svg';
 import userSound from '@phosphor-icons/core/regular/user-sound.svg';
 import warningCircle from '@phosphor-icons/core/regular/warning-circle.svg';
 import warning from '@phosphor-icons/core/regular/warning.svg';
@@ -315,6 +320,11 @@ export const NOSTOS_ICONS = {
   'tray': { regular: tray, light: trayLight, },
   'upload-simple': { regular: uploadSimple, light: uploadSimpleLight, },
   'user-circle': { regular: userCircle, },
+  'user': { regular: user, },
+  'seal-check': { regular: sealCheck, },
+  'credit-card': { regular: creditCard, },
+  'sign-out': { regular: signOut, },
+  'arrow-up-right': { regular: arrowUpRight, },
   'user-sound': { regular: userSound, },
   'warning': { regular: warning, },
   'warning-circle': { regular: warningCircle, },
