@@ -63,6 +63,7 @@ migration and MCP all depend on a policy or service the host supplies.
 | Collections | `/api/collections` | Flat list plus rename/move/delete |
 | Reading list | `/api/reading-list` | "Next up" shelf for books not owned yet |
 | Topics | `/api/topics`, `/api/concepts` | Same routes under both prefixes; `/api/concepts` is the pre-rename alias |
+| Topic kinds | `/api/topic-kinds` | Reader-editable topic categories: at most 12, six seeded built-ins. |
 | Writings | `/api/writings` | Writing Studio files, folders and sources |
 | Assistant | `/api/assistant` | Ask Nostos turns, streaming, changesets and transcription |
 | Read aloud | `/api/read-aloud` | Status and speech for the configured speech server |
@@ -220,12 +221,25 @@ names on both prefixes.
 | `GET`    | `/{id}/related`     | Topics that share notes with this one                                | `ITopicRepository` |
 | `GET`    | `/{id}/writings`    | Writings citing the topic's notes (`?limit=`, default 5, max 500)    | `ITopicRepository` |
 | `GET`    | `/graph`            | Whole-brain topic co-occurrence graph                                | `ITopicRepository` |
+| `PUT`    | `/kind`             | Set or clear one kind on 1–500 topics (source `reader`); `kindId: null` clears both kind and source | `ITopicRepository` |
 | `PUT`    | `/{id}`             | Rename (merges into an existing topic of that name)                  | `ITopicRepository` |
 | `PUT`    | `/{id}/description` | Set or clear the reader's description (max 4000 characters)          | `ITopicRepository` |
 | `POST`   | `/{id}/merge`       | Merge this topic into `targetId`                                     | `ITopicRepository` |
 | `DELETE` | `/{id}`             | Delete topic + note links (its `[[ ]]` references become plain text) | `ITopicRepository` |
 | `POST`   | `/link`             | Link named topics to notes (creates any new topic)                   | `INoteService`     |
 | `POST`   | `/unlink`           | Unlink named topics from notes                                       | `INoteService`     |
+
+### Topic kinds (`/api/topic-kinds`)
+
+Mapped by `MapTopicKindRoutes()` inside `MapTopicsEndpoints()` (`Nostos.Product/Endpoints/TopicsEndpoints.cs`). A library holds at most 12 kinds; each has a unique folded name and a unique palette key (`kind-1` … `kind-12`). Six built-ins are seeded (Person, Idea, Place, Work, Event, Field) and can be renamed, recoloured or deleted like any other kind. Responses are `TopicKindDto`; bodies are `CreateTopicKindDto`, `UpdateTopicKindDto` and `ReorderTopicKindsDto`. Assigning kinds to topics is `PUT /api/topics/kind` in the Topics table.
+
+| Method   | Route      | Description                                                                 | Dependencies       |
+| -------- | ---------- | --------------------------------------------------------------------------- | ------------------ |
+| `GET`    | `/`        | List kinds in sort order with the number of topics using each (`TopicKindDto[]`) | `ITopicRepository` |
+| `POST`   | `/`        | Create a kind; `201` with the kind, `409` duplicate name or colour, `422` at the 12-kind limit | `ITopicRepository` |
+| `PUT`    | `/order`   | Replace the whole order; `409` unless `ids` names every kind exactly once    | `ITopicRepository` |
+| `PUT`    | `/{id}`    | Update name, colour and/or sort order; `swapColor` exchanges two colours; `404` unknown, `409` conflict | `ITopicRepository` |
+| `DELETE` | `/{id}`    | Delete a kind; its topics become untyped (`kindId` and `kindSource` cleared); `204` or `404` | `ITopicRepository` |
 
 ### WritingsEndpoints (`/api/writings`)
 
