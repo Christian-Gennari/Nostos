@@ -531,7 +531,7 @@ public sealed class McpHttpTests : IAsyncLifetime
             "/huge.png" => TooLargeResponse(),
             "/redirect.png" => new HttpResponseMessage(HttpStatusCode.Redirect)
             {
-                Headers = { Location = new Uri("https://evil.example/cover.png") },
+                Headers = { Location = new Uri("https://127.0.0.1/cover.png") },
             },
             _ => Image(CoverPng),
         };
@@ -577,7 +577,7 @@ public sealed class McpHttpTests : IAsyncLifetime
         notAnImage.GetProperty("warning").GetString().Should().Contain("PNG or JPEG");
         tooLarge.GetProperty("warning").GetString().Should().Contain("larger than 12 MB");
         insecure.GetProperty("warning").GetString().Should().Contain("https");
-        redirected.GetProperty("warning").GetString().Should().Contain("not allowed");
+        redirected.GetProperty("warning").GetString().Should().Contain("redirected to a private or local address");
 
         var bookIds = new[] { notAnImage, tooLarge, insecure, redirected }
             .Select(added => added.GetProperty("book").GetProperty("id").GetGuid());
@@ -589,8 +589,58 @@ public sealed class McpHttpTests : IAsyncLifetime
 
         _factory.ProviderContent.Requests.Should().NotContain(new Uri("http://covers.example/cover.png"),
             "a plaintext URL is refused before anything is fetched");
-        _factory.ProviderContent.Requests.Should().NotContain(new Uri("https://evil.example/cover.png"),
-            "a redirect is checked against the policy before it is followed");
+        _factory.ProviderContent.Requests.Should().NotContain(new Uri("https://127.0.0.1/cover.png"),
+            "a redirect target's address is checked before it is followed");
+    }
+
+    [Fact]
+    public async Task A_cover_url_that_redirects_to_another_public_host_is_followed()
+    {
+        // Open Library ISBN cover links answer with a redirect to an archive.org
+        // host that serves the image (#1849).
+        _factory.ProviderContent.Respond = request => request.RequestUri!.Host switch
+        {
+            "covers.openlibrary.example" => new HttpResponseMessage(HttpStatusCode.Found)
+            {
+                Headers = { Location = new Uri("https://ia800100.us.archive.example/view/cover.png") },
+            },
+            _ => Image(CoverPng),
+        };
+        var bookId = await CreateBookAsync("Rings of Saturn", "W. G. Sebald", "1995");
+
+        var set = await CallAsync("update_book", new()
+        {
+            ["bookId"] = bookId.ToString(),
+            ["coverUrl"] = "https://covers.openlibrary.example/b/isbn/9780811214131-L.jpg",
+        });
+
+        set.TryGetProperty("warning", out _).Should().BeFalse(set.ToString());
+        (await _http.GetFromJsonAsync<BookDto>($"/api/books/{bookId}"))!.CoverUrl.Should().NotBeNull();
+        _factory.ProviderContent.Requests.Should().Contain(
+            new Uri("https://ia800100.us.archive.example/view/cover.png"));
+    }
+
+    [Fact]
+    public async Task A_cover_url_redirect_chain_longer_than_the_limit_is_refused()
+    {
+        _factory.ProviderContent.Respond = request =>
+        {
+            var hop = int.Parse(request.RequestUri!.AbsolutePath.Trim('/').Split('.')[0]);
+            return new HttpResponseMessage(HttpStatusCode.Found)
+            {
+                Headers = { Location = new Uri($"https://hop{hop + 1}.example/{hop + 1}.png") },
+            };
+        };
+
+        var added = await CallAsync("add_book", new()
+        {
+            ["title"] = "Endless redirects",
+            ["author"] = "L. Oop",
+            ["coverUrl"] = "https://hop0.example/0.png",
+        });
+
+        added.GetProperty("outcome").GetString().Should().Be("created");
+        added.GetProperty("warning").GetString().Should().Be("added without cover: the URL redirected too many times");
     }
 
     [Fact]
