@@ -32,9 +32,11 @@ public sealed record CoverDownloadResult(byte[]? Bytes, string? FileExtension, s
 ///
 /// The user-supplied shape has a narrower boundary than a provider, because
 /// the host it names is whatever the caller wrote: the address is checked
-/// before any request, redirects stay on the host the URL named, and the
+/// before any request and again before each redirect is followed, and the
 /// connection itself refuses a non-public address (see
 /// <see cref="PublicAddressPolicy"/>), which is what closes DNS rebinding.
+/// A redirect may change host (Open Library cover links redirect to
+/// archive.org): the boundary is where a hop lands, not which name it uses.
 /// </summary>
 public static class CoverDownload
 {
@@ -156,9 +158,10 @@ public static class CoverDownload
 
     /// <summary>
     /// The user path's fetch. It repeats the provider downloader's rules — one
-    /// https file, one bounded read, redirects followed here so each hop can be
-    /// checked against the host the URL named — on the client whose connections
-    /// are address-checked.
+    /// https file, one bounded read, at most <see cref="MaxRedirects"/>
+    /// redirects followed here so each hop is checked (https, a public address)
+    /// before it is requested — on the client whose connections are
+    /// address-checked.
     /// </summary>
     private static async Task<byte[]> FetchUserUrlAsync(
         IHttpClientFactory httpClientFactory,
@@ -166,7 +169,6 @@ public static class CoverDownload
         CancellationToken ct)
     {
         var client = httpClientFactory.CreateClient(HttpClientName);
-        var policy = new CoverUrlDownloadPolicy(url.Host);
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(UserUrlTimeout);
@@ -176,7 +178,7 @@ public static class CoverDownload
             var current = url;
             for (var hop = 0; ; hop++)
             {
-                EnsureAllowed(current, policy);
+                await EnsureAllowedAsync(current, isRedirect: hop > 0, deadline.Token);
 
                 using var request = new HttpRequestMessage(HttpMethod.Get, current);
                 using var response = await SendAsync(client, request, deadline.Token);
@@ -275,17 +277,24 @@ public static class CoverDownload
         return buffer.ToArray();
     }
 
-    private static void EnsureAllowed(Uri url, IProviderDownloadPolicy policy)
+    /// <summary>
+    /// The rules every hop meets before it is requested: https, and a host that
+    /// resolves only to public addresses. The first hop's address was checked by
+    /// <see cref="TryUserUrlAsync"/>; a redirect target is checked here, so a
+    /// public URL cannot bounce the fetch to a private one. The connect
+    /// callback checks the address actually dialled as well.
+    /// </summary>
+    private static async Task EnsureAllowedAsync(Uri url, bool isRedirect, CancellationToken ct)
     {
         if (!ProviderHostPolicy.IsAllowedScheme(url))
             throw new ProviderDownloadException(
                 ProviderDownloadException.InsecureScheme,
                 $"Refusing to download over '{url.Scheme}': only https is accepted.");
 
-        if (!ProviderHostPolicy.IsAllowed(url.Host, policy.AllowedHosts))
+        if (isRedirect && !await PublicAddressPolicy.IsSafeToFetchAsync(url.DnsSafeHost, ct))
             throw new ProviderDownloadException(
                 ProviderDownloadException.HostNotAllowed,
-                $"Refusing to download from '{url.Host}': not the host the cover URL named.");
+                $"Refusing to follow a redirect to '{url.Host}': {PublicAddressPolicy.RefusalReason}.");
     }
 
     private static bool IsRedirect(HttpStatusCode status) => status is
@@ -306,7 +315,7 @@ public static class CoverDownload
         ProviderDownloadException { Code: ProviderDownloadException.Empty } =>
             "the URL returned an empty response",
         ProviderDownloadException { Code: ProviderDownloadException.HostNotAllowed } =>
-            "the URL redirected to a host that is not allowed",
+            "the URL redirected to a private or local address",
         ProviderDownloadException { Code: ProviderDownloadException.RedirectLimit } =>
             "the URL redirected too many times",
         ProviderDownloadException { Code: ProviderDownloadException.Timeout } =>
@@ -314,17 +323,4 @@ public static class CoverDownload
         ProviderDownloadException download => download.Message.TrimEnd('.'),
         _ => "the cover could not be downloaded",
     };
-}
-
-/// <summary>
-/// A download policy for one user-supplied cover URL: only the host it named
-/// (and its subdomains), and only one small file. A redirect to another host is
-/// refused, so the URL cannot turn a cover into an open proxy.
-/// </summary>
-public sealed class CoverUrlDownloadPolicy(string host) : IProviderDownloadPolicy
-{
-    public IReadOnlyList<string> AllowedHosts { get; } = [host];
-    public long MaxBytesPerPart => CoverDownload.MaxCoverBytes;
-    public long MaxTotalBytes => CoverDownload.MaxCoverBytes;
-    public int MaxParts => 1;
 }
