@@ -238,6 +238,8 @@ describe('App shell utility area', () => {
             supportsSafeActivation: signal(false),
             firstRunImportPending: signal(false),
             openManageLibraryFromFirstRun: vi.fn(),
+            account: signal({ id: 'acct-1', displayName: 'Alex Morgan', email: 'alex@example.com' }),
+            planName: signal('Reader plan'),
           },
         },
         {
@@ -271,8 +273,9 @@ describe('App shell utility area', () => {
   }
 
   async function openMore(fixture: ComponentFixture<App>): Promise<HTMLButtonElement> {
+    // On Cloud the rail's fifth slot is You, the account menu.
     const more = fixture.nativeElement.querySelector(
-      '[data-testid="dock-more"]',
+      '[data-testid="dock-account"]',
     ) as HTMLButtonElement;
     // Keyboard activation: the trigger owns focus before the sheet opens, which
     // is exactly the state CDK captures for restoration.
@@ -288,23 +291,22 @@ describe('App shell utility area', () => {
   const dock = (fixture: ComponentFixture<App>): HTMLElement =>
     fixture.nativeElement.querySelector('app-app-dock');
 
-  it('keeps Send feedback in the shell with Ask Nostos disabled and enabled', async () => {
+  it('keeps the account menu in the shell with Ask Nostos disabled and enabled', async () => {
     const fixture = TestBed.createComponent(App);
     await TestBed.inject(Router).navigateByUrl('/library');
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
 
-    const feedback = fixture.nativeElement.querySelector('[data-testid="dock-feedback"]');
-    expect(feedback).toBeTruthy();
-    expect(feedback.href).toBe('https://nostos.page/feedback?from=library');
+    expect(fixture.nativeElement.querySelector('[data-testid="dock-account"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[data-testid="dock-feedback"]')).toBeNull();
 
     // Disabled: the assistant shell renders nothing, and the utility area has no
     // slot reserved for it, so there is no gap or placeholder to collapse.
     expect(fixture.nativeElement.querySelector('[data-testid="assistant-trigger"]')).toBeNull();
 
     // Enabled and available: the dock carries the one launcher, the assistant's
-    // floating capsule stands down, and Feedback stays a dock utility.
+    // floating capsule stands down, and the account avatar stays a dock utility.
     TestBed.inject(LibraryPreferencesService).assistantEnabled.set(true);
     assistantAvailable.set(true);
     fixture.detectChanges();
@@ -312,10 +314,10 @@ describe('App shell utility area', () => {
     const launchers = fixture.nativeElement.querySelectorAll('[data-testid="assistant-trigger"]');
     expect(launchers.length).toBe(1);
     expect(dock(fixture).contains(launchers[0])).toBe(true);
-    expect(fixture.nativeElement.querySelector('[data-testid="dock-feedback"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[data-testid="dock-account"]')).toBeTruthy();
   });
 
-  it('opens More as a bottom sheet holding Feedback, Search and Settings, and gives focus back on Escape', async () => {
+  it('opens You as a bottom sheet holding the profile, Search, Settings, billing, Feedback and Sign out, and gives focus back on Escape', async () => {
     const fixture = await renderNarrow();
     const more = await openMore(fixture);
 
@@ -327,9 +329,13 @@ describe('App shell utility area', () => {
       Array.from(menu()!.querySelectorAll('[nostosMenuItem], .nostos-menu-item')).map((item) =>
         item.textContent?.trim(),
       ),
-    ).toEqual(['Send feedback', 'Search everything', 'Settings']);
+    ).toEqual(['Search everything', 'Settings', 'Account & billing', 'Send feedback', 'Sign out']);
+    expect(menu()!.querySelector('[data-testid="account-menu-name"]')?.textContent?.trim()).toBe(
+      'Alex Morgan',
+    );
+    // The profile header is not a menu item: focus lands on the first action.
     expect(document.activeElement).toBe(
-      document.querySelector('[data-testid="utility-sheet-feedback"]'),
+      document.querySelector('[data-testid="account-menu-search"]'),
     );
 
     (document.activeElement as HTMLElement).dispatchEvent(
@@ -345,7 +351,7 @@ describe('App shell utility area', () => {
     const fixture = await renderNarrow();
     await openMore(fixture);
 
-    (document.querySelector('[data-testid="utility-sheet-settings"]') as HTMLElement).click();
+    (document.querySelector('[data-testid="account-menu-settings"]') as HTMLElement).click();
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -377,7 +383,7 @@ describe('App shell utility area', () => {
     expect(fixture.nativeElement.querySelector('[data-testid="assistant-panel"]')).toBeTruthy();
   });
 
-  it('removes the More menu when the viewport crosses to wide', async () => {
+  it('removes the account sheet when the viewport crosses to wide', async () => {
     const fixture = await renderNarrow();
     await openMore(fixture);
 
@@ -387,7 +393,8 @@ describe('App shell utility area', () => {
     await fixture.whenStable();
 
     expect(fixture.nativeElement.querySelector('[data-testid="dock-more"]')).toBeNull();
-    expect(fixture.nativeElement.querySelector('[data-testid="dock-feedback"]')).toBeTruthy();
+    const avatar = fixture.nativeElement.querySelector('[data-testid="dock-account"]');
+    expect(avatar.classList).toContain('dock-item-utility');
     expect(menu()).toBeNull();
     expect(dock(fixture).hasAttribute('inert')).toBe(false);
   });

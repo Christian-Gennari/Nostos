@@ -561,8 +561,19 @@ bottom sheet instead of hanging from its trigger: the same `.nostos-surface` box
 as the settings panel inside a `.nostos-sheet-pane` (one corner, one shadow, one
 keyframe, one grab handle; `src/styles.css`), rows at the touch height. The
 trigger decides when it opens, so a resize while open leaves it as it was. The
-phone **More** menu in the dock is a `nostos-menu` (Send feedback where the
-deployment has a link, Search everything, Settings).
+phone **More** menu in the SelfHosted dock is a `nostos-menu` (Search
+everything, Settings).
+
+**Cloud account menu.** On Cloud the dock ends with one avatar button
+(`app-account-avatar`, initials on `--color-brand-accent-fill`) instead of the
+Feedback icon and the Settings gear, and the phone rail's **More** is **You**.
+Both open the same `nostos-menu`: a profile header (`app-account-menu-header`,
+`role="none"`, so arrow keys skip it) with the name, email and plan chip, then
+Search everything (phone only), Settings, Account & billing ↗ and Send feedback ↗
+(each hidden when the host gives no URL), a separator and Sign out
+(`CloudAuthService.logout()`, the same as Settings → Account). The plan name
+comes from `GET /api/cloud/account`, read once when the menu first opens
+(`CloudAccountPlanService`); the chip stays hidden until it answers.
 
 ## Menu choices (`nostosMenuItemRadio`, `nostosMenuGroup`)
 
@@ -1424,7 +1435,8 @@ is an `app-modal-shell` (with `closeLabel`) over `nostos-loading-indicator`,
 
 "Search everything": books, topics, notes, collections, actions and an Ask Nostos
 row, in one box. Cmd/Ctrl+K toggles it from anywhere (the app root starts the
-listener); a phone has no chord, so the dock's More menu calls `open()`. The field
+listener); a phone has no chord, so the dock's More menu (You on Cloud) calls
+`open()`. The field
 is a `nostos-search-field` around an `appInput` combobox, results are a listbox,
 and Cancel (phone only) is a ghost `appButton`. Query prefixes narrow the scope
 (`parseQuery`). Escape goes through `ModalStack` like any overlay.

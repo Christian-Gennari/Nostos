@@ -4,6 +4,8 @@ import { Router, provideRouter } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { Subject, of } from 'rxjs';
+import { signal } from '@angular/core';
+import { vi } from 'vitest';
 
 import { AppDockComponent } from './app-dock.component';
 import { DeploymentCapabilitiesService } from '../../core/services/deployment-capabilities.service';
@@ -14,6 +16,11 @@ import { AssistantService } from '../../ui/assistant/assistant.service';
 import { AssistantStatusService } from '../../ui/assistant/assistant-status.service';
 import { LibraryPreferencesService } from '../../core/services/library-preferences.service';
 import { NOSTOS_ICONS } from '../../ui/icon/nostos-icons';
+import { CloudEntryService } from '../../core/services/cloud-entry.service';
+import { CloudAuthService } from '../../core/services/cloud-auth.service';
+import { HttpTestingController } from '@angular/common/http/testing';
+import { CloudSessionAccount } from '../../core/dtos/cloud-auth.dtos';
+import { accountInitials } from './account-avatar.component';
 
 @Component({ standalone: true, template: '' })
 class BlankComponent {}
@@ -48,11 +55,19 @@ const selfHostedCapabilities: DeploymentCapabilities = {
 
 describe('AppDockComponent', () => {
   let capabilities: DeploymentCapabilities;
+  const account = signal<CloudSessionAccount | null>(null);
+  const planName = signal<string | null>(null);
+  const logout = vi.fn(() => Promise.resolve());
 
   beforeEach(() => {
     capabilities = cloudCapabilities;
+    account.set({ id: 'acct-1', displayName: 'Alex Morgan', email: 'alex@example.com' });
+    planName.set('Reader plan');
+    logout.mockClear();
     TestBed.configureTestingModule({
       providers: [
+        { provide: CloudEntryService, useValue: { account, planName } },
+        { provide: CloudAuthService, useValue: { logout } },
         provideHttpClient(),
         provideHttpClientTesting(),
         provideRouter([{ path: '**', component: BlankComponent }]),
@@ -66,7 +81,12 @@ describe('AppDockComponent', () => {
 
   afterEach(() => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
+    // A menu left open by a test lives in the overlay container, outside the fixture.
+    document.querySelectorAll('.cdk-overlay-container').forEach((node) => (node.innerHTML = ''));
   });
+
+  const byTestId = (id: string): HTMLElement | null =>
+    document.querySelector(`[data-testid="${id}"]`);
 
   function render(width: number): ComponentFixture<AppDockComponent> {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
@@ -89,26 +109,152 @@ describe('AppDockComponent', () => {
     );
   });
 
-  it('shows Feedback as a quiet Settings sibling on a wide Cloud shell', async () => {
+  it('replaces Feedback and Settings with one account avatar on a wide Cloud shell', async () => {
     await TestBed.inject(Router).navigateByUrl('/library');
     const fixture = render(1280);
-    const feedback = fixture.nativeElement.querySelector(
-      '[data-testid="dock-feedback"]',
-    ) as HTMLAnchorElement;
+    const avatar = fixture.nativeElement.querySelector(
+      '[data-testid="dock-account"]',
+    ) as HTMLButtonElement;
 
-    expect(feedback).toBeTruthy();
-    expect(feedback.textContent).toContain('Send feedback (opens in a new tab)');
-    expect(feedback.getAttribute('title')).toBe('Send feedback (opens in a new tab)');
-    expect(feedback.getAttribute('aria-label')).toBe('Send feedback (opens in a new tab)');
+    expect(avatar).toBeTruthy();
+    expect(avatar.tagName).toBe('BUTTON');
+    expect(avatar.textContent?.trim()).toBe('AM');
+    expect(avatar.getAttribute('aria-label')).toBe('Account: Alex Morgan');
+    expect(avatar.getAttribute('title')).toBe('Alex Morgan');
+    expect(avatar.getAttribute('aria-haspopup')).toBe('menu');
+    expect(avatar.getAttribute('aria-expanded')).toBe('false');
+    expect(avatar.classList).toContain('dock-item-utility');
+
+    // One utility, one hairline before it: no gear, no Feedback icon, no More.
+    expect(fixture.nativeElement.querySelectorAll('.dock-item-utility').length).toBe(1);
+    expect(fixture.nativeElement.querySelector('[data-testid="dock-feedback"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('a[href="/settings"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="dock-more"]')).toBeNull();
+    expect(fixture.nativeElement.querySelectorAll('.dock-divider').length).toBe(1);
+  });
+
+  it('opens the account menu with the profile, Settings, billing, feedback and Sign out', async () => {
+    await TestBed.inject(Router).navigateByUrl('/library');
+    const fixture = render(1280);
+    const avatar = fixture.nativeElement.querySelector(
+      '[data-testid="dock-account"]',
+    ) as HTMLButtonElement;
+
+    avatar.click();
+    fixture.detectChanges();
+
+    expect(avatar.getAttribute('aria-expanded')).toBe('true');
+    expect(avatar.classList).toContain('dock-item-open');
+    expect(byTestId('account-menu-name')?.textContent?.trim()).toBe('Alex Morgan');
+    expect(byTestId('account-menu-email')?.textContent?.trim()).toBe('alex@example.com');
+    expect(byTestId('account-menu-plan')?.textContent?.trim()).toBe('Reader plan');
+
+    const items = Array.from(document.querySelectorAll('[data-testid="account-menu"] [role="menuitem"]'))
+      .map((item) => item.textContent?.trim());
+    expect(items).toEqual(['Settings', 'Account & billing', 'Send feedback', 'Sign out']);
+    // Search everything stays in the palette shortcut on a wide shell.
+    expect(byTestId('account-menu-search')).toBeNull();
+
+    const billing = byTestId('account-menu-billing') as HTMLAnchorElement;
+    expect(billing.href).toBe('https://nostos.page/account');
+    expect(billing.target).toBe('_blank');
+    expect(billing.rel).toBe('noopener noreferrer');
+    const feedback = byTestId('account-menu-feedback') as HTMLAnchorElement;
     expect(feedback.href).toBe('https://nostos.page/feedback?from=library');
     expect(feedback.target).toBe('_blank');
-    expect(feedback.rel).toBe('noopener noreferrer');
-    expect(feedback.classList).toContain('dock-item-utility');
+  });
 
-    const divider = fixture.nativeElement.querySelector('.dock-divider');
-    expect(divider).toBeTruthy();
+  it('reads the subscription plan once, when the account menu first opens', () => {
+    planName.set(null);
+    const fixture = render(1280);
+    const http = TestBed.inject(HttpTestingController);
+    const avatar = fixture.nativeElement.querySelector(
+      '[data-testid="dock-account"]',
+    ) as HTMLButtonElement;
+    http.expectNone('/api/cloud/account');
 
-    expect(fixture.nativeElement.querySelector('[data-testid="dock-more"]')).toBeNull();
+    avatar.click();
+    fixture.detectChanges();
+    // The menu does not wait for the plan.
+    expect(byTestId('account-menu-header')).toBeTruthy();
+    expect(byTestId('account-menu-plan')).toBeNull();
+
+    http.expectOne('/api/cloud/account').flush({ planName: 'Standard Monthly' });
+    fixture.detectChanges();
+    expect(byTestId('account-menu-plan')?.textContent?.trim()).toBe('Standard Monthly');
+
+    avatar.click();
+    fixture.detectChanges();
+    avatar.click();
+    fixture.detectChanges();
+    http.expectNone('/api/cloud/account');
+  });
+
+  it('signs out from the account menu through the same BFF logout as Settings', () => {
+    const fixture = render(1280);
+    (fixture.nativeElement.querySelector('[data-testid="dock-account"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    byTestId('account-menu-sign-out')!.click();
+    fixture.detectChanges();
+
+    expect(logout).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens Settings from the account menu', () => {
+    const fixture = render(1280);
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigateByUrl');
+    (fixture.nativeElement.querySelector('[data-testid="dock-account"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    byTestId('account-menu-settings')!.click();
+
+    expect(navigate).toHaveBeenCalledWith('/settings');
+  });
+
+  it('hides Account & billing, Send feedback and the plan chip when they are unknown', () => {
+    capabilities = { ...cloudCapabilities, accountManagementUrl: null, feedbackUrl: null };
+    planName.set(null);
+    const fixture = render(1280);
+    (fixture.nativeElement.querySelector('[data-testid="dock-account"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(byTestId('account-menu-billing')).toBeNull();
+    expect(byTestId('account-menu-feedback')).toBeNull();
+    expect(byTestId('account-menu-plan')).toBeNull();
+    const items = Array.from(document.querySelectorAll('[data-testid="account-menu"] [role="menuitem"]'))
+      .map((item) => item.textContent?.trim());
+    expect(items).toEqual(['Settings', 'Sign out']);
+  });
+
+  it('closes the account menu on Escape and returns focus to the avatar', () => {
+    const fixture = render(1280);
+    const avatar = fixture.nativeElement.querySelector(
+      '[data-testid="dock-account"]',
+    ) as HTMLButtonElement;
+    avatar.focus();
+    avatar.click();
+    fixture.detectChanges();
+    expect(document.querySelector('[data-testid="account-menu"]')).toBeTruthy();
+
+    document
+      .querySelector('[data-testid="account-menu"]')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }));
+    fixture.detectChanges();
+
+    expect(document.querySelector('[data-testid="account-menu"]')).toBeNull();
+    expect(avatar.classList).not.toContain('dock-item-open');
+    expect(document.activeElement).toBe(avatar);
+  });
+
+  it('keeps the SelfHosted wide shell on the gear and Feedback, with no avatar', () => {
+    capabilities = { ...selfHostedCapabilities, feedbackUrl: 'https://example.org/feedback' };
+    const fixture = render(1280);
+
+    expect(fixture.nativeElement.querySelector('[data-testid="dock-account"]')).toBeNull();
+    const utilities = fixture.nativeElement.querySelectorAll('.dock-item-utility');
+    expect(utilities[utilities.length - 1].getAttribute('title')).toBe('Settings');
   });
 
   it('omits Feedback for SelfHosted with no empty utility placeholder', () => {
@@ -163,18 +309,11 @@ describe('AppDockComponent', () => {
             ? '|'
             : el.classList.contains('dock-ask')
               ? 'Ask'
-              : el.querySelector('.label')?.textContent?.trim(),
+              : el.classList.contains('dock-item-account')
+                ? 'Account'
+                : el.querySelector('.label')?.textContent?.trim(),
         );
-      expect(order).toEqual([
-        'Library',
-        'Brain',
-        'Studio',
-        '|',
-        'Ask',
-        '|',
-        'Send feedback (opens in a new tab)',
-        'Settings',
-      ]);
+      expect(order).toEqual(['Library', 'Brain', 'Studio', '|', 'Ask', '|', 'Account']);
     });
 
     it('takes the centre slot of the phone rail', () => {
@@ -184,7 +323,7 @@ describe('AppDockComponent', () => {
         fixture.nativeElement.querySelectorAll('.dock-item .label'),
       ).map((label) => label.textContent?.trim());
 
-      expect(labels).toEqual(['Library', 'Brain', 'Ask', 'Studio', 'More']);
+      expect(labels).toEqual(['Library', 'Brain', 'Ask', 'Studio', 'You']);
       const ask = fixture.nativeElement.querySelector(
         '[data-testid="assistant-trigger"]',
       ) as HTMLButtonElement;
@@ -238,19 +377,41 @@ describe('AppDockComponent', () => {
     expect(iconOf('Library')).toContain(firstPath(NOSTOS_ICONS.books.regular));
   });
 
-  it('puts More in the Settings slot on a narrow Cloud shell', () => {
+  it('puts You, with the avatar, in the fifth slot of a narrow Cloud shell', () => {
     const fixture = render(390);
 
-    expect(fixture.nativeElement.querySelector('[data-testid="dock-more"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[data-testid="dock-more"]')).toBeNull();
     expect(fixture.nativeElement.querySelector('[data-testid="dock-feedback"]')).toBeNull();
     const labels = Array.from<Element>(
       fixture.nativeElement.querySelectorAll('.dock-item .label'),
     ).map((label) => label.textContent?.trim());
-    expect(labels).toEqual(['Library', 'Brain', 'Studio', 'More']);
-    const more = fixture.nativeElement.querySelector('[data-testid="dock-more"]') as HTMLButtonElement;
-    expect(more.tagName).toBe('BUTTON');
-    expect(more.classList).toContain('dock-item');
-    expect(more.classList).not.toContain('dock-item-open');
+    expect(labels).toEqual(['Library', 'Brain', 'Studio', 'You']);
+    const you = fixture.nativeElement.querySelector('[data-testid="dock-account"]') as HTMLButtonElement;
+    expect(you.tagName).toBe('BUTTON');
+    expect(you.classList).toContain('dock-item');
+    expect(you.classList).not.toContain('dock-item-open');
+    expect(you.getAttribute('aria-label')).toBe('Account: Alex Morgan');
+    expect(you.querySelector('app-account-avatar')?.textContent?.trim()).toBe('AM');
+  });
+
+  it('opens the You sheet with the profile, Search everything and Sign out', () => {
+    const fixture = render(390);
+    const you = fixture.nativeElement.querySelector('[data-testid="dock-account"]') as HTMLButtonElement;
+
+    you.click();
+    fixture.detectChanges();
+
+    expect(you.classList).toContain('dock-item-open');
+    expect(byTestId('account-menu-header')).toBeTruthy();
+    const items = Array.from(document.querySelectorAll('[data-testid="account-menu"] [role="menuitem"]'))
+      .map((item) => item.textContent?.trim());
+    expect(items).toEqual([
+      'Search everything',
+      'Settings',
+      'Account & billing',
+      'Send feedback',
+      'Sign out',
+    ]);
   });
 
   it('gives a narrow SelfHosted shell the same More slot, with no feedback link', () => {
@@ -265,6 +426,7 @@ describe('AppDockComponent', () => {
   });
 
   it('opens and closes the More menu from the dock trigger', () => {
+    capabilities = selfHostedCapabilities;
     const fixture = render(390);
     const more = fixture.nativeElement.querySelector(
       '[data-testid="dock-more"]',
@@ -302,14 +464,32 @@ describe('AppDockComponent', () => {
       );
     expect(labels()).toEqual(['Library', 'Brain', 'Studio', 'More']);
 
-    pending.next(cloudCapabilities);
+    pending.next(selfHostedCapabilities);
     fixture.detectChanges();
 
     expect(labels()).toEqual(['Library', 'Brain', 'Studio', 'More']);
     expect(fixture.nativeElement.querySelector('[data-testid="dock-more"]')).toBeTruthy();
   });
 
+  it('turns More into You in the same slot once Cloud capabilities land', () => {
+    const pending = new Subject<DeploymentCapabilities>();
+    TestBed.overrideProvider(DeploymentCapabilitiesService, {
+      useValue: createDeploymentCapabilitiesServiceMock(() => pending.asObservable()),
+    });
+    const fixture = render(390);
+    const labels = () =>
+      Array.from<Element>(fixture.nativeElement.querySelectorAll('.dock-item .label')).map(
+        (label) => label.textContent?.trim(),
+      );
+
+    pending.next(cloudCapabilities);
+    fixture.detectChanges();
+
+    expect(labels()).toEqual(['Library', 'Brain', 'Studio', 'You']);
+  });
+
   it('closes the More menu when the viewport crosses to the wide shell', () => {
+    capabilities = { ...selfHostedCapabilities, feedbackUrl: 'https://example.org/feedback' };
     const fixture = render(390);
 
     (fixture.nativeElement.querySelector('[data-testid="dock-more"]') as HTMLButtonElement).click();
@@ -322,6 +502,41 @@ describe('AppDockComponent', () => {
 
     expect(document.querySelector('.nostos-menu')).toBeNull();
     expect(fixture.nativeElement.querySelector('[data-testid="dock-more"]')).toBeNull();
-    expect(fixture.nativeElement.querySelector('[data-testid="dock-feedback"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('a[title="Settings"]')).toBeTruthy();
+  });
+
+  it('closes the account sheet when the viewport crosses to the wide shell', () => {
+    const fixture = render(390);
+
+    (fixture.nativeElement.querySelector('[data-testid="dock-account"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(document.querySelector('[data-testid="account-menu"]')).toBeTruthy();
+
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
+    window.dispatchEvent(new Event('resize'));
+    fixture.detectChanges();
+
+    expect(document.querySelector('[data-testid="account-menu"]')).toBeNull();
+    const avatar = fixture.nativeElement.querySelector('[data-testid="dock-account"]') as HTMLButtonElement;
+    expect(avatar.classList).toContain('dock-item-utility');
+    expect(avatar.classList).not.toContain('dock-item-open');
+  });
+});
+
+describe('accountInitials', () => {
+  it('takes the first letters of the first and last name', () => {
+    expect(accountInitials({ displayName: 'Alex Morgan', email: null })).toBe('AM');
+    expect(accountInitials({ displayName: 'ada lovelace byron', email: null })).toBe('AB');
+    expect(accountInitials({ displayName: 'Åsa', email: null })).toBe('Å');
+  });
+
+  it('falls back to the email when there is no usable name', () => {
+    expect(accountInitials({ displayName: '', email: 'reader@example.com' })).toBe('R');
+    expect(accountInitials({ displayName: 'reader@example.com', email: 'reader@example.com' })).toBe('R');
+  });
+
+  it('is empty when nothing is known, so the avatar shows a person glyph', () => {
+    expect(accountInitials(null)).toBe('');
+    expect(accountInitials({ displayName: '  ', email: null })).toBe('');
   });
 });

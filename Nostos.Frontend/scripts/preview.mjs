@@ -90,6 +90,16 @@ const CLOUD_FIXTURES = {
     canRetry: false,
     selectedOffer: null,
   },
+  // The account summary: the account menu reads the plan name from it.
+  '/api/cloud/account': {
+    planId: 'standard-monthly',
+    planName: 'Standard Monthly',
+    subscriptionStatus: 'Active',
+    canManageBilling: true,
+    lifecycleEndsAtUtc: null,
+    cancelScheduled: false,
+    storage: { usedBytes: 734003200, limitBytes: 10737418240 },
+  },
   '/api/cloud/account/deletion': {
     state: 'Active',
     gracePeriodDays: 14,
