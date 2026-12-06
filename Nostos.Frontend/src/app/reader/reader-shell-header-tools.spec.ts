@@ -270,21 +270,45 @@ describe('ReaderShell header tools', () => {
     }
   });
 
-  it('puts search, listen along, the other edition and feedback in More, grouped with section labels', async () => {
+  it('puts search, listen, the other edition and feedback in More, grouped with section labels', async () => {
     const fixture = await render(pdfWithAudiobook);
 
     expect(openMore(fixture)).toEqual([
       'Search in book',
-      'Listen along',
+      'Listen',
       'Switch to audiobook',
       'Send feedback',
     ]);
     expect(moreSectionLabels()).toEqual(['Listen while reading', 'Switch edition']);
     expect(document.querySelectorAll('[data-testid="reader-more-menu"] hr').length).toBe(3);
-    expect(moreItem('read-along-start')?.textContent).toContain('Paired audiobook · plays alongside');
+    const listen = moreItem('reader-listen');
+    expect(listen?.textContent).toContain('Paired audiobook');
+    expect(listen?.getAttribute('aria-haspopup')).toBe('dialog');
     const switchItem = moreItem('reader-switch-edition');
     expect(switchItem?.textContent).toContain('Leave PDF · pick up at this page');
     expect(switchItem?.querySelector('.nostos-menu-item__trailing')).toBeTruthy();
+  });
+
+  it('opens the Listen dialog from More and starts the paired audiobook from it', async () => {
+    const fixture = await render(pdfWithAudiobook);
+    const shell = fixture.componentInstance;
+    const start = vi.spyOn(shell.readAlong, 'start').mockImplementation(() => undefined);
+    openMore(fixture);
+
+    moreItem('reader-listen')!.click();
+    fixture.detectChanges();
+
+    expect(shell.listenOpen()).toBe(true);
+    expect(shell.moreOpen()).toBe(false);
+    const row = document.querySelector('[data-testid="listen-dialog-audiobook"]') as HTMLButtonElement;
+    expect(row.textContent).toContain('Plays alongside the page');
+
+    row.click();
+    fixture.detectChanges();
+
+    expect(start).toHaveBeenCalledWith('book-2', { autoPlay: true });
+    expect(shell.listenOpen()).toBe(false);
+    expect(document.querySelector('[data-testid="listen-dialog"]')).toBeNull();
   });
 
   it('keeps search visible but disabled until the reader can search', async () => {
@@ -380,20 +404,15 @@ describe('ReaderShell header tools', () => {
     expect(moreButton(audio)).toBeNull();
   });
 
-  it('offers Follow along in ebook from an audiobook when a companion ebook exists', async () => {
+  it('offers only Switch edition from an audiobook with a companion ebook', async () => {
     const fixture = await render({
       ...audioBook,
       otherEditions: [{ id: 'ebook-2', type: 'ebook', format: 'EPUB', fileName: 'book.epub', progressPercent: 0, hasFile: true }],
     });
 
-    expect(openMore(fixture)).toEqual([
-      'Follow along in ebook',
-      'Switch to ebook',
-      'Send feedback',
-    ]);
-    expect(moreSectionLabels()).toEqual(['Read while listening', 'Switch edition']);
-    expect(document.querySelectorAll('[data-testid="reader-more-menu"] hr').length).toBe(2);
-    expect(moreItem('read-along-follow-ebook')?.textContent).toContain('Keep audio playing · read alongside');
+    expect(openMore(fixture)).toEqual(['Switch to ebook', 'Send feedback']);
+    expect(moreSectionLabels()).toEqual(['Switch edition']);
+    expect(document.querySelectorAll('[data-testid="reader-more-menu"] hr').length).toBe(1);
     expect(moreItem('reader-switch-edition')?.textContent).toContain('Stop audio · pick up at this spot');
   });
 
@@ -415,16 +434,12 @@ describe('ReaderShell header tools', () => {
     });
     expect(selfHostedEpub.componentInstance.canSyncReadAlongText()).toBe(true);
     openMore(selfHostedEpub);
-    expect(moreItem('read-along-start')?.textContent).toContain('Paired audiobook · syncs with text');
     expect(moreItem('reader-switch-edition')?.textContent).toContain('Leave ebook · pick up at this page');
+    moreItem('reader-listen')!.click();
+    selfHostedEpub.detectChanges();
+    expect(document.querySelector('[data-testid="listen-dialog-audiobook"]')?.textContent).toContain(
+      'Plays alongside and marks the sentence it reads',
+    );
     selfHostedEpub.destroy();
-
-    const syncedAudio = await render({
-      ...audioBook,
-      otherEditions: [{ id: 'ebook-2', type: 'ebook', format: 'EPUB', fileName: 'book.epub', progressPercent: 0, hasFile: true }],
-    });
-    openMore(syncedAudio);
-    expect(moreItem('read-along-follow-ebook')?.textContent).toContain('Keep audio playing · show synced text');
-    syncedAudio.destroy();
   });
 });

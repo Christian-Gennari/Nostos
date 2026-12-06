@@ -1,0 +1,75 @@
+@if (isOpen()) {
+<app-modal-shell
+  closeLabel="Close listening options"
+  [isOpen]="true"
+  variant="dialog"
+  cardClass="listen-card"
+  [maxWidth]="'480px'"
+  [maxHeight]="'min(640px, calc(100dvh - 2.5rem))'"
+  [layer]="110"
+  ariaLabelledBy="listen-dialog-title"
+  [style.--modal-head-padding]="'1.15rem 1.25rem 0.9rem'"
+  (closed)="closed.emit()"
+>
+  <header class="listen-head" shellHeader>
+    <div class="listen-heading-text">
+      <h2 id="listen-dialog-title" class="listen-title">Listen while reading</h2>
+      @if (bookTitle()) {
+      <p class="listen-subtitle">{{ bookTitle() }}</p>
+      }
+    </div>
+  </header>
+
+  <div class="listen-body" data-testid="listen-dialog">
+    <ul class="listen-list">
+      @for (edition of audiobooks(); track edition.id) {
+      <li>
+        <button
+          type="button"
+          appChoiceRow
+          (click)="chooseAudiobook(edition)"
+          data-testid="listen-dialog-audiobook"
+        >
+          <span appIconTile tone="quiet">
+            <nostos-icon name="headphones" [size]="16"></nostos-icon>
+          </span>
+          <span class="nostos-choice-row__text">
+            <span class="nostos-choice-row__title">Paired audiobook</span>
+            @if (audiobookDetails(edition)) {
+            <span class="nostos-choice-row__sub">{{ audiobookDetails(edition) }}</span>
+            }
+            <span class="nostos-choice-row__meta">
+              {{ syncsText() ? 'Plays alongside and marks the sentence it reads' : 'Plays alongside the page' }}
+            </span>
+          </span>
+          <span class="listen-trail" aria-hidden="true">
+            <nostos-icon name="caret-right" [size]="16"></nostos-icon>
+          </span>
+        </button>
+      </li>
+      }
+      @if (readAloudOffered()) {
+      <li>
+        <button
+          type="button"
+          appChoiceRow
+          (click)="chooseReadAloud()"
+          data-testid="listen-dialog-read-aloud"
+        >
+          <span appIconTile tone="quiet">
+            <nostos-icon name="waveform" [size]="16"></nostos-icon>
+          </span>
+          <span class="nostos-choice-row__text">
+            <span class="nostos-choice-row__title">Read aloud</span>
+            <span class="nostos-choice-row__meta">A text-to-speech voice reads the page</span>
+          </span>
+          <span class="listen-trail" aria-hidden="true">
+            <nostos-icon name="caret-right" [size]="16"></nostos-icon>
+          </span>
+        </button>
+      </li>
+      }
+    </ul>
+  </div>
+</app-modal-shell>
+}

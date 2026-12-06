@@ -1124,60 +1124,6 @@ export class BookDetail implements OnInit, OnDestroy {
     if (id) this.router.navigate(['/read', id]);
   }
 
-  /**
-   * When this work has both a readable ebook (EPUB/PDF) and a playable
-   * audiobook, return the pair so Book Details can offer "Read & listen".
-   */
-  readonly readAlongTarget = computed<{ textBookId: string; audioBookId: string } | null>(() => {
-    const book = this.store.book();
-    if (!book || this.store.isImporting()) return null;
-
-    const others = (book.otherEditions ?? []).filter((edition) => edition.hasFile);
-
-    let textBookId: string | null = null;
-    let audioBookId: string | null = null;
-
-    if (book.hasFile && book.type === 'audiobook') {
-      audioBookId = book.id;
-    } else if (book.hasFile && book.type === 'ebook' && !this.isDownloadOnly(book)) {
-      textBookId = book.id;
-    }
-
-    if (!audioBookId) {
-      const audio = others.find((edition) => edition.type?.toLowerCase() === 'audiobook');
-      audioBookId = audio?.id ?? null;
-    }
-
-    if (!textBookId) {
-      const readable = others.filter((edition) => {
-        const type = edition.type?.toLowerCase();
-        if (type === 'audiobook' || type === 'physical') return false;
-        const ext = edition.fileName?.split('.').pop()?.trim().toLowerCase();
-        if (ext === 'txt' || ext === 'mobi' || ext === 'azw3') return false;
-        if (ext === 'epub' || ext === 'pdf') return true;
-        const fmt = edition.format?.trim().toLowerCase();
-        return fmt === 'epub' || fmt === 'pdf' || type === 'ebook';
-      });
-      const preferred =
-        readable.find(
-          (edition) =>
-            edition.fileName?.toLowerCase().endsWith('.epub') ||
-            edition.format?.trim().toLowerCase() === 'epub',
-        ) ?? readable[0];
-      textBookId = preferred?.id ?? null;
-    }
-
-    return textBookId && audioBookId ? { textBookId, audioBookId } : null;
-  });
-
-  openReadAlong(): void {
-    const target = this.readAlongTarget();
-    if (!target) return;
-    void this.router.navigate(['/read', target.textBookId], {
-      queryParams: { listen: target.audioBookId },
-    });
-  }
-
   triggerCoverPicker() {
     this.coverInput?.nativeElement.click();
   }
