@@ -146,6 +146,41 @@ describe('Menu', () => {
     });
   });
 
+  // A trigger on a fractional pixel (the centred dock) put the popover there
+  // too, and the content jumped a pixel when its entrance animation ended.
+  it('nudges a popover that lands between pixels onto whole pixels', async () => {
+    const real = Element.prototype.getBoundingClientRect;
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      if (!this.classList.contains('cdk-overlay-pane')) return real.call(this);
+      return {
+        left: 676.594,
+        top: 481.156,
+        right: 926.594,
+        bottom: 727,
+        width: 250,
+        height: 245.844,
+      } as DOMRect;
+    });
+
+    trigger().click();
+    fixture.detectChanges();
+    await Promise.resolve();
+
+    const pane = menu()!.closest<HTMLElement>('.cdk-overlay-pane')!;
+    const [top, right, bottom, left] = [
+      pane.style.marginTop,
+      pane.style.marginRight,
+      pane.style.marginBottom,
+      pane.style.marginLeft,
+    ].map(parseFloat);
+    expect(left).toBeCloseTo(0.406, 3);
+    expect(right).toBeCloseTo(-0.406, 3);
+    expect(top).toBeCloseTo(-0.156, 3);
+    expect(bottom).toBeCloseTo(0.156, 3);
+  });
+
   // The page scrolls inside its own container, not the window, so the menu
   // has to hear any element's scroll to stay with its trigger.
   describe('when a scroll container moves the trigger', () => {

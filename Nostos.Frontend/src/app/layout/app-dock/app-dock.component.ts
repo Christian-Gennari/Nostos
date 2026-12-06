@@ -141,6 +141,9 @@ const isNarrowViewport = isPhoneViewport;
             [nostosMenuTriggerFor]="accountMenu"
             (menuOpened)="onAccountMenuOpened()"
             (menuClosed)="accountOpen.set(false)"
+            (pointerenter)="prefetchAccountPlan()"
+            (pointerdown)="prefetchAccountPlan()"
+            (focus)="prefetchAccountPlan()"
             [attr.aria-label]="accountLabel()"
             [title]="accountTitle()"
             data-testid="dock-account"
@@ -240,6 +243,9 @@ const isNarrowViewport = isPhoneViewport;
               [nostosMenuTriggerFor]="accountMenu"
               (menuOpened)="onAccountMenuOpened()"
               (menuClosed)="accountOpen.set(false)"
+              (pointerenter)="prefetchAccountPlan()"
+              (pointerdown)="prefetchAccountPlan()"
+              (focus)="prefetchAccountPlan()"
               [attr.aria-label]="accountLabel()"
               [title]="accountTitle()"
               data-testid="dock-account"
@@ -878,6 +884,15 @@ export class AppDockComponent {
 
   onAccountMenuOpened(): void {
     this.accountOpen.set(true);
+    this.accountPlan.load();
+  }
+
+  /**
+   * Asks for the plan as the pointer or focus reaches the avatar, so the chip
+   * is usually there when the menu opens. Read on open, it arrived while the
+   * menu was still animating in and the menu grew under the pointer.
+   */
+  prefetchAccountPlan(): void {
     this.accountPlan.load();
   }
 

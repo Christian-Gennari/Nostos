@@ -190,6 +190,24 @@ describe('AppDockComponent', () => {
     http.expectNone('/api/cloud/account');
   });
 
+  // Read on open, the plan arrived while the menu animated in and it grew.
+  it('asks for the plan as the pointer reaches the avatar, before the menu opens', () => {
+    planName.set(null);
+    const fixture = render(1280);
+    const http = TestBed.inject(HttpTestingController);
+    const avatar = fixture.nativeElement.querySelector(
+      '[data-testid="dock-account"]',
+    ) as HTMLButtonElement;
+
+    avatar.dispatchEvent(new Event('pointerenter'));
+    http.expectOne('/api/cloud/account').flush({ planName: 'Standard Monthly' });
+
+    avatar.click();
+    fixture.detectChanges();
+    expect(byTestId('account-menu-plan')?.textContent?.trim()).toBe('Standard Monthly');
+    http.expectNone('/api/cloud/account');
+  });
+
   it('signs out from the account menu through the same BFF logout as Settings', () => {
     const fixture = render(1280);
     (fixture.nativeElement.querySelector('[data-testid="dock-account"]') as HTMLButtonElement).click();

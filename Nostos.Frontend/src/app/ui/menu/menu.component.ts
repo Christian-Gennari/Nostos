@@ -10,7 +10,13 @@ import {
   CdkMenuTrigger,
   MENU_SCROLL_STRATEGY,
 } from '@angular/cdk/menu';
-import { Overlay, type ConnectedPosition, type OverlayRef, type ScrollStrategy } from '@angular/cdk/overlay';
+import {
+  Overlay,
+  type ConnectedPosition,
+  type FlexibleConnectedPositionStrategy,
+  type OverlayRef,
+  type ScrollStrategy,
+} from '@angular/cdk/overlay';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -23,6 +29,7 @@ import {
   inject,
   input,
 } from '@angular/core';
+import { take } from 'rxjs';
 import { NostosIconComponent } from '../icon/nostos-icon.component';
 import type { NostosIconName } from '../icon/nostos-icons';
 import { isPhoneViewport } from '../breakpoints';
@@ -239,14 +246,59 @@ export class MenuTriggerDirective {
         const ref: OverlayRef | null = trigger['overlayRef'];
         if (!ref) return;
         const sheet = isPhoneViewport();
-        ref.updatePositionStrategy(
-          sheet ? overlay.position().global().bottom('0').centerHorizontally() : trigger['_getOverlayPositionStrategy'](),
-        );
-        if (sheet) ref.addPanelClass(SHEET_PANE);
-        else ref.removePanelClass(SHEET_PANE);
+        const pane = ref.overlayElement;
+        clearSnap(pane);
+        if (sheet) {
+          ref.updatePositionStrategy(overlay.position().global().bottom('0').centerHorizontally());
+          ref.addPanelClass(SHEET_PANE);
+          return;
+        }
+        ref.removePanelClass(SHEET_PANE);
+        const strategy: FlexibleConnectedPositionStrategy = trigger['_getOverlayPositionStrategy']();
+        // Completes when the strategy is replaced or the overlay is disposed.
+        strategy.positionChanges.subscribe(() => snapToWholePixels(pane));
+        ref.updatePositionStrategy(strategy);
+        snapToWholePixels(pane);
+        if (typeof ResizeObserver === 'undefined') return;
+        // A menu that grows while open (the account menu's plan chip) moves its
+        // free edge, so it is snapped again; the observer ends with the menu.
+        const resize = new ResizeObserver(() => snapToWholePixels(pane));
+        resize.observe(pane);
+        ref
+          .detachments()
+          .pipe(take(1))
+          .subscribe(() => resize.disconnect());
       }),
     );
   }
+}
+
+/**
+ * Moves a popover pane onto whole pixels.
+ *
+ * The CDK places the pane exactly at its trigger, so a trigger on a fractional
+ * pixel (the dock is centred with `translateX(-50%)`) leaves the pane there
+ * too. While the entrance animation runs, the surface is its own compositor
+ * layer at that fractional spot; when it ends, the browser paints it into the
+ * page snapped to the pixel grid, and the content jumps by a pixel. On whole
+ * pixels both draw the same thing.
+ *
+ * The nudge is a margin on both sides of each axis: it moves the pane whichever
+ * edge the chosen position pins (`left` or `right`, flex start or end), and the
+ * CDK never writes margins. A `translate` would not do: a fractional transform
+ * is not snapped either, so the jump stays.
+ */
+function snapToWholePixels(pane: HTMLElement): void {
+  clearSnap(pane);
+  const rect = pane.getBoundingClientRect();
+  const dx = Math.round(rect.left) - rect.left;
+  const dy = Math.round(rect.top) - rect.top;
+  if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return;
+  pane.style.margin = `${dy}px ${-dx}px ${-dy}px ${dx}px`;
+}
+
+function clearSnap(pane: HTMLElement): void {
+  pane.style.margin = '';
 }
 
 /** The overlay pane of a menu opened as a bottom sheet (shared with the settings panel). */
