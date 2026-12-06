@@ -10,6 +10,7 @@ using Nostos.Shared.Dtos;
 using Nostos.Shared.Enums;
 using Nostos.Product.Composition;
 using Nostos.Product.Http;
+using Nostos.Product.Alignment;
 using Nostos.Product.BookText;
 using Nostos.Backend.Providers.Acquisition;
 
@@ -324,7 +325,7 @@ public static class BooksEndpoints
         // files)
         group.MapDelete(
             "/{id}",
-            async (Guid id, ILibraryService library, IBookAssetStorage storage, IBookTextLifecycle bookText, HttpContext http, CancellationToken ct) =>
+            async (Guid id, ILibraryService library, IBookAssetStorage storage, IBookTextLifecycle bookText, IBookSyncArtifactStorage syncArtifacts, HttpContext http, CancellationToken ct) =>
             {
                 // An unfinished resumable upload would otherwise keep staging
                 // bytes for a row that no longer exists.
@@ -336,6 +337,10 @@ public static class BooksEndpoints
                     return error;
 
                 await bookText.DeleteAsync(id, ct);
+                // Read-along maps live under the text book's prefix, so an
+                // audiobook's maps are outside its own folder and would
+                // outlive it without this.
+                await syncArtifacts.DeleteForBookAsync(id, ct);
                 await storage.DeleteBookFilesAsync(id, ct);
                 return Results.NoContent();
             }

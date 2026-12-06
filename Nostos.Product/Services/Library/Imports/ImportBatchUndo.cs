@@ -3,6 +3,7 @@ using Nostos.Backend.Data;
 using Nostos.Backend.Data.Models;
 using Nostos.Backend.Services;
 using Nostos.Shared.Dtos;
+using Nostos.Product.Alignment;
 
 namespace Nostos.Backend.Services.Library.Imports;
 
@@ -122,7 +123,8 @@ internal static class ImportBatchUndo
         IBookAssetStorage? storage,
         IReadOnlyCollection<CreatedBook> created,
         CancellationToken ct,
-        Func<NostosDbContext, Guid, CancellationToken, Task>? beforeDelete = null)
+        Func<NostosDbContext, Guid, CancellationToken, Task>? beforeDelete = null,
+        IBookSyncArtifactStorage? syncArtifacts = null)
     {
         var kept = 0;
         foreach (var candidate in created.DistinctBy(book => book.BookId))
@@ -180,6 +182,8 @@ internal static class ImportBatchUndo
                 continue;
             }
 
+            if (syncArtifacts is not null)
+                await syncArtifacts.DeleteForBookAsync(candidate.BookId, ct);
             if (storage is not null)
                 await storage.DeleteBookFilesAsync(candidate.BookId, ct);
         }

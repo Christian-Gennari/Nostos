@@ -8,6 +8,7 @@ using Nostos.Backend.Services.BookUpload;
 using Nostos.Backend.Services.Notes.Imports;
 using Nostos.Shared.Dtos;
 using Nostos.Shared.Enums;
+using Nostos.Product.Alignment;
 
 namespace Nostos.Backend.Services.Library.Imports;
 
@@ -33,7 +34,8 @@ public sealed class CalibreImportService(
     IBookAssetStorage storage,
     ICalibreLibrarySource source,
     BookFileCommit fileCommit,
-    ILogger<CalibreImportService> logger)
+    ILogger<CalibreImportService> logger,
+    IBookSyncArtifactStorage? syncArtifacts = null)
 {
     public const string ClientId = "calibre-import";
     public const string SourceName = "calibre";
@@ -844,7 +846,8 @@ public sealed class CalibreImportService(
             createdChanges
                 .Select(created => new ImportBatchUndo.CreatedBook(created.Key, created.Value.EntityTag))
                 .ToList(),
-            ct);
+            ct,
+            syncArtifacts: syncArtifacts);
         return new CalibreUndoResult(removed, kept);
     }
 

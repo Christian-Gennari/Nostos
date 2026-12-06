@@ -308,6 +308,124 @@ public sealed class BookSyncServiceTests
     }
 
     [Fact]
+    public async Task FileBookSyncArtifactStorage_DeleteForBookAsync_removes_maps_on_the_text_and_the_audio_side()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"nostos-sync-delete-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            var storage = new FileBookSyncArtifactStorage(
+                new StubWebHostEnvironment(root),
+                Options.Create(new FileStorageOptions { BooksRoot = root }));
+
+            var text1 = Guid.NewGuid();
+            var text2 = Guid.NewGuid();
+            var text3 = Guid.NewGuid();
+            var audio1 = Guid.NewGuid();
+            var audio2 = Guid.NewGuid();
+            var audio3 = Guid.NewGuid();
+            foreach (var (text, audio) in new[] { (text1, audio1), (text2, audio1), (text1, audio2), (text3, audio3) })
+                await storage.WriteAsync(text, audio, SmallMap(text, audio));
+
+            // The audio side: its maps live under other books' folders.
+            await storage.DeleteForBookAsync(audio1);
+            (await storage.ReadAsync(text1, audio1)).Should().BeNull();
+            (await storage.ReadAsync(text2, audio1)).Should().BeNull();
+            (await storage.ReadAsync(text1, audio2)).Should().NotBeNull();
+            (await storage.ReadAsync(text3, audio3)).Should().NotBeNull();
+
+            // The text side: every map under its own folder.
+            await storage.DeleteForBookAsync(text1);
+            (await storage.ReadAsync(text1, audio2)).Should().BeNull();
+            (await storage.ReadAsync(text3, audio3)).Should().NotBeNull();
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BookSyncService_job_that_loses_its_row_mid_run_deletes_the_artifact_it_wrote_but_a_superseded_job_keeps_it(bool deleteRow)
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var dbOptions = new DbContextOptionsBuilder<NostosDbContext>().UseSqlite(connection).Options;
+        await using var db = new NostosDbContext(dbOptions);
+        await db.Database.EnsureCreatedAsync();
+
+        var work = new WorkModel { Title = "Emma", NormalizedTitle = "emma", NormalizedAuthor = "austen" };
+        var epub = new EBookModel { WorkId = work.Id, Title = "Emma", Author = "Jane Austen" };
+        epub.FileDetails.FileName = "emma.epub";
+        epub.FileDetails.HasFile = true;
+        var audio = new AudioBookModel { WorkId = work.Id, Title = "Emma", Author = "Jane Austen", Duration = "0:02:00" };
+        audio.FileDetails.FileName = "emma.m4b";
+        audio.FileDetails.HasFile = true;
+        db.Works.Add(work);
+        db.Books.AddRange(epub, audio);
+        await db.SaveChangesAsync();
+
+        var textInfo = new StoredAssetInfo("emma.epub", "application/epub+zip", 1024, "etag-emma", DateTimeOffset.UtcNow);
+        var blockText = "Emma Woodhouse, handsome, clever, and rich.";
+        var doc = new BookTextExtractedDocument(
+            BookTextSourceFormat.Epub,
+            [
+                new BookTextArtifactBlock(
+                    0,
+                    blockText,
+                    [],
+                    [new BookTextSourceSegment(0, blockText.Length, new EpubBookTextSourceLocator(0, "ch1.xhtml", null, 0, blockText.Length))]),
+            ]);
+        var artifactStorage = new InMemorySyncArtifactStorage();
+
+        // Runs while the job is working, before its first write: the book (and
+        // with it the row) is deleted, or a newer run takes over the row.
+        var generator = new FakeSyncMapGenerator(async () =>
+        {
+            if (deleteRow)
+                await db.BookSyncAlignments.ExecuteDeleteAsync();
+            else
+                await db.BookSyncAlignments.ExecuteUpdateAsync(s => s.SetProperty(r => r.Attempts, r => r.Attempts + 1));
+        });
+
+        var service = new BookSyncService(
+            db,
+            new FakeAssetStorage(textInfo),
+            [new EpubBookTextExtractor()],
+            new FakeDocProvider(new AlignmentDocumentSnapshot(doc, AlignmentRevisions.Text(epub.Id, textInfo)!)),
+            new FakeAudioRevisionProvider("audio-rev"),
+            generator,
+            artifactStorage,
+            new BookSyncWorkSignal(),
+            NullLogger<BookSyncService>.Instance);
+
+        await service.PrepareAsync(epub, audio, new PrepareBookSyncRequest());
+        await service.ProcessNextQueuedAsync(TimeSpan.FromMinutes(15));
+
+        var artifact = await artifactStorage.ReadAsync(epub.Id, audio.Id);
+        if (deleteRow)
+            artifact.Should().BeNull("nothing could ever find or delete a map whose row is gone");
+        else
+            artifact.Should().NotBeNull("the pair's newer run owns the same path");
+    }
+
+    private static SyncMapDocument SmallMap(Guid text, Guid audio) => new(
+        SyncMapSchema.CurrentVersion,
+        text,
+        audio,
+        "text-rev",
+        "audio-rev",
+        SyncMapSchema.CurrentGeneratorVersion,
+        IsPartial: false,
+        TotalAudioSeconds: 60,
+        CoverageRatio: 1,
+        Cues: [new SyncMapCue(0, 1000, 0, "ch1.xhtml", 0, 10, 0, 10, 0.99)],
+        Gaps: []);
+
+    [Fact]
     public async Task AddBookSyncAlignments_migration_applies_cleanly_to_sqlite_file_and_cascades_on_book_delete()
     {
         var dbPath = Path.Combine(Path.GetTempPath(), $"nostos-sync-mig-{Guid.NewGuid():N}.db");
@@ -554,7 +672,7 @@ public sealed class BookSyncServiceTests
         public Task DeleteForBookAsync(Guid bookId, CancellationToken ct = default) => Task.CompletedTask;
     }
 
-    private sealed class FakeSyncMapGenerator : ISyncMapGenerator
+    private sealed class FakeSyncMapGenerator(Func<Task>? beforeFirstProgress = null) : ISyncMapGenerator
     {
         public string GeneratorVersion => SyncMapSchema.CurrentGeneratorVersion;
         public Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(true);
@@ -576,6 +694,9 @@ public sealed class BookSyncServiceTests
                 CoverageRatio: 0.5,
                 Cues: [new SyncMapCue(1000, 4000, 0, "ch1.xhtml", 0, 16, 0, 16, 0.95)],
                 Gaps: []);
+
+            if (beforeFirstProgress is not null)
+                await beforeFirstProgress();
 
             await onProgress(new SyncMapProgressUpdate(1, 2, partialDoc), ct);
 
