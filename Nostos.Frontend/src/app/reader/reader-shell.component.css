@@ -27,7 +27,7 @@
   height: 100%;
   background-color: var(--bg-body);
   opacity: 0;
-  transition: opacity 0.3s ease;
+  transition: opacity var(--motion-base) var(--ease-out);
 }
 .reader-layout.ready {
   opacity: 1;
@@ -68,7 +68,7 @@
   margin: 0;
   font-family: 'Newsreader', serif;
   font-size: 1.05rem;
-  font-weight: 600;
+  font-weight: var(--fw-medium);
   letter-spacing: -0.01em;
   color: var(--color-text-main);
   white-space: nowrap;
@@ -145,6 +145,12 @@
   min-width: 140px;
   color: var(--color-text-main);
   font-variant-numeric: tabular-nums;
+}
+.icon-btn {
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard);
 }
 .icon-btn:hover {
   background-color: var(--bg-hover);
@@ -223,7 +229,7 @@
   justify-content: center;
   cursor: help;
   color: var(--color-text-muted);
-  transition: color 0.2s;
+  transition: color var(--motion-fast) var(--ease-standard);
 }
 .info-tooltip:hover {
   color: var(--color-primary);
@@ -246,8 +252,8 @@
   z-index: 100;
   pointer-events: none;
   transition:
-    opacity 0.2s,
-    bottom 0.2s ease;
+    opacity var(--motion-fast) var(--ease-standard),
+    bottom var(--motion-fast) var(--ease-out);
   box-shadow: var(--shadow-md);
 }
 .tooltip-text::after {
@@ -634,6 +640,7 @@
   background: transparent;
   color: inherit;
   font: inherit;
+  cursor: pointer;
 }
 .reader-progress-track {
   position: relative;
