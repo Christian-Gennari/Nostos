@@ -133,9 +133,11 @@
             variant="secondary"
             size="sm"
             routerLink="/pair"
+            class="pair-page-link"
             data-testid="carrel-devices-pair"
           >
             Open pairing page
+            <nostos-icon name="arrow-up-right" [size]="13" />
           </a>
         </form>
       }
@@ -235,63 +237,57 @@
   </div>
 </section>
 
-<!-- Card 3: Official companions directory -->
-<section class="settings-card" data-testid="companion-directory-card">
-  <div class="card-header">
-    <div class="card-header-copy">
-      <h2>Official companions</h2>
-    </div>
-  </div>
-  <div class="card-body">
+<!-- Section 3: Official companions showcase -->
+<section class="companion-directory" data-testid="companion-directory-card">
+  <h3 class="companion-directory-heading">Official companions</h3>
+  <div class="companion-grid">
     @for (entry of companions; track entry.kind) {
-      <div class="setting-row companion-row" [attr.data-testid]="'companion-catalog-' + entry.kind">
-        <div class="companion-row-lead">
-          <app-companion-mark [companion]="entry.kind" [size]="36" />
-          <div class="setting-label">
-            <div class="device-title-row">
-              <span class="label-text companion-row-name">{{ entry.name }}</span>
-              @if (companionCount(entry.kind) > 0) {
-                <span appBadge tone="success" [dot]="true">
-                  {{ companionCount(entry.kind) }} paired
-                </span>
-              } @else {
-                <span appBadge>{{ entry.category }}</span>
-              }
-            </div>
-            <span class="label-desc">{{ entry.summary }}</span>
+      <article class="companion-tile" [attr.data-testid]="'companion-catalog-' + entry.kind">
+        <div class="companion-tile-head">
+          <app-companion-mark [companion]="entry.kind" [size]="40" />
+          <div class="companion-tile-title">
+            <span class="companion-tile-name">{{ entry.name }}</span>
+            <span class="companion-tile-category">{{ entry.category }}</span>
           </div>
+          @if (companionCount(entry.kind) > 0) {
+            <span appBadge tone="success" [dot]="true" class="companion-tile-status">
+              {{ companionCount(entry.kind) }} paired
+            </span>
+          }
         </div>
-        <a
-          appButton
-          variant="secondary"
-          size="sm"
-          [href]="entry.url"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="companion-row-action"
-        >
-          {{ entry.actionLabel }}
-          <nostos-icon name="arrow-up-right" [size]="13" />
-        </a>
-      </div>
-    }
-
-    @if (supportsEreaderAccess()) {
-      <div class="setting-row" data-testid="companion-opds-crosslink">
-        <div class="setting-label">
-          <span class="label-text">Other e-readers and reading apps</span>
-          <span class="label-desc">
-            Use your library catalogue with KOReader, PocketBook, or any OPDS-compatible reader in
-            <button
-              type="button"
-              class="label-link"
-              (click)="openSection.emit('library')"
-            >Settings &rarr; Library</button>.
-          </span>
+        <p class="companion-tile-summary">{{ entry.summary }}</p>
+        <div class="companion-tile-foot">
+          <span class="companion-tile-host">{{ entry.host }}</span>
+          <a
+            appButton
+            variant="secondary"
+            size="sm"
+            [href]="entry.url"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="companion-row-action"
+          >
+            {{ entry.actionLabel }}
+            <nostos-icon name="arrow-up-right" [size]="13" />
+          </a>
         </div>
-      </div>
+      </article>
     }
   </div>
+
+  @if (supportsEreaderAccess()) {
+    <div class="companion-opds-strip" data-testid="companion-opds-crosslink">
+      <nostos-icon name="books" [size]="15" class="companion-opds-icon" />
+      <p class="companion-opds-copy">
+        Using KOReader, PocketBook, or another OPDS reader? Connect via your catalogue address in
+        <button
+          type="button"
+          class="label-link"
+          (click)="openSection.emit('library')"
+        >Settings &rarr; Library</button>.
+      </p>
+    </div>
+  }
 </section>
 
 <app-confirm-modal

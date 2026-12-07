@@ -49,6 +49,7 @@ export interface CompanionCatalogEntry {
   readonly category: string;
   readonly summary: string;
   readonly url: string;
+  readonly host: string;
   readonly actionLabel: string;
 }
 
@@ -60,6 +61,7 @@ const OFFICIAL_COMPANIONS: readonly CompanionCatalogEntry[] = [
     summary:
       'Distraction-free writing laptop. Syncs Markdown drafts two-way with Studio and pulls your highlights and notes for offline quoting.',
     url: 'https://carrel.nostos.page',
+    host: 'carrel.nostos.page',
     actionLabel: 'Get Carrel',
   },
   {
@@ -69,6 +71,7 @@ const OFFICIAL_COMPANIONS: readonly CompanionCatalogEntry[] = [
     summary:
       'Native Kobo e-reader companion. Syncs your books, reading progress, highlights, margin notes, and topics over Wi-Fi.',
     url: 'https://ruelle.nostos.page',
+    host: 'ruelle.nostos.page',
     actionLabel: 'Get Ruelle',
   },
 ];
