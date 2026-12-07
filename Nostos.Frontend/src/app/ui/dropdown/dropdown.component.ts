@@ -207,6 +207,15 @@ let nextDropdownId = 0;
         background: var(--bg-hover);
       }
 
+      :host(.nostos-dropdown--subtle) .nostos-dropdown__trigger:hover:not(:disabled),
+      :host(.nostos-dropdown--subtle) .nostos-dropdown__trigger[aria-expanded='true'] {
+        color: var(--color-text-main);
+      }
+
+      :host(.nostos-dropdown--subtle) .nostos-dropdown__trigger[aria-expanded='true'] {
+        background: var(--bg-hover);
+      }
+
       /* The icon button: a square on the field rung (the touch rung on touch,
          from the rule above), with no outline at rest, like the icon buttons it
          sits beside. */
@@ -335,7 +344,7 @@ let nextDropdownId = 0;
         border-radius: var(--radius-popover);
         background: var(--bg-surface);
         color: var(--color-text-main);
-        box-shadow: var(--shadow-md);
+        box-shadow: var(--shadow-glass-lg);
         visibility: hidden;
       }
 

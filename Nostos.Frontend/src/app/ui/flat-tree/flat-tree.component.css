@@ -281,7 +281,9 @@
 }
 
 .count-badge {
-  margin-left: auto;
+  /* .node-name flexes to fill the row, so a fixed left gap keeps truncated
+     labels clearly separated from the count instead of colliding into it. */
+  margin-left: 0.5rem;
   min-width: 20px;
   height: 20px;
   padding: 0 6px;
@@ -290,6 +292,7 @@
   color: var(--color-text-light);
   font-size: 0.72rem;
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
   display: inline-flex;
   align-items: center;
@@ -459,7 +462,7 @@
   background: var(--bg-surface);
   padding: 8px 12px;
   border-radius: var(--radius-row);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  box-shadow: var(--shadow-glass-lg);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -622,6 +625,7 @@
 
 :host(.flat-tree--quiet) .tree-row.active {
   background: var(--bg-hover);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border-color) 70%, transparent);
   color: var(--color-text-main);
   --row-ground: var(--bg-hover);
 }

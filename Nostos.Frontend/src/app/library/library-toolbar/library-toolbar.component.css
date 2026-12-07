@@ -115,26 +115,23 @@
    focus and option states; the shelf only owns toolbar sizing and muted ink. */
 .select-wrapper {
   position: relative;
-  min-width: 140px;
+  min-width: 0;
 }
 
-/* The field fills the slot the toolbar reserves for it. Without this the
-   dropdown host is an inline-block sized to its content, so it sits at the
-   primitive's 120px floor inside a 140px slot (a hole to its right, and the
-   popup — sized to its widest option — hangs past the field's right edge).
-   The native select it replaced inherited `width: 100%` from the shared
-   form-control recipe; this is that rule's equivalent for the primitive. */
+/* Tighten the subtle toolbar trigger to its label so the caret sits beside
+   the active sort order instead of floating across a wide empty gap. */
 .sort-select {
-  width: 100%;
+  --dropdown-min-width: 0;
+  --dropdown-trigger-gap: 0.4rem;
+  --dropdown-compact-padding: 0.4rem 0.6rem;
   color: var(--color-text-muted);
 }
-
 
 /* Toolbar Right Section */
 .toolbar-right {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  gap: 0.75rem;
   flex-shrink: 0; /* Prevent controls from squishing */
   margin-left: auto;
   justify-self: end;

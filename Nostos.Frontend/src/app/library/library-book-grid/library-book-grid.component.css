@@ -137,8 +137,9 @@ app-library-empty-state {
   color: var(--color-text-faint);
   overflow: hidden;
   transition:
-    transform 0.2s,
-    box-shadow 0.2s;
+    transform var(--motion-base) var(--ease-out),
+    box-shadow var(--motion-base) var(--ease-out),
+    border-color var(--motion-base) var(--ease-out);
   /* IMPORTANT: Only use translateZ on hover if possible,
        but keeping it here to prevent paint flashing. */
   transform: translateZ(0);
@@ -163,6 +164,7 @@ app-library-empty-state {
 
 .book-card:hover .cover-wrapper {
   transform: translateY(-4px);
+  border-color: color-mix(in srgb, var(--color-text-main) 18%, var(--border-color));
   /* `--cover-shadow-hover`: light keeps the cast + warm clay halo ("soft lamp");
      on dark that halo layer inverts to a LIGHT halo and GLOWS the surround
      instead of sinking it, so the dark value is two neutral-black layers with a
@@ -258,6 +260,7 @@ app-library-empty-state {
 .meta-title {
   font-weight: var(--fw-semibold);
   font-size: var(--text-md);
+  letter-spacing: -0.012em;
   /* `--ink-lede`: muted on light so the title defers to its cover art, porcelain
      on dark where muted grey would sit too close to the page. This replaced a
      global `:root[data-theme='dark'] .brand, .meta-title` override that had to
