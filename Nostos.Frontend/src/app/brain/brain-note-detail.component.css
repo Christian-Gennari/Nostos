@@ -213,6 +213,7 @@
 
 .related-row:hover {
   background: var(--row-hover);
+  border-color: color-mix(in srgb, var(--color-text-muted) 28%, var(--border-color));
 }
 
 .related-row:focus-visible {
@@ -247,12 +248,20 @@
   color: var(--color-text-light);
   font-family: var(--font-ui);
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 768px) {
   .note-detail-head-inner,
   .note-detail-body {
     padding-inline: 16px;
+  }
+
+  /* Keep the pen rail cleanly inset inside the 16px phone margin rather than
+     bleeding flush against x = 0 at the viewport edge. */
+  :host ::ng-deep .reader-note-item .note-item-quote.nostos-accent-rail {
+    margin-left: 0;
+    padding-left: 14px;
   }
 }
 

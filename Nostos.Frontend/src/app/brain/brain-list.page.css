@@ -156,6 +156,9 @@
 }
 
 .book-select {
+  --dropdown-min-width: 0;
+  --dropdown-trigger-gap: 0.35rem;
+  --dropdown-compact-padding: 0.4rem 0.5rem;
   max-width: 11rem;
   color: var(--color-text-muted);
   flex: 0 1 auto;
@@ -204,6 +207,10 @@
 
 .often-chip[aria-pressed='false'] {
   background: transparent;
+}
+
+.often-chip[aria-pressed='false']:hover {
+  background: var(--bg-hover);
 }
 
 .narrow-notice {

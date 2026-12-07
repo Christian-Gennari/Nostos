@@ -188,6 +188,7 @@
 
   .map-controls-trigger {
     min-height: var(--control-h-touch);
+    border-radius: var(--radius-popover);
     box-shadow: var(--shadow-md);
   }
 

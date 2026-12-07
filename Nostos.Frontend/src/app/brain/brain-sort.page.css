@@ -74,6 +74,7 @@
   color: var(--color-text-light);
   font-size: 0.72rem;
   font-weight: var(--fw-medium);
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -218,14 +219,16 @@
 
 kbd {
   margin-right: 0.25rem;
-  padding: 0 0.35rem;
+  padding: 0.1rem 0.4rem;
   border: 1px solid var(--border-color);
   border-bottom-width: 2px;
   border-radius: var(--radius-sm);
   background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
   color: var(--color-text-muted);
   font-family: inherit;
   font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 768px) {

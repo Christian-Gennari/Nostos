@@ -22,6 +22,7 @@
   align-items: center;
   column-gap: 2rem;
   padding: 1.5rem 3rem 1.25rem;
+  border-bottom: 1px solid var(--border-color);
   background: var(--glass-bg-strong);
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
@@ -137,6 +138,7 @@
   border: 1px solid var(--border-color);
   border-radius: var(--radius-surface);
   background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
 }
 
 .new-kind-swatch {
@@ -174,6 +176,14 @@
   border: 1px solid var(--border-color);
   border-radius: var(--radius-surface);
   background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+  transition:
+    border-color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard);
+}
+
+.kind-card:hover {
+  border-color: color-mix(in srgb, var(--color-text-muted) 28%, var(--border-color));
 }
 
 /* The rename field hands focus back to this card when it closes (inline-rename
@@ -208,6 +218,7 @@
   border: 1px solid color-mix(in srgb, var(--kind-color) 55%, var(--border-color));
   border-radius: var(--radius-round);
   background: var(--kind-color);
+  transition: box-shadow var(--motion-fast) var(--ease-standard);
 }
 
 .kind-swatch:hover .kind-swatch-dot,
@@ -413,8 +424,13 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.35rem 0.65rem;
-  padding: 0.55rem 0.4rem;
+  padding: 0.55rem 0.5rem;
   border-bottom: 1px solid var(--border-color);
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+
+.topic-row:hover:not(.is-selected) {
+  background: var(--row-hover);
 }
 
 .topic-row.is-selected {
@@ -468,6 +484,7 @@
 .source-marker {
   color: var(--color-text-light);
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 

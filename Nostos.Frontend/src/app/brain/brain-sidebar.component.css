@@ -39,8 +39,10 @@
    the "Topics" head and the "Collections" head are the same height; the shared
    `.section-head` padding then lines the labels up. */
 app-dropdown.topic-sort {
+  --dropdown-min-width: 0;
+  --dropdown-trigger-gap: 0.35rem;
   --dropdown-compact-height: 24px;
-  --dropdown-compact-padding: 0 0.6rem;
+  --dropdown-compact-padding: 0 0.45rem;
   --control-h-touch: 24px;
   color: var(--color-text-light);
 }
