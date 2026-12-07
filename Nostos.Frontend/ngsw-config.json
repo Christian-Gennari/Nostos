@@ -44,6 +44,10 @@
     "!/oauth",
     "!/oauth/**",
     "!/.well-known",
-    "!/.well-known/**"
+    "!/.well-known/**",
+    "!/carrel",
+    "!/carrel/**",
+    "!/ruelle",
+    "!/ruelle/**"
   ]
 }

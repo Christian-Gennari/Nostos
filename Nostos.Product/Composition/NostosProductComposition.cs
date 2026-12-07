@@ -222,6 +222,7 @@ public static class NostosProductComposition
         // signed-in pairing/device routes. Both map only on a host that
         // registered the feature.
         routes.MapCarrelProtocolEndpoints(policies.CarrelProtocolRateLimitPolicy);
+        routes.MapRuelleProtocolEndpoints(policies.CarrelProtocolRateLimitPolicy);
         api.MapCarrelManagementEndpoints(
             policies.CarrelManagementAuthorizationPolicy,
             policies.CarrelManagementRateLimitPolicy);

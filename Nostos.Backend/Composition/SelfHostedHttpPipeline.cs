@@ -303,7 +303,7 @@ public static class SelfHostedHttpPipeline
         var path = context.Request.Path;
         if (path.StartsWithSegments("/api") || path.StartsWithSegments("/opds") ||
             path.StartsWithSegments(NostosMcp.Path) || path.StartsWithSegments("/oauth") ||
-            path.StartsWithSegments("/.well-known"))
+            path.StartsWithSegments("/.well-known") || path.StartsWithSegments("/carrel") || path.StartsWithSegments("/ruelle"))
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;
             return;
