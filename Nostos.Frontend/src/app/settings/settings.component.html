@@ -150,9 +150,9 @@
             (click)="setSettingsSection('devices')"
           >
             <span class="settings-nav-icon">
-              <nostos-icon name="notebook" [size]="16" weight="light"></nostos-icon>
+              <nostos-icon name="stack" [size]="16" weight="light"></nostos-icon>
             </span>
-            <span class="settings-nav-copy">Devices</span>
+            <span class="settings-nav-copy">Companions</span>
           </button>
           }
           @if (hasDataSection()) {
@@ -399,23 +399,17 @@
             data-testid="settings-devices-section"
           >
             <header class="settings-section-header">
-              <h2 class="settings-section-title" id="devices-heading">Devices</h2>
+              <h2 class="settings-section-title" id="devices-heading">Companions</h2>
               <p class="settings-section-desc">
-                Carrel writing devices paired with this library. A device syncs its Markdown files as
-                Studio drafts and downloads your highlights, notes and passages for offline quoting.
+                Dedicated writing and reading devices that sync directly with your Nostos library — no passwords shared.
               </p>
             </header>
 
-            <section class="settings-card" data-testid="carrel-devices-card">
-              <div class="card-header">
-                <div class="card-header-copy">
-                  <h2>Writing devices</h2>
-                </div>
-              </div>
-              <div class="card-body">
-                <app-carrel-devices-settings />
-              </div>
-            </section>
+            <app-carrel-devices-settings
+              [isCloud]="isCloud()"
+              [supportsEreaderAccess]="supportsEreaderAccess()"
+              (openSection)="setSettingsSection($event)"
+            />
           </section>
           }
 

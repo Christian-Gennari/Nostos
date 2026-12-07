@@ -73,6 +73,7 @@ const CLOUD_FIXTURES = {
     supportsManagedBackups: true,
     supportsManagedBackupRestore: true,
     supportsAccountDeletion: true,
+    supportsCarrelDevices: true,
   },
   '/api/auth/session': {
     authenticated: true,
@@ -136,6 +137,24 @@ const CLOUD_FIXTURES = {
     ],
   },
   '/api/assistant/status': { available: true },
+  '/api/carrel/devices': {
+    devices: [
+      {
+        id: 'preview-carrel-1',
+        name: 'ThinkPad X250',
+        createdAt: '2026-10-14T09:15:00Z',
+        lastUsedAt: '2026-12-07T08:42:00Z',
+        companion: 'carrel',
+      },
+      {
+        id: 'preview-ruelle-1',
+        name: 'Kobo Clara BW',
+        createdAt: '2026-11-28T19:30:00Z',
+        lastUsedAt: '2026-12-07T11:10:00Z',
+        companion: 'ruelle',
+      },
+    ],
+  },
 };
 
 function parseArgs(argv) {

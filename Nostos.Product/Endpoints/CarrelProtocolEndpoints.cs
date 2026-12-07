@@ -73,7 +73,7 @@ public static class CarrelProtocolEndpoints
                     statusCode: StatusCodes.Status400BadRequest);
             }
 
-            var started = await pairing.StartAsync(deviceName, publicKey, ct);
+            var started = await pairing.StartAsync(deviceName, publicKey, CarrelCompanionKind.Carrel, ct);
             return started is null
                 ? Results.Json(
                     new CarrelErrorResponse("could not allocate a pairing code"),

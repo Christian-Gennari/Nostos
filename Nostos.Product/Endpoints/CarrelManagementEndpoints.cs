@@ -15,10 +15,17 @@ public static class CarrelManagementEndpoints
     public const string Route = "/api/carrel";
 
     /// <summary>What the approval page shows for a waiting code.</summary>
-    public sealed record PairingLookup(string Code, string DeviceName, DateTime ExpiresAt);
+    public sealed record PairingLookup(
+        string Code,
+        string DeviceName,
+        DateTime ExpiresAt,
+        string Companion = CarrelCompanionKind.Carrel);
 
     /// <summary>The answer to approving a code.</summary>
-    public sealed record PairingApproved(Guid DeviceId, string DeviceName);
+    public sealed record PairingApproved(
+        Guid DeviceId,
+        string DeviceName,
+        string Companion = CarrelCompanionKind.Carrel);
 
     public sealed record DeviceList(IReadOnlyList<CarrelDeviceDto> Devices);
 
@@ -51,7 +58,7 @@ public static class CarrelManagementEndpoints
             var pending = await pairing.PendingAsync(code, ct);
             return pending is null
                 ? Results.NotFound(new { error = "No device is waiting with that code." })
-                : Results.Ok(new PairingLookup(pending.Code, pending.DeviceName, pending.ExpiresAtUtc));
+                : Results.Ok(new PairingLookup(pending.Code, pending.DeviceName, pending.ExpiresAtUtc, pending.Companion));
         });
 
         group.MapPost("/pairing/{code}/approve", async (
@@ -64,7 +71,7 @@ public static class CarrelManagementEndpoints
             return outcome switch
             {
                 CarrelApprovalOutcome.Approved approved => Results.Ok(
-                    new PairingApproved(approved.DeviceId, approved.DeviceName)),
+                    new PairingApproved(approved.DeviceId, approved.DeviceName, approved.Companion)),
                 CarrelApprovalOutcome.AlreadyApproved => Results.NotFound(
                     new { error = "That pairing is already approved." }),
                 CarrelApprovalOutcome.Expired => Results.NotFound(

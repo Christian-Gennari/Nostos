@@ -1569,7 +1569,7 @@ describe('SettingsComponent backup-only surface', () => {
     render();
 
     const nav = fixture.nativeElement.querySelector('[data-testid="settings-nav-devices"]') as HTMLButtonElement;
-    expect(nav.textContent).toContain('Devices');
+    expect(nav.textContent).toContain('Companions');
     nav.click();
     fixture.detectChanges();
 

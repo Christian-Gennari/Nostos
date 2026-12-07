@@ -1,18 +1,5 @@
 :host {
-  display: contents;
-}
-
-.setting-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 22px;
-  padding: 15px 0;
-  border-bottom: 1px solid var(--border-light);
-}
-
-.setting-row:last-of-type {
-  border-bottom: none;
+  display: block;
 }
 
 .setting-row--stacked {
@@ -21,29 +8,114 @@
   gap: 12px;
 }
 
-.label {
+.card-header-title-group {
+  gap: 8px;
+}
+
+/* --- Server address copy row (matches e-reader catalogue row) --- */
+
+.server-url-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.server-url-value {
   flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--text-xs);
+  color: var(--color-text-main);
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.server-url-note,
+.inline-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+.server-url-note nostos-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* --- Inline pairing form & pending approval --- */
+
+.pair-inline-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pair-code-input {
+  width: 9.5rem;
+  flex: 0 1 9.5rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.98rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.pending-approval {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+}
+
+.pending-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
   min-width: 0;
 }
 
-.label-text {
-  display: block;
-  margin-bottom: 3px;
-  color: var(--color-text-main);
-  font-size: 0.88rem;
-  font-weight: var(--fw-medium);
+.pending-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
 }
 
-.label-desc {
-  display: block;
-  max-width: 610px;
+.pending-desc {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.5;
   color: var(--color-text-light);
-  font-size: 0.78rem;
-  line-height: 1.48;
 }
 
-.pair-link {
-  align-self: flex-start;
+.pending-approval .nostos-badge {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+}
+
+.pending-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* --- Paired devices list --- */
+
+.companion-filter {
+  flex-shrink: 0;
 }
 
 .device-list {
@@ -53,7 +125,6 @@
 .device-item {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
   padding: 14px 0;
   border-bottom: 1px solid var(--border-light);
@@ -64,10 +135,18 @@
 }
 
 .device-info {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  min-width: 0;
+  gap: 3px;
+}
+
+.device-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .device-name {
@@ -86,10 +165,74 @@
   margin: 0;
   padding: 15px 0;
   font-size: 0.78rem;
+  line-height: 1.5;
   color: var(--color-text-light);
-  border-bottom: 1px solid var(--border-light);
 }
 
 .device-loading {
   padding: 15px 0;
+}
+
+/* --- Official companions directory --- */
+
+.companion-row-lead {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.companion-row-name {
+  margin-bottom: 0;
+}
+
+.companion-row-action {
+  flex-shrink: 0;
+}
+
+/* --- Responsive --- */
+
+@media (max-width: 600px) {
+  .card-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .server-url-value {
+    flex-basis: 100%;
+  }
+
+  .server-url-row .nostos-button {
+    width: 100%;
+  }
+
+  .pair-inline-form {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .pair-code-input {
+    width: 100%;
+    flex: none;
+  }
+
+  .pending-actions {
+    justify-content: stretch;
+  }
+
+  .pending-actions > * {
+    flex: 1;
+  }
+
+  .companion-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .companion-row-action {
+    align-self: flex-start;
+  }
 }
