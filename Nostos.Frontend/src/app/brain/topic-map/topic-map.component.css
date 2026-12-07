@@ -104,10 +104,11 @@
   align-items: flex-start;
   gap: 0.35rem;
   max-width: calc(100% - 1.5rem);
-  padding: 0.4rem 0.6rem;
+  padding: 0.45rem 0.75rem;
   border: 1px solid var(--glass-border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-popover);
   background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
   color: var(--color-text-muted);
   font-size: 0.7rem;
   line-height: 1.4;
@@ -270,6 +271,9 @@
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--color-text-muted);
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
 }
 
 .map-card .map-card-close:hover {
@@ -319,6 +323,9 @@
   font-family: inherit;
   line-height: inherit;
   cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard);
 }
 
 .map-card-kind-pill.is-picker:hover {
@@ -391,6 +398,9 @@
   border-radius: var(--radius-popover-item);
   background: transparent;
   color: var(--color-text-muted);
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
 }
 
 .map-actions .map-action:hover:not(:disabled) {
@@ -477,6 +487,7 @@
     padding: 0;
     border: 0;
     background: transparent;
+    box-shadow: none;
     font-size: 0.66rem;
   }
 
