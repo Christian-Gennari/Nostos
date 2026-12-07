@@ -29,13 +29,23 @@
 }
 .source-search {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 0.5rem;
 }
 .source-search-field {
   flex: 1 1 auto;
   min-width: 0;
   margin-bottom: 1rem;
+}
+/* Both the outer wrapper and <nostos-search-field> carry .source-search-field;
+   zero the inner margin so the Search button aligns dead-level with the input
+   on desktop and keeps a tight 0.5rem stack gap on mobile. */
+.source-search > .source-search-field {
+  margin-bottom: 0;
+}
+.source-search > button {
+  min-height: var(--control-h-field-compact);
+  flex-shrink: 0;
 }
 .source-search-label {
   display: block;
@@ -65,6 +75,10 @@
 .source-results-pane {
   border: 1px solid var(--border-color);
   border-radius: var(--radius-surface);
+  background: var(--bg-surface);
+}
+.source-results > li + li {
+  border-top: 1px solid color-mix(in srgb, var(--border-color) 65%, transparent);
 }
 .source-results-pane > .source-hint,
 .source-results-pane > .source-error,
@@ -270,6 +284,13 @@
   background: var(--bg-surface);
   font-size: 0.84rem;
   cursor: pointer;
+  transition:
+    border-color var(--motion-fast) var(--ease-plain),
+    background-color var(--motion-fast) var(--ease-plain);
+}
+.source-format-family:hover {
+  border-color: var(--border-focus);
+  background: var(--bg-surface-alt);
 }
 .source-format-family:has(input:checked) {
   border-color: var(--border-focus);
@@ -307,6 +328,10 @@
   padding: 0.5rem 0.75rem;
   cursor: pointer;
   list-style: none;
+  transition: background-color var(--motion-fast) var(--ease-plain);
+}
+.source-formats-summary:hover {
+  background: var(--bg-hover);
 }
 /* Safari and Chrome draw a marker of their own; the label replaces it. */
 .source-formats-summary::-webkit-details-marker {
@@ -346,6 +371,7 @@
 .source-asset-size {
   margin-left: auto;
   font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
   color: var(--color-text-light);
 }
 /* One sentence in reading order: the status, then who said it. Inline flow, not
@@ -386,6 +412,7 @@
 
   .source-search > button {
     align-self: stretch;
+    min-height: var(--control-h-touch);
   }
 
   .source-result {

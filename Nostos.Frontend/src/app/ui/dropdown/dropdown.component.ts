@@ -248,13 +248,19 @@ let nextDropdownId = 0;
         min-width: 0;
         min-height: 0;
         padding: 5px 10px 5px 9px;
-        border-color: transparent;
+        border-color: var(
+          --dropdown-pill-border,
+          color-mix(in srgb, var(--color-text-main) 9%, transparent)
+        );
         border-radius: var(--radius-pill);
         background: var(--dropdown-pill-bg, var(--bg-hover));
         color: var(--dropdown-pill-ink, var(--color-text-muted));
         font-size: 0.8rem;
         font-weight: var(--fw-medium);
         line-height: 1.2;
+      }
+      :host(.nostos-dropdown--pill) .nostos-dropdown__detail {
+        font-variant-numeric: tabular-nums;
       }
 
       :host(.nostos-dropdown--pill) .nostos-dropdown__trigger:hover:not(:disabled) {

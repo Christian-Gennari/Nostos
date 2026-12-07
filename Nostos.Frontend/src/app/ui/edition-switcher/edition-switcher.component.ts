@@ -125,7 +125,7 @@ export interface EditionRatingAction {
         max-width: 100%;
         min-width: 0;
         padding: 5px 10px 5px 9px;
-        border: 1px solid transparent;
+        border: 1px solid color-mix(in srgb, var(--color-text-main) 9%, transparent);
         border-radius: var(--radius-pill);
         background: var(--bg-hover);
         color: var(--color-text-muted);
@@ -159,6 +159,10 @@ export interface EditionRatingAction {
       }
       .es-chevron {
         opacity: 0.7;
+        transition: transform var(--motion-fast) var(--ease-out);
+      }
+      .es-trigger[aria-expanded='true'] .es-chevron {
+        transform: rotate(180deg);
       }
     `,
   ],
