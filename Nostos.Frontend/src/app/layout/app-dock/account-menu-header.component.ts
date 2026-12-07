@@ -40,7 +40,7 @@ import { AccountAvatarComponent } from './account-avatar.component';
         gap: 11px;
         min-width: 240px;
         max-width: 320px;
-        padding: 10px 10px 11px;
+        padding: 10px 10px 9px;
         box-sizing: border-box;
       }
 
@@ -49,6 +49,7 @@ import { AccountAvatarComponent } from './account-avatar.component';
         min-width: 0;
         flex-direction: column;
         align-items: flex-start;
+        gap: 1px;
       }
 
       .who-name {
@@ -76,14 +77,15 @@ import { AccountAvatarComponent } from './account-avatar.component';
         display: inline-flex;
         align-items: center;
         gap: 4px;
-        height: 20px;
-        margin-top: 6px;
+        height: 22px;
+        margin-top: 7px;
         padding: 0 8px;
         border-radius: 999px;
-        background: color-mix(in srgb, var(--color-brand-accent) 13%, transparent);
+        background: color-mix(in srgb, var(--color-brand-accent) 12%, transparent);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-brand-accent) 18%, transparent);
         color: var(--color-brand-accent);
         font-size: 0.69rem;
-        font-weight: 650;
+        font-weight: 620;
         line-height: 1;
         white-space: nowrap;
       }
