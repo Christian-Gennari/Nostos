@@ -37,6 +37,8 @@ export const SECTION_ALIASES: Readonly<Record<string, SettingsSection>> = {
   'external-media': 'external',
   'connected-apps': 'apps',
   'carrel': 'devices',
+  'ruelle': 'devices',
+  'companions': 'devices',
   'backups': 'data',
   'backups-data': 'data',
 };

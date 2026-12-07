@@ -29,8 +29,8 @@
   color: var(--color-text-main);
   background: var(--bg-surface-alt);
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  padding: 8px 10px;
+  border-radius: var(--radius-field);
+  padding: 8px 12px;
   overflow-wrap: anywhere;
   /* Manual copy is the fallback when the clipboard API is unavailable, so a
      click selects the whole address rather than a word of it. */

@@ -1,29 +1,48 @@
 /**
- * Copyright (C) 2026 Christian Gennari
- * SPDX-License-Identifier: AGPL-3.0-or-later
+ * Wire shapes for the companion device management API (`/api/carrel`).
+ *
+ * The Carrel and Ruelle sync protocols themselves live under `/carrel/v1` and
+ * `/ruelle/v1` and speak directly to paired devices; these endpoints are the
+ * signed-in web app's pairing approval and Settings → Companions surfaces.
  */
 
-/** A pairing code waiting for its owner (Carrel Sync Protocol v1, WP8). */
+export type CompanionKind = 'carrel' | 'ruelle';
+
 export interface CarrelPendingPairing {
-  code: string;
-  deviceName: string;
-  expiresAt: string;
+  readonly code: string;
+  readonly deviceName: string;
+  readonly expiresAt: string;
+  readonly companion?: CompanionKind;
 }
 
-/** The answer to approving a code. */
 export interface CarrelPairingApproved {
-  deviceId: string;
-  deviceName: string;
+  readonly deviceId: string;
+  readonly deviceName: string;
+  readonly companion?: CompanionKind;
 }
 
-/** One paired writing device. Never carries a token. */
 export interface CarrelDevice {
-  id: string;
-  name: string;
-  createdAt: string;
-  lastUsedAt: string | null;
+  readonly id: string;
+  readonly name: string;
+  readonly createdAt: string;
+  readonly lastUsedAt: string | null;
+  readonly companion?: CompanionKind;
 }
 
 export interface CarrelDeviceList {
-  devices: CarrelDevice[];
+  readonly devices: CarrelDevice[];
+}
+
+/**
+ * Resolves a companion kind from an API payload, falling back gracefully for
+ * devices paired before companion tagging existed.
+ */
+export function resolveCompanionKind(
+  companion: CompanionKind | string | null | undefined,
+  deviceName?: string | null,
+): CompanionKind {
+  if (companion === 'ruelle') return 'ruelle';
+  if (companion === 'carrel') return 'carrel';
+  if (deviceName && /(ruelle|kobo)/i.test(deviceName)) return 'ruelle';
+  return 'carrel';
 }

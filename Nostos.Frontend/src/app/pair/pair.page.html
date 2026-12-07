@@ -3,7 +3,6 @@
     <nostos-brand-lockup class="pair-brand" />
 
     <header class="pair-header">
-      <p class="pair-eyebrow">Carrel &amp; Ruelle</p>
       <h1 class="pair-title" id="pair-heading">Pair a device</h1>
       <p class="pair-intro">
         Type the code the device shows, or open the link from its QR. Approve only a code you started:
@@ -28,10 +27,15 @@
       </div>
     } @else if (device(); as found) {
       <div class="pair-device" data-testid="pair-device">
-        <nostos-icon name="notebook" [size]="32" weight="light" aria-hidden="true" />
-        <p class="pair-device-name" data-testid="pair-device-name">{{ found.deviceName }}</p>
+        <div class="pair-device-head">
+          <app-companion-mark [companion]="deviceCompanion(found)" [size]="38" />
+          <div class="pair-device-heading">
+            <p class="pair-device-name" data-testid="pair-device-name">{{ found.deviceName }}</p>
+            <span appBadge data-testid="pair-companion-badge">{{ companionLabel(deviceCompanion(found)) }}</span>
+          </div>
+        </div>
         <p class="pair-device-copy">
-          wants to sync with your Nostos library (Studio drafts, books, reading progress, highlights, notes, and topics).
+          {{ devicePermissionSummary(found) }}
           This code expires at {{ found.expiresAt | nostosDate: 'time' }}.
         </p>
         <div class="pair-actions">
@@ -120,7 +124,7 @@
 
     <footer class="pair-foot">
       Paired devices can be revoked at any time in
-      <a routerLink="/settings" [queryParams]="{ section: 'devices' }">Settings → Devices</a>.
+      <a routerLink="/settings" [queryParams]="{ section: 'devices' }">Settings → Companions</a>.
     </footer>
   </section>
 </main>

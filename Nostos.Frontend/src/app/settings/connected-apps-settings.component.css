@@ -63,7 +63,7 @@
   color: var(--color-text-main);
   background: var(--bg-surface-alt);
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-field);
 }
 
 .token-value {
@@ -159,10 +159,14 @@
 
 .token-empty {
   margin: 0;
-  padding: 15px 0;
-  font-size: 0.78rem;
+  padding: 16px 0;
+  font-size: 0.8rem;
   color: var(--color-text-light);
   border-bottom: 1px solid var(--border-light);
+}
+
+.token-empty:last-child {
+  border-bottom: none;
 }
 
 .token-loading {

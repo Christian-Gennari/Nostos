@@ -3,7 +3,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
 
-import type { CarrelDevice } from '../core/dtos/carrel.dtos';
+import type { CarrelDevice, CarrelPairingApproved, CarrelPendingPairing } from '../core/dtos/carrel.dtos';
 import { CarrelService } from '../core/services/carrel.service';
 import { ToastService } from '../core/services/toast.service';
 import { CarrelDevicesSettingsComponent } from './carrel-devices-settings.component';
@@ -13,12 +13,25 @@ describe('CarrelDevicesSettingsComponent', () => {
   let component: CarrelDevicesSettingsComponent;
   let devices: CarrelDevice[];
 
+  const pendingRuelle: CarrelPendingPairing = {
+    code: 'K7Q-4MZ',
+    deviceName: 'Kobo Clara BW',
+    expiresAt: '2026-12-07T14:30:00Z',
+    companion: 'ruelle',
+  };
+
   const api = {
     devices: vi.fn(() => of({ devices })),
     revoke: vi.fn(() => of(undefined as void)),
-    findPending: vi.fn(),
-    approve: vi.fn(),
-    deny: vi.fn(),
+    findPending: vi.fn(() => of(pendingRuelle)),
+    approve: vi.fn(() =>
+      of({
+        deviceId: 'd3',
+        deviceName: 'Kobo Clara BW',
+        companion: 'ruelle',
+      } as CarrelPairingApproved),
+    ),
+    deny: vi.fn(() => of(undefined as void)),
   };
   const toast = { success: vi.fn(), error: vi.fn() };
 
@@ -40,12 +53,14 @@ describe('CarrelDevicesSettingsComponent', () => {
         name: 'X250',
         createdAt: '2026-11-01T09:00:00Z',
         lastUsedAt: '2026-11-12T08:30:00Z',
+        companion: 'carrel',
       },
       {
         id: 'd2',
         name: 'Librem 14',
         createdAt: '2026-11-05T09:00:00Z',
         lastUsedAt: null,
+        companion: 'carrel',
       },
     ];
 
@@ -70,10 +85,81 @@ describe('CarrelDevicesSettingsComponent', () => {
     const items = all('carrel-devices-item');
     expect(items).toHaveLength(2);
     expect(items[0].textContent).toContain('X250');
+    expect(items[0].textContent).toContain('Carrel');
     expect(items[0].textContent).toContain('last synced');
     expect(items[1].textContent).toContain('Librem 14');
     expect(items[1].textContent).toContain('not synced yet');
     expect(el('carrel-devices-pair')?.getAttribute('href')).toBe('/pair');
+  });
+
+  it('shows the server address and hides the localhost warning on Cloud', async () => {
+    expect(text('companion-server-url')).toBeTruthy();
+
+    component.serverUrl.set('http://localhost:4200');
+    fixture.componentRef.setInput('isCloud', false);
+    await settle();
+    expect(el('companion-local-warning')).not.toBeNull();
+
+    fixture.componentRef.setInput('isCloud', true);
+    await settle();
+    expect(el('companion-local-warning')).toBeNull();
+  });
+
+  it('pairs a Ruelle device inline and filters mixed companions', async () => {
+    const input = el('companion-pair-code') as HTMLInputElement;
+    input.value = 'k7q4mz';
+    input.dispatchEvent(new Event('input'));
+    await settle();
+
+    expect(api.findPending).toHaveBeenCalledWith('K7Q-4MZ');
+    expect(text('companion-pending-name')).toBe('Kobo Clara BW');
+    expect(text('companion-pending-approval')).toContain('Ruelle');
+    expect(text('companion-pending-approval')).toContain('reading progress');
+
+    el('companion-inline-approve')!.click();
+    await settle();
+
+    expect(api.approve).toHaveBeenCalledWith('K7Q-4MZ');
+    expect(toast.success).toHaveBeenCalledWith('Kobo Clara BW can sync with Nostos');
+    expect(all('carrel-devices-item')).toHaveLength(3);
+    expect(el('companion-filter')).not.toBeNull();
+
+    component.companionFilter.set('ruelle');
+    await settle();
+    expect(all('carrel-devices-item')).toHaveLength(1);
+    expect(all('carrel-devices-item')[0].textContent).toContain('Kobo Clara BW');
+  });
+
+  it('denies a waiting device inline', async () => {
+    const input = el('companion-pair-code') as HTMLInputElement;
+    input.value = 'k7q4mz';
+    input.dispatchEvent(new Event('input'));
+    await settle();
+
+    el('companion-inline-deny')!.click();
+    await settle();
+
+    expect(api.deny).toHaveBeenCalledWith('K7Q-4MZ');
+    expect(text('companion-pair-denied')).toContain('not paired');
+    expect(toast.success).toHaveBeenCalledWith('Kobo Clara BW was not paired');
+  });
+
+  it('shows the official companions catalog and OPDS cross-link when enabled', async () => {
+    expect(text('companion-catalog-carrel')).toContain('Carrel');
+    expect(text('companion-catalog-carrel')).toContain('2 paired');
+    expect(text('companion-catalog-ruelle')).toContain('Ruelle');
+    expect(text('companion-catalog-ruelle')).toContain('Kobo e-reader');
+    expect(el('companion-opds-crosslink')).toBeNull();
+
+    const emitted: string[] = [];
+    component.openSection.subscribe((s) => emitted.push(s));
+    fixture.componentRef.setInput('supportsEreaderAccess', true);
+    await settle();
+
+    const link = el('companion-opds-crosslink')?.querySelector('button') as HTMLButtonElement;
+    expect(link).not.toBeNull();
+    link.click();
+    expect(emitted).toEqual(['library']);
   });
 
   it('says so when no device is paired yet', async () => {

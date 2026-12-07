@@ -1,6 +1,9 @@
     <div class="settings-page">
       <header class="settings-page-header">
         <h1 class="page-title settings-page-title">Settings</h1>
+        <div class="settings-page-brand">
+          <nostos-brand-lockup />
+        </div>
       </header>
       <div class="settings-shell">
         @if (capabilitiesLoading()) {
@@ -18,9 +21,6 @@
           </main>
         } @else {
         <nav class="side-nav settings-nav" role="tablist" aria-label="Settings sections">
-          <div class="sidebar-header settings-nav-brand">
-            <nostos-brand-lockup />
-          </div>
           <span class="section-label settings-nav-label" role="presentation">Preferences</span>
           <button
             type="button"
@@ -150,9 +150,9 @@
             (click)="setSettingsSection('devices')"
           >
             <span class="settings-nav-icon">
-              <nostos-icon name="notebook" [size]="16" weight="light"></nostos-icon>
+              <nostos-icon name="stack" [size]="16" weight="light"></nostos-icon>
             </span>
-            <span class="settings-nav-copy">Devices</span>
+            <span class="settings-nav-copy">Companions</span>
           </button>
           }
           @if (hasDataSection()) {
@@ -399,23 +399,17 @@
             data-testid="settings-devices-section"
           >
             <header class="settings-section-header">
-              <h2 class="settings-section-title" id="devices-heading">Devices</h2>
+              <h2 class="settings-section-title" id="devices-heading">Companions</h2>
               <p class="settings-section-desc">
-                Carrel writing devices paired with this library. A device syncs its Markdown files as
-                Studio drafts and downloads your highlights, notes and passages for offline quoting.
+                Dedicated writing and reading devices that sync directly with your Nostos library — no passwords shared.
               </p>
             </header>
 
-            <section class="settings-card" data-testid="carrel-devices-card">
-              <div class="card-header">
-                <div class="card-header-copy">
-                  <h2>Writing devices</h2>
-                </div>
-              </div>
-              <div class="card-body">
-                <app-carrel-devices-settings />
-              </div>
-            </section>
+            <app-carrel-devices-settings
+              [isCloud]="isCloud()"
+              [supportsEreaderAccess]="supportsEreaderAccess()"
+              (openSection)="setSettingsSection($event)"
+            />
           </section>
           }
 
@@ -443,10 +437,4 @@
 
         }
       </div>
-      <!-- AGPL §13: everyone using Nostos over the network can reach its source. -->
-      <p class="settings-license-note" data-testid="settings-license-note">
-        Nostos is free software under the
-        <a class="label-link" href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener noreferrer">GNU AGPL v3</a>.
-        <a class="label-link" href="https://github.com/Christian-Gennari/Nostos" target="_blank" rel="noopener noreferrer">Source code ↗</a>
-      </p>
     </div>

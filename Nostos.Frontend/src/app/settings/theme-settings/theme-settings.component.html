@@ -70,18 +70,17 @@
           </div>
         }
 
-        <div class="theme-slots">
-          <div class="theme-slot">
-            <span class="theme-slot-label" id="note-text-size-label">
-              Note text size
-            </span>
-            <nostos-segmented
-              aria-labelledby="note-text-size-label"
-              data-testid="note-text-size"
-              [options]="noteTextSizeOptions"
-              [value]="noteTextSize()"
-              (valueChange)="setNoteTextSize($event)"
-            />
+        <div class="setting-row theme-note-size-row">
+          <div class="setting-label">
+            <span class="label-text" id="note-text-size-label">Note text size</span>
+            <span class="label-desc">Default size for note text across books and Brain.</span>
           </div>
+          <nostos-segmented
+            aria-labelledby="note-text-size-label"
+            data-testid="note-text-size"
+            [options]="noteTextSizeOptions"
+            [value]="noteTextSize()"
+            (valueChange)="setNoteTextSize($event)"
+          />
         </div>
       </section>

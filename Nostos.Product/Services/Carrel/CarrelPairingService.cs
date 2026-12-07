@@ -21,12 +21,74 @@ public sealed class CarrelOptions
     public string? ServerName { get; set; }
 }
 
-/// <summary>A device as Settings → Devices lists it. Never carries a token.</summary>
+/// <summary>
+/// Which official Nostos companion a pairing or device belongs to.
+/// Stored as a short prefix on <see cref="CarrelPairingModel.DevicePublicKey"/> /
+/// <see cref="CarrelDeviceModel.PublicKey"/> so both SQLite and Cloud PostgreSQL
+/// stay schema-compatible without a migration.
+/// </summary>
+public static class CarrelCompanionKind
+{
+    public const string Carrel = "carrel";
+    public const string Ruelle = "ruelle";
+
+    private const string CarrelPrefix = "carrel:";
+    private const string RuellePrefix = "ruelle:";
+
+    public static string Normalize(string? companion) =>
+        string.Equals(companion, Ruelle, StringComparison.OrdinalIgnoreCase) ? Ruelle : Carrel;
+
+    public static string TagPublicKey(string publicKey, string? companion)
+    {
+        var normalized = Normalize(companion);
+        var prefix = normalized == Ruelle ? RuellePrefix : CarrelPrefix;
+        if (publicKey.StartsWith(RuellePrefix, StringComparison.Ordinal)
+            || publicKey.StartsWith(CarrelPrefix, StringComparison.Ordinal))
+        {
+            return publicKey;
+        }
+
+        var tagged = prefix + publicKey;
+        return tagged.Length <= CarrelPairingModel.MaxPublicKeyLength
+            ? tagged
+            : tagged[..CarrelPairingModel.MaxPublicKeyLength];
+    }
+
+    public static string Resolve(string? storedPublicKey, string? deviceName)
+    {
+        if (!string.IsNullOrEmpty(storedPublicKey))
+        {
+            if (storedPublicKey.StartsWith(RuellePrefix, StringComparison.Ordinal))
+                return Ruelle;
+            if (storedPublicKey.StartsWith(CarrelPrefix, StringComparison.Ordinal))
+                return Carrel;
+        }
+
+        if (!string.IsNullOrWhiteSpace(deviceName)
+            && (deviceName.Contains("ruelle", StringComparison.OrdinalIgnoreCase)
+                || deviceName.Contains("kobo", StringComparison.OrdinalIgnoreCase)))
+        {
+            return Ruelle;
+        }
+
+        return Carrel;
+    }
+}
+
+/// <summary>A device as Settings → Companions lists it. Never carries a token.</summary>
 public sealed record CarrelDeviceDto(
-    Guid Id, string Name, DateTime CreatedAt, DateTime? LastUsedAt);
+    Guid Id,
+    string Name,
+    DateTime CreatedAt,
+    DateTime? LastUsedAt,
+    string Companion = CarrelCompanionKind.Carrel);
 
 /// <summary>A pairing code waiting for its owner.</summary>
-public sealed record CarrelPendingPairing(string Code, string DeviceName, DateTime ExpiresAtUtc);
+public sealed record CarrelPendingPairing(
+    string Code,
+    string DeviceName,
+    DateTime ExpiresAtUtc,
+    string Companion = CarrelCompanionKind.Carrel);
 
 /// <summary>The token's owner, once it checked out.</summary>
 public sealed record CarrelDeviceIdentity(Guid DeviceId, string OwnerKey, string Name);
@@ -34,7 +96,10 @@ public sealed record CarrelDeviceIdentity(Guid DeviceId, string OwnerKey, string
 /// <summary>What approving a code did.</summary>
 public abstract record CarrelApprovalOutcome
 {
-    public sealed record Approved(string DeviceName, Guid DeviceId) : CarrelApprovalOutcome;
+    public sealed record Approved(
+        string DeviceName,
+        Guid DeviceId,
+        string Companion = CarrelCompanionKind.Carrel) : CarrelApprovalOutcome;
 
     public sealed record AlreadyApproved : CarrelApprovalOutcome;
 
@@ -119,8 +184,13 @@ public sealed class CarrelPairingService(
         new(status, token, null, string.IsNullOrWhiteSpace(_serverName) ? null : _serverName.Trim());
 
     /// <summary>A fresh pairing, or null when eight generated codes were all taken.</summary>
+    public Task<CarrelPairStartResponse?> StartAsync(
+        string deviceName, string devicePublicKey, CancellationToken ct = default) =>
+        StartAsync(deviceName, devicePublicKey, CarrelCompanionKind.Carrel, ct);
+
+    /// <summary>A fresh pairing for a specific companion kind, or null when eight generated codes were all taken.</summary>
     public async Task<CarrelPairStartResponse?> StartAsync(
-        string deviceName, string devicePublicKey, CancellationToken ct = default)
+        string deviceName, string devicePublicKey, string companion, CancellationToken ct = default)
     {
         var now = _clock.GetUtcNow().UtcDateTime;
         await using var db = await directory.OpenPairingsAsync(ct);
@@ -146,7 +216,7 @@ public sealed class CarrelPairingService(
                 Id = Guid.CreateVersion7(),
                 Code = code,
                 DeviceName = deviceName,
-                DevicePublicKey = devicePublicKey,
+                DevicePublicKey = CarrelCompanionKind.TagPublicKey(devicePublicKey, companion),
                 Status = CarrelPairingStatus.Pending,
                 CreatedAtUtc = now,
                 ExpiresAtUtc = now + CarrelPairingCodes.Lifetime,
@@ -179,7 +249,11 @@ public sealed class CarrelPairingService(
             .FirstOrDefaultAsync(ct);
         return pairing is null
             ? null
-            : new CarrelPendingPairing(pairing.Code, pairing.DeviceName, pairing.ExpiresAtUtc);
+            : new CarrelPendingPairing(
+                pairing.Code,
+                pairing.DeviceName,
+                pairing.ExpiresAtUtc,
+                CarrelCompanionKind.Resolve(pairing.DevicePublicKey, pairing.DeviceName));
     }
 
     public async Task<CarrelApprovalOutcome> ApproveAsync(
@@ -248,7 +322,10 @@ public sealed class CarrelPairingService(
             throw;
         }
 
-        return new CarrelApprovalOutcome.Approved(pairing.DeviceName, device.Id);
+        return new CarrelApprovalOutcome.Approved(
+            pairing.DeviceName,
+            device.Id,
+            CarrelCompanionKind.Resolve(pairing.DevicePublicKey, pairing.DeviceName));
     }
 
     private async Task UndoApprovalAsync(
@@ -309,7 +386,7 @@ public sealed class CarrelPairingService(
             .OrderByDescending(d => d.CreatedAtUtc)
             .ToListAsync(ct);
         return rows
-            .Select(d => new CarrelDeviceDto(d.Id, d.Name, d.CreatedAtUtc, d.LastUsedAtUtc))
+            .Select(d => new CarrelDeviceDto(d.Id, d.Name, d.CreatedAtUtc, d.LastUsedAtUtc, CarrelCompanionKind.Resolve(d.PublicKey, d.Name)))
             .ToList();
     }
 

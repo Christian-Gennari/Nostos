@@ -12,6 +12,7 @@
   background: var(--bg-surface);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-sm);
 }
 
 .pair-brand {
@@ -23,21 +24,13 @@
   margin-bottom: 24px;
 }
 
-.pair-eyebrow {
-  margin: 0 0 6px;
-  font-size: 0.68rem;
-  font-weight: var(--fw-semibold);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
-}
-
 .pair-title {
-  margin: 0 0 10px;
-  font-size: 1.45rem;
-  font-weight: var(--fw-semibold);
-  line-height: 1.25;
-  letter-spacing: -0.015em;
+  margin: 0 0 8px;
+  font-family: var(--font-reading);
+  font-size: 1.55rem;
+  font-weight: var(--fw-medium);
+  line-height: 1.22;
+  letter-spacing: -0.02em;
   color: var(--color-text-main);
 }
 
@@ -102,9 +95,33 @@
   color: var(--color-text-main);
 }
 
+.pair-device-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pair-device-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.pair-device-head .pair-device-name {
+  margin: 0;
+}
+
+.pair-device .nostos-badge {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+}
+
 .pair-device-name {
   margin: 2px 0 0;
-  font-size: 1.05rem;
+  font-family: var(--font-ui);
+  font-size: 1.02rem;
   font-weight: var(--fw-semibold);
   color: var(--color-text-main);
   overflow-wrap: anywhere;

@@ -27,8 +27,7 @@
               />
             } @else if (managedBackups(); as listing) {
               <p class="label-desc card-purpose" data-testid="managed-backups-retention">
-                Nostos backs up your library every night and keeps each backup for up to
-                {{ listing.retentionDays }} days.
+                Nostos backs up your library every night@if (listing.retentionDays) { and keeps each backup for up to {{ listing.retentionDays }} days}.
               </p>
 
               @if (latestManagedBackup(); as latest) {
