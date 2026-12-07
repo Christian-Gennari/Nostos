@@ -163,6 +163,7 @@
   white-space: nowrap;
   font-family: var(--font-ui);
   font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
   color: var(--color-text-light);
   transition: color var(--motion-fast);
 }
@@ -182,9 +183,11 @@
 
 .editor-header .header-rail-toggle.active,
 .editor-header .page-settings-toggle.active,
+.editor-header .studio-more-toggle[aria-expanded='true'],
 .editor-header .zen-toggle.active {
   color: var(--color-text-main);
   background: var(--bg-hover);
+  opacity: 1;
 }
 
 .editor-header .icon-btn:focus-visible {
@@ -194,16 +197,19 @@
 
 .editor-header .header-rail-toggle,
 .editor-header .page-settings-toggle,
+.editor-header .studio-more-toggle,
 .editor-header .zen-toggle,
 .editor-header .touch-undo,
 .header-doc-meta {
   opacity: 0.55;
-  transition: opacity var(--motion-base) ease;
+  transition: opacity var(--motion-base) var(--ease-standard);
 }
 
 .editor-header:hover .header-rail-toggle,
 .editor-header:hover .page-settings-toggle,
+.editor-header:hover .studio-more-toggle,
 .editor-header:hover .zen-toggle,
+.editor-header:hover .touch-undo,
 .editor-header:hover .header-doc-meta,
 .editor-header :focus-visible {
   opacity: 1;
@@ -397,6 +403,7 @@
   .sidebar-left.open,
   .sidebar-right.open {
     transform: translateX(0);
+    box-shadow: var(--shadow-glass-lg);
   }
 
   .editor-pane {
@@ -412,9 +419,11 @@
     height: 52px;
   }
 
+  .editor-header > .icon-btn,
   .doc-actions .icon-btn {
-    width: 44px;
-    height: 44px;
+    flex-basis: 36px;
+    width: 36px;
+    height: 36px;
   }
 
   .header-doc-title {
@@ -523,12 +532,17 @@
   border-radius: var(--radius-action);
   padding: 6px;
   opacity: 0.85;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--shadow-sm);
+  transition:
+    opacity var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard);
 }
 
 .zen-exit:hover {
   opacity: 1;
   color: var(--color-text-main);
+  border-color: var(--border-focus);
 }
 
 @media (max-width: 768px) {
@@ -639,6 +653,7 @@
   .sidebar-left.open,
   .sidebar-right.open {
     transform: translateX(0);
+    box-shadow: var(--shadow-glass-lg);
   }
 
   .editor-pane {
@@ -735,6 +750,7 @@
   .studio-layout.drawer-reference .sidebar-right.open {
     transform: translateX(0);
     visibility: visible;
+    box-shadow: var(--shadow-glass-lg);
     transition: transform var(--motion-base) var(--ease-standard);
   }
 
@@ -792,11 +808,23 @@
 }
 
 .shortcut-list kbd {
-  padding: 1px 6px;
+  padding: 0.1rem 0.4rem;
   border: 1px solid var(--border-color);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-alt);
+  box-shadow: var(--shadow-sm);
   font: inherit;
   font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (pointer: coarse) {
+  .editor-header > .icon-btn,
+  .doc-actions .icon-btn {
+    flex-basis: 44px;
+    width: 44px;
+    height: 44px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -23,7 +23,7 @@
 .sidebar-title-row h2 {
   font-family: 'Newsreader', serif;
   font-size: var(--text-xl);
-  font-weight: 600;
+  font-weight: 500;
   color: var(--color-text-main);
   text-transform: none;
   letter-spacing: -0.01em;
@@ -40,6 +40,9 @@
 .actions .icon-btn {
   border-radius: var(--radius-lg);
   color: var(--color-text-muted);
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
 }
 
 .actions .icon-btn:hover {
@@ -87,8 +90,9 @@
 
 @media (max-width: 768px) {
   .sidebar-header .icon-btn {
-    width: 44px;
-    height: 44px;
+    flex-basis: 36px;
+    width: 36px;
+    height: 36px;
   }
 }
 

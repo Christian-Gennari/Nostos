@@ -49,6 +49,7 @@
     <nostos-empty-state compact error message="Your writings could not be loaded." (retry)="retryLoad.emit()" />
   } @else {
     <app-flat-tree
+      appearance="quiet"
       [items]="items()"
       [activeId]="activeId()"
       [editingId]="editingId()"

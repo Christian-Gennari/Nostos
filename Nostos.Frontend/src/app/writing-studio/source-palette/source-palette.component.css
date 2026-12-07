@@ -98,6 +98,7 @@
   padding: 8px 6px 8px 10px;
   border-radius: var(--radius-sm, 4px);
   cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-standard);
 }
 
 .sp-row.active {
@@ -248,6 +249,7 @@
 .sp-more {
   flex: 0 0 auto;
   opacity: 0;
+  transition: opacity var(--motion-fast) var(--ease-standard);
 }
 
 .sp-row.active .sp-more,
@@ -279,6 +281,17 @@
   font: inherit;
   font-size: 0.8rem;
   cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard);
+}
+
+@media (hover: hover) {
+  .sp-more-action:hover,
+  .sp-browse:hover {
+    background: var(--manuscript-selection);
+    border-color: var(--manuscript-ink-soft);
+  }
 }
 
 .sp-empty {
