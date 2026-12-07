@@ -3,6 +3,7 @@ using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using Nostos.Backend.Services.Ruelle;
 
 namespace Nostos.Backend.Services.Carrel;
 
@@ -84,6 +85,7 @@ public static class CarrelRegistration
         services.TryAddSingleton<ICarrelDeviceDirectory, SingleDatabaseCarrelDeviceDirectory>();
         services.AddSingleton<CarrelPairingService>();
         services.AddSingleton<CarrelSyncService>();
+        services.AddSingleton<RuelleSyncService>();
         services.AddAuthentication()
             .AddScheme<AuthenticationSchemeOptions, CarrelDeviceAuthenticationHandler>(
                 CarrelDeviceAuthenticationHandler.SchemeName, _ => { });

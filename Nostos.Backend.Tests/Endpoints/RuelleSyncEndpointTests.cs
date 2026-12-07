@@ -1,0 +1,418 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Nostos.Backend.Data;
+using Nostos.Backend.Data.Models;
+using Nostos.Backend.Services;
+using Nostos.Backend.Tests.Support;
+using Nostos.Shared.Dtos;
+using Xunit;
+
+namespace Nostos.Backend.Tests.Endpoints;
+
+/// <summary>
+/// Full-host HTTP integration tests for Ruelle OS Sync Protocol v1 (<c>/ruelle/v1</c>):
+/// pairing via Nostos's shared device approval flow, library listing and HTTP Range
+/// file downloads, Nostos Topics &amp; TopicKinds sync with Unicode NFC deduplication
+/// and UUID remapping, highlights/margin-notes sync into Nostos <see cref="NoteModel"/>
+/// and Carrel's <c>@</c> quote palette (including conflict merging and deletion), and
+/// automatic two-way reading progress synchronization.
+/// </summary>
+public sealed class RuelleSyncEndpointTests : IClassFixture<LibraryEndpointFactory>
+{
+    private readonly LibraryEndpointFactory _factory;
+
+    public RuelleSyncEndpointTests(LibraryEndpointFactory factory) => _factory = factory;
+
+    private HttpClient Client => _factory.CreateClient();
+
+    [Fact]
+    public async Task Pairing_via_ruelle_v1_uses_shared_approval_flow_and_authenticates_bearer_token()
+    {
+        var unauth = await Client.GetAsync("/ruelle/v1/library");
+        unauth.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        var startResp = await Client.PostAsJsonAsync("/ruelle/v1/pair/start", new
+        {
+            device_name = "Kobo Libra Colour",
+            device_pubkey = "ed25519:ruelle-test-pubkey",
+        });
+        startResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var started = await startResp.Content.ReadFromJsonAsync<JsonElement>();
+        var pairId = started.GetProperty("pair_id").GetString()!;
+        var code = started.GetProperty("code").GetString()!;
+        var expiresAt = started.GetProperty("expires_at").GetString()!;
+        DateTimeOffset.TryParse(expiresAt, out _).Should().BeTrue("expires_at must be ISO-8601 UTC");
+
+        var pending = await Client.GetFromJsonAsync<JsonElement>($"/ruelle/v1/pair/{pairId}");
+        pending.GetProperty("status").GetString().Should().Be("pending");
+        pending.TryGetProperty("token", out _).Should().BeFalse();
+
+        // Approve on the same Settings -> Devices / /pair endpoint used by Carrel
+        var approve = await Client.PostAsync($"/api/carrel/pairing/{code}/approve", null);
+        approve.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var poll = await Client.GetFromJsonAsync<JsonElement>($"/ruelle/v1/pair/{pairId}");
+        poll.GetProperty("status").GetString().Should().Be("approved");
+        var token = poll.GetProperty("token").GetString()!;
+        token.Should().NotBeNullOrWhiteSpace();
+
+        // Listed in Settings -> Devices alongside Carrel devices
+        var devices = await Client.GetFromJsonAsync<JsonElement>("/api/carrel/devices");
+        devices.GetProperty("devices").EnumerateArray()
+            .Should().Contain(d => d.GetProperty("name").GetString() == "Kobo Libra Colour");
+
+        // Authenticated request succeeds
+        var authed = AuthedClient(token);
+        var libResp = await authed.GetAsync("/ruelle/v1/library");
+        libResp.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Library_lists_books_with_sha256_and_supports_resumable_http_range_downloads()
+    {
+        var token = await PairRuelleDeviceAsync("Kobo Clara BW");
+        var authed = AuthedClient(token);
+
+        var book = await CreateBookAsync("Meditations (Ruelle Range Test)", "Marcus Aurelius");
+        var payload = Encoding.UTF8.GetBytes("PK\x03\x04dummy-epub-content-for-range-download-verification-1234567890");
+        var expectedSha = Convert.ToHexStringLower(SHA256.HashData(payload));
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var storage = scope.ServiceProvider.GetRequiredService<IBookAssetStorage>();
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+            await using var ms = new MemoryStream(payload);
+            var savedName = await storage.SaveBookFileAsync(book.Id, ms, "meditations.epub");
+            var row = await db.Books.SingleAsync(b => b.Id == book.Id);
+            row.FileDetails.HasFile = true;
+            row.FileDetails.FileName = savedName;
+            await db.SaveChangesAsync();
+        }
+
+        var lib = await authed.GetFromJsonAsync<JsonElement>("/ruelle/v1/library");
+        var entry = lib.GetProperty("books").EnumerateArray()
+            .Single(b => b.GetProperty("book_id").GetString() == book.Id.ToString("D"));
+        entry.GetProperty("title").GetString().Should().Be("Meditations (Ruelle Range Test)");
+        entry.GetProperty("format").GetString().Should().Be("epub");
+        entry.GetProperty("file_size").GetInt64().Should().Be(payload.Length);
+        entry.GetProperty("file_sha256").GetString().Should().Be(expectedSha);
+
+        // Resumable Range request (second half of file)
+        using var rangeReq = new HttpRequestMessage(HttpMethod.Get, $"/ruelle/v1/books/{book.Id:D}/file");
+        rangeReq.Headers.Range = new RangeHeaderValue(16, null);
+        var rangeResp = await authed.SendAsync(rangeReq);
+        rangeResp.StatusCode.Should().Be(HttpStatusCode.PartialContent);
+        var tailBytes = await rangeResp.Content.ReadAsByteArrayAsync();
+        tailBytes.Should().Equal(payload[16..]);
+    }
+
+    [Fact]
+    public async Task Topics_sync_returns_kinds_creates_new_topics_and_remaps_case_duplicates()
+    {
+        var token = await PairRuelleDeviceAsync("Kobo Topics Reader");
+        var authed = AuthedClient(token);
+
+        // Seed an existing Nostos topic to test canonical UUID remapping
+        Guid canonicalStoicismId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+            var existing = await db.Topics.FirstOrDefaultAsync(t => t.NormalizedName == "STOICISM");
+            if (existing is null)
+            {
+                existing = new TopicModel
+                {
+                    Id = Guid.NewGuid(),
+                    Topic = "Stoicism",
+                    KindId = TopicKindModel.IdeaId,
+                    KindSource = TopicKindSources.Reader,
+                };
+                db.Topics.Add(existing);
+                await db.SaveChangesAsync();
+            }
+            canonicalStoicismId = existing.Id;
+        }
+
+        var localDupId = Guid.NewGuid().ToString("D");
+        var freshTopicId = Guid.NewGuid().ToString("D");
+        var uniqueName = $"Inner Citadel {Guid.NewGuid():N}"[..24];
+
+        var resp = await authed.PostAsJsonAsync("/ruelle/v1/topics/sync", new
+        {
+            since = (string?)null,
+            kinds_cursor = (string?)null,
+            topics_upserted = new object[]
+            {
+                new
+                {
+                    topic_id = localDupId,
+                    name = "  stoicism ",
+                    normalized_name = "STOICISM",
+                    description = "Hellenistic philosophy of virtue",
+                    kind_id = TopicKindModel.IdeaId.ToString("D"),
+                    kind_source = "reader",
+                    updated_at = "2026-12-07T05:00:00Z",
+                    deleted = false,
+                },
+                new
+                {
+                    topic_id = freshTopicId,
+                    name = uniqueName,
+                    normalized_name = TopicModel.NormalizeName(uniqueName),
+                    description = "Created offline on Kobo",
+                    kind_id = TopicKindModel.IdeaId.ToString("D"),
+                    kind_source = "reader",
+                    updated_at = "2026-12-07T05:01:00Z",
+                    deleted = false,
+                },
+            },
+        });
+
+        resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await resp.Content.ReadFromJsonAsync<JsonElement>();
+
+        body.GetProperty("topic_kinds").GetArrayLength().Should().BeGreaterThanOrEqualTo(6);
+        body.GetProperty("remapped_ids").GetProperty(localDupId).GetString()
+            .Should().Be(canonicalStoicismId.ToString("D"));
+
+        var topics = body.GetProperty("topics").EnumerateArray().ToList();
+        topics.Should().Contain(t => t.GetProperty("topic_id").GetString() == freshTopicId
+            && t.GetProperty("name").GetString() == uniqueName
+            && t.GetProperty("kind_id").GetString() == TopicKindModel.IdeaId.ToString("D"));
+    }
+
+    [Fact]
+    public async Task Annotations_flow_into_nostos_notes_topics_carrel_quote_palette_and_merge_conflicts_losslessly()
+    {
+        var token = await PairRuelleDeviceAsync("Kobo Annotations Reader");
+        var authed = AuthedClient(token);
+
+        var book = await CreateBookAsync("Enchiridion (Ruelle Sync)", "Epictetus");
+        var noteId = Guid.NewGuid().ToString("D");
+        var topicName = $"Ataraxia {Guid.NewGuid():N}"[..16];
+
+        // 1. Push highlight + margin note with [[Topic]] wikilink from Ruelle
+        var pushResp = await authed.PostAsJsonAsync("/ruelle/v1/annotations/sync", new
+        {
+            since = (string?)null,
+            annotations = new object[]
+            {
+                new
+                {
+                    note_id = noteId,
+                    book_id = book.Id.ToString("D"),
+                    kind = "note",
+                    selected_text = "Some things are in our control and others not.",
+                    content = $"Core dichotomy of control in [[{topicName}]].",
+                    highlight_colour = "sage",
+                    cfi_range = "epubcfi(/6/2!/4/2,/1:0,/1:46)",
+                    source_anchor_kind = "epub_cfi",
+                    source_anchor_value = "epubcfi(/6/2!/4/2,/1:0)",
+                    topic_ids = Array.Empty<string>(),
+                    created_at = "2026-12-07T05:10:00Z",
+                    updated_at = "2026-12-07T05:10:00Z",
+                },
+            },
+        });
+        pushResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var pushBody = await pushResp.Content.ReadFromJsonAsync<JsonElement>();
+        var synced = pushBody.GetProperty("annotations").EnumerateArray()
+            .Single(a => a.GetProperty("note_id").GetString() == noteId);
+        synced.GetProperty("highlight_colour").GetString().Should().Be("sage");
+        synced.GetProperty("topic_ids").GetArrayLength().Should().Be(1);
+
+        // 2. Verify it landed natively in Nostos Notes + NoteTopics
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+            var dbNote = await db.Notes.Include(n => n.NoteTopics).ThenInclude(nt => nt.Topic)
+                .SingleAsync(n => n.Id == Guid.Parse(noteId));
+            dbNote.SelectedText.Should().Be("Some things are in our control and others not.");
+            dbNote.HighlightColour.Should().Be("sage");
+            dbNote.CfiRange.Should().Be("epubcfi(/6/2!/4/2,/1:0,/1:46)");
+            dbNote.NoteTopics.Select(nt => nt.Topic.Topic).Should().Contain(topicName);
+        }
+
+        // 3. Verify the Ruelle highlight is immediately available in Carrel's @ quote palette feed!
+        var carrelLibrary = await authed.GetFromJsonAsync<JsonElement>("/carrel/v1/library?since=0");
+        carrelLibrary.GetProperty("items").EnumerateArray()
+            .Should().Contain(item => item.GetProperty("id").GetString() == noteId);
+
+        // 4. Simulate concurrent edit in Nostos web UI + offline edit on Ruelle -> lossless merge
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+            var dbNote = await db.Notes.SingleAsync(n => n.Id == Guid.Parse(noteId));
+            dbNote.Content = $"Web edit referencing [[{topicName}]].";
+            dbNote.UpdatedAt = DateTime.UtcNow.AddMinutes(5);
+            await db.SaveChangesAsync();
+        }
+
+        var conflictResp = await authed.PostAsJsonAsync("/ruelle/v1/annotations/sync", new
+        {
+            since = (string?)null,
+            annotations = new object[]
+            {
+                new
+                {
+                    note_id = noteId,
+                    book_id = book.Id.ToString("D"),
+                    kind = "note",
+                    selected_text = "Some things are in our control and others not.",
+                    content = $"Offline Kobo reflection on [[{topicName}]].",
+                    highlight_colour = "blue",
+                    cfi_range = "epubcfi(/6/2!/4/2,/1:0,/1:46)",
+                    source_anchor_kind = "epub_cfi",
+                    topic_ids = Array.Empty<string>(),
+                    created_at = "2026-12-07T05:10:00Z",
+                    updated_at = "2026-12-07T05:12:00Z",
+                    base_updated_at = "2026-12-07T05:10:00Z",
+                },
+            },
+        });
+        conflictResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var mergedBody = await conflictResp.Content.ReadFromJsonAsync<JsonElement>();
+        var merged = mergedBody.GetProperty("annotations").EnumerateArray()
+            .Single(a => a.GetProperty("note_id").GetString() == noteId);
+        var mergedContent = merged.GetProperty("content").GetString()!;
+        mergedContent.Should().Contain("Web edit referencing");
+        mergedContent.Should().Contain("Offline Kobo reflection");
+        mergedContent.Should().Contain("--- Merged from Ruelle (");
+
+        // 5. Soft-delete on Ruelle removes the note cleanly
+        var delResp = await authed.PostAsJsonAsync("/ruelle/v1/annotations/sync", new
+        {
+            since = (string?)null,
+            annotations = new object[]
+            {
+                new
+                {
+                    note_id = noteId,
+                    book_id = book.Id.ToString("D"),
+                    deleted_at = "2026-12-07T06:00:00Z",
+                },
+            },
+        });
+        delResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+            (await db.Notes.AnyAsync(n => n.Id == Guid.Parse(noteId))).Should().BeFalse();
+        }
+    }
+
+    [Fact]
+    public async Task Progress_sync_updates_nostos_reading_position_and_pulls_newer_web_progress()
+    {
+        var token = await PairRuelleDeviceAsync("Kobo Progress Reader");
+        var authed = AuthedClient(token);
+
+        var bookA = await CreateBookAsync("Book A (Ruelle Leads)", "Author A");
+        var bookB = await CreateBookAsync("Book B (Nostos Web Leads)", "Author B");
+
+        var webTime = DateTime.UtcNow.AddMinutes(10);
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+            var rowB = await db.Books.SingleAsync(b => b.Id == bookB.Id);
+            rowB.Progress.LastLocation = "epubcfi(/6/18!/4/10,/1:0)";
+            rowB.Progress.ProgressPercent = 72;
+            rowB.Progress.LastReadAt = webTime;
+            await db.SaveChangesAsync();
+        }
+
+        var ruelleTime = DateTime.UtcNow.AddMinutes(2).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
+        var resp = await authed.PostAsJsonAsync("/ruelle/v1/progress/sync", new
+        {
+            since = (string?)null,
+            entries = new object[]
+            {
+                new
+                {
+                    book_id = bookA.Id.ToString("D"),
+                    locator = "epubcfi(/6/10!/4/4,/1:0)",
+                    percent = 41.0,
+                    reading_status = "reading",
+                    updated_at = ruelleTime,
+                },
+                new
+                {
+                    book_id = bookB.Id.ToString("D"),
+                    locator = "epubcfi(/6/4!/4/2,/1:0)",
+                    percent = 15.0,
+                    reading_status = "reading",
+                    updated_at = "2026-01-01T00:00:00Z", // Older than Nostos web progress
+                },
+            },
+        });
+        resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await resp.Content.ReadFromJsonAsync<JsonElement>();
+        var entries = body.GetProperty("entries").EnumerateArray().ToList();
+
+        // Book A updated in Nostos from Ruelle
+        var outA = entries.Single(e => e.GetProperty("book_id").GetString() == bookA.Id.ToString("D"));
+        outA.GetProperty("locator").GetString().Should().Be("epubcfi(/6/10!/4/4,/1:0)");
+        outA.GetProperty("percent").GetDouble().Should().Be(41);
+        outA.GetProperty("reading_status").GetString().Should().Be("reading");
+
+        // Book B preserved newer Nostos web reader progress and returned it to Ruelle
+        var outB = entries.Single(e => e.GetProperty("book_id").GetString() == bookB.Id.ToString("D"));
+        outB.GetProperty("locator").GetString().Should().Be("epubcfi(/6/18!/4/10,/1:0)");
+        outB.GetProperty("percent").GetDouble().Should().Be(72);
+
+        // Verify persisted in Nostos DB
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+            var rowA = await db.Books.AsNoTracking().SingleAsync(b => b.Id == bookA.Id);
+            rowA.Progress.LastLocation.Should().Be("epubcfi(/6/10!/4/4,/1:0)");
+            rowA.Progress.ProgressPercent.Should().Be(41);
+        }
+    }
+
+    private HttpClient AuthedClient(string token)
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
+
+    private async Task<string> PairRuelleDeviceAsync(string name)
+    {
+        var startResp = await Client.PostAsJsonAsync("/ruelle/v1/pair/start", new
+        {
+            device_name = name,
+            device_pubkey = $"ed25519:{Guid.NewGuid():N}",
+        });
+        startResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var started = await startResp.Content.ReadFromJsonAsync<JsonElement>();
+        var pairId = started.GetProperty("pair_id").GetString()!;
+        var code = started.GetProperty("code").GetString()!;
+
+        var approve = await Client.PostAsync($"/api/carrel/pairing/{code}/approve", null);
+        approve.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var poll = await Client.GetFromJsonAsync<JsonElement>($"/ruelle/v1/pair/{pairId}");
+        poll.GetProperty("status").GetString().Should().Be("approved");
+        return poll.GetProperty("token").GetString()!;
+    }
+
+    private async Task<BookDto> CreateBookAsync(string title, string author)
+    {
+        var response = await Client.PostAsJsonAsync("/api/books", new
+        {
+            type = "ebook",
+            title,
+            author,
+        });
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        return (await response.Content.ReadFromJsonAsync<BookDto>())!;
+    }
+}

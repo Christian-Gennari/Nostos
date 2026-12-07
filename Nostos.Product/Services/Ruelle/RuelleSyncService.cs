@@ -1,0 +1,690 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.EntityFrameworkCore;
+using Nostos.Backend.Data;
+using Nostos.Backend.Data.Models;
+using Nostos.Backend.Services.Carrel;
+using Nostos.Backend.Services.Notes;
+using Nostos.Shared.Enums;
+
+namespace Nostos.Backend.Services.Ruelle;
+
+/// <summary>
+/// Ruelle OS Sync Protocol v1 (<c>/ruelle/v1</c>) service: serves the owner's
+/// readable library, synchronizes Nostos Topics &amp; TopicKinds with canonical
+/// Unicode NFC deduplication, ingests highlights and margin notes straight into
+/// <see cref="NoteModel"/> + <see cref="NoteTopicModel"/> (so they appear both
+/// in Nostos and in Carrel's <c>@</c> quote palette), and performs automatic
+/// two-way reading progress synchronization on <see cref="BookModel.Progress"/>.
+/// </summary>
+public sealed class RuelleSyncService(
+    ICarrelDeviceDirectory directory,
+    IBookAssetStorage bookAssets)
+{
+    private static readonly string[] ValidAnchorKinds =
+    [
+        "epub_cfi",
+        "pdf_page",
+        "audio_timestamp",
+        "physical_page",
+        "external_audio_timestamp",
+        "unknown",
+    ];
+
+    public async Task<RuelleLibrarySyncResponse> ListLibraryAsync(
+        string ownerKey,
+        string? since,
+        CancellationToken ct)
+    {
+        var sinceUtc = ParseOptionalIsoUtc(since);
+        await using var db = await directory.OpenOwnerAsync(ownerKey, ct);
+
+        var books = await db.Books
+            .AsNoTracking()
+            .Where(b => b.Status == BookStatus.Ready)
+            .Include(b => b.BookCollections)
+                .ThenInclude(bc => bc.Collection)
+            .OrderBy(b => b.Title)
+            .ToListAsync(ct);
+
+        var now = DateTime.UtcNow;
+        var result = new List<RuelleLibraryBookDto>(books.Count);
+
+        foreach (var book in books)
+        {
+            if (book is AudioBookModel)
+                continue;
+
+            var updatedAt = MaxUtc(book.CreatedAt, book.Progress.LastReadAt);
+            if (sinceUtc is not null && updatedAt < sinceUtc.Value)
+                continue;
+
+            var fileSha256 = string.Empty;
+            long fileSize = 0;
+            var format = InferFormat(book.FileDetails.FileName);
+
+            if (book.FileDetails.HasFile)
+            {
+                var info = await bookAssets.GetBookFileInfoAsync(book.Id, ct);
+                if (info is not null)
+                {
+                    fileSize = info.Length;
+                    format = InferFormat(info.FileName);
+                    fileSha256 = await ComputeFileSha256Async(book.Id, ct);
+                }
+            }
+
+            var shelfTags = book.BookCollections
+                .Select(bc => bc.Collection?.Name)
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .Select(n => n!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            result.Add(new RuelleLibraryBookDto(
+                BookId: book.Id.ToString("D"),
+                Title: book.Title,
+                Author: book.Author ?? string.Empty,
+                Format: format,
+                FileSha256: fileSha256,
+                FileSize: fileSize,
+                CoverSha256: book.FileDetails.CoverVersion,
+                ShelfTags: shelfTags,
+                ReadingStatus: ReadingStatusFor(book),
+                UpdatedAt: FormatUtc(updatedAt),
+                Deleted: false));
+        }
+
+        return new RuelleLibrarySyncResponse(result, FormatUtc(now));
+    }
+
+    public async Task<bool> OwnerHasBookAsync(string ownerKey, Guid bookId, CancellationToken ct)
+    {
+        await using var db = await directory.OpenOwnerAsync(ownerKey, ct);
+        return await db.Books.AsNoTracking().AnyAsync(b => b.Id == bookId, ct);
+    }
+
+    public async Task<RuelleTopicsSyncResponse> SyncTopicsAsync(
+        string ownerKey,
+        RuelleTopicsSyncRequest request,
+        CancellationToken ct)
+    {
+        await using var db = await directory.OpenOwnerAsync(ownerKey, ct);
+        var now = DateTime.UtcNow;
+
+        var kinds = await db.TopicKinds
+            .AsNoTracking()
+            .OrderBy(k => k.SortOrder)
+            .ThenBy(k => k.Name)
+            .ToListAsync(ct);
+
+        if (kinds.Count == 0)
+        {
+            kinds = TopicKindModel.CreateBuiltInSeeds().ToList();
+        }
+
+        var validKindIds = kinds.Select(k => k.Id).ToHashSet();
+
+        var existingTopics = await db.Topics.ToListAsync(ct);
+        var byNormalized = new Dictionary<string, TopicModel>(StringComparer.Ordinal);
+        var byId = new Dictionary<Guid, TopicModel>();
+        foreach (var t in existingTopics)
+        {
+            var norm = string.IsNullOrEmpty(t.NormalizedName)
+                ? TopicModel.NormalizeName(t.Topic)
+                : t.NormalizedName;
+            byNormalized.TryAdd(norm, t);
+            byId[t.Id] = t;
+        }
+
+        var remappedIds = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        if (request.TopicsUpserted is { Count: > 0 })
+        {
+            foreach (var incoming in request.TopicsUpserted)
+            {
+                if (incoming.Deleted)
+                    continue;
+
+                var trimmedName = incoming.Name?.Trim() ?? string.Empty;
+                if (!TopicReferences.IsValidName(trimmedName))
+                    continue;
+
+                var normalized = TopicModel.NormalizeName(trimmedName);
+                var incomingGuid = Guid.TryParse(incoming.TopicId, out var parsed) && parsed != Guid.Empty
+                    ? parsed
+                    : (Guid?)null;
+
+                Guid? validatedKindId = null;
+                if (!string.IsNullOrWhiteSpace(incoming.KindId)
+                    && Guid.TryParse(incoming.KindId, out var parsedKind)
+                    && validKindIds.Contains(parsedKind))
+                {
+                    validatedKindId = parsedKind;
+                }
+
+                var kindSource = TopicKindSources.IsValid(incoming.KindSource)
+                    ? incoming.KindSource
+                    : TopicKindSources.Reader;
+
+                TopicModel? match = null;
+                if (byNormalized.TryGetValue(normalized, out var byNormMatch))
+                {
+                    match = byNormMatch;
+                }
+                else if (incomingGuid is not null && byId.TryGetValue(incomingGuid.Value, out var byIdMatch))
+                {
+                    match = byIdMatch;
+                }
+
+                if (match is not null)
+                {
+                    var canonicalId = match.Id.ToString("D");
+                    if (!string.Equals(incoming.TopicId, canonicalId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        remappedIds[incoming.TopicId] = canonicalId;
+                    }
+
+                    if (string.IsNullOrWhiteSpace(match.Description)
+                        && !string.IsNullOrWhiteSpace(incoming.Description))
+                    {
+                        match.Description = TopicModel.NormalizeDescription(incoming.Description);
+                    }
+
+                    if (match.KindId is null && validatedKindId is not null)
+                    {
+                        match.KindId = validatedKindId;
+                        match.KindSource = kindSource;
+                    }
+                }
+                else
+                {
+                    var newId = incomingGuid ?? Guid.NewGuid();
+                    var created = new TopicModel
+                    {
+                        Id = newId,
+                        Topic = trimmedName,
+                        Description = TopicModel.NormalizeDescription(incoming.Description),
+                        KindId = validatedKindId,
+                        KindSource = validatedKindId is not null ? kindSource : null,
+                    };
+                    db.Topics.Add(created);
+                    byNormalized[created.NormalizedName] = created;
+                    byId[created.Id] = created;
+
+                    var canonicalId = created.Id.ToString("D");
+                    if (!string.Equals(incoming.TopicId, canonicalId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        remappedIds[incoming.TopicId] = canonicalId;
+                    }
+                }
+            }
+
+            await db.SaveChangesAsync(ct);
+        }
+
+        var kindDtos = kinds
+            .Select(k => new RuelleTopicKindDto(
+                KindId: k.Id.ToString("D"),
+                Name: k.Name,
+                NormalizedName: string.IsNullOrEmpty(k.NormalizedName)
+                    ? TopicKindModel.NormalizeName(k.Name)
+                    : k.NormalizedName,
+                ColorKey: k.ColorKey,
+                SortOrder: k.SortOrder))
+            .ToList();
+
+        var allTopics = await db.Topics
+            .AsNoTracking()
+            .OrderBy(t => t.Topic)
+            .ToListAsync(ct);
+
+        var topicDtos = allTopics
+            .Select(t => new RuelleTopicDto(
+                TopicId: t.Id.ToString("D"),
+                Name: t.Topic,
+                NormalizedName: string.IsNullOrEmpty(t.NormalizedName)
+                    ? TopicModel.NormalizeName(t.Topic)
+                    : t.NormalizedName,
+                Description: t.Description,
+                KindId: t.KindId?.ToString("D"),
+                KindSource: t.KindSource,
+                UpdatedAt: FormatUtc(now),
+                Deleted: false))
+            .ToList();
+
+        var cursor = FormatUtc(now);
+        return new RuelleTopicsSyncResponse(
+            TopicKinds: kindDtos,
+            Topics: topicDtos,
+            RemappedIds: remappedIds,
+            Cursor: cursor,
+            KindsCursor: cursor);
+    }
+
+    public async Task<RuelleAnnotationsSyncResponse> SyncAnnotationsAsync(
+        string ownerKey,
+        RuelleAnnotationsSyncRequest request,
+        CancellationToken ct)
+    {
+        var sinceUtc = ParseOptionalIsoUtc(request.Since);
+        await using var db = await directory.OpenOwnerAsync(ownerKey, ct);
+        var now = DateTime.UtcNow;
+
+        if (request.Annotations is { Count: > 0 })
+        {
+            var existingBooks = (await db.Books.AsNoTracking().Select(b => b.Id).ToListAsync(ct))
+                .ToHashSet();
+            var allTopics = await db.Topics.ToListAsync(ct);
+            var topicsById = allTopics.ToDictionary(t => t.Id);
+            var topicsByNorm = new Dictionary<string, TopicModel>(StringComparer.Ordinal);
+            foreach (var t in allTopics)
+            {
+                var norm = string.IsNullOrEmpty(t.NormalizedName)
+                    ? TopicModel.NormalizeName(t.Topic)
+                    : t.NormalizedName;
+                topicsByNorm.TryAdd(norm, t);
+            }
+
+            foreach (var incoming in request.Annotations)
+            {
+                var noteGuid = ParseOrDeterministicGuid(incoming.NoteId);
+                var existing = await db.Notes
+                    .Include(n => n.NoteTopics)
+                    .FirstOrDefaultAsync(n => n.Id == noteGuid, ct);
+
+                if (!string.IsNullOrWhiteSpace(incoming.DeletedAt))
+                {
+                    if (existing is not null)
+                    {
+                        db.Notes.Remove(existing);
+                    }
+                    continue;
+                }
+
+                if (!Guid.TryParse(incoming.BookId, out var bookGuid) || !existingBooks.Contains(bookGuid))
+                {
+                    continue;
+                }
+
+                var incomingContent = incoming.Content ?? string.Empty;
+                var resolvedTopics = ResolveTopicsForAnnotation(
+                    db,
+                    incoming.TopicIds,
+                    incomingContent,
+                    topicsById,
+                    topicsByNorm);
+
+                var normalizedKind = NoteKinds.Normalize(incoming.Kind) ?? NoteKinds.Note;
+                var normalizedColour = NoteHighlightColours.Normalize(incoming.HighlightColour)
+                    ?? (string.IsNullOrWhiteSpace(incoming.SelectedText) ? null : NoteHighlightColours.Amber);
+                var anchorKind = NormalizeAnchorKind(incoming.SourceAnchorKind);
+
+                if (existing is not null)
+                {
+                    var serverVersion = existing.UpdatedAt ?? existing.CreatedAt;
+                    var baseUpdatedAt = ParseOptionalIsoUtc(incoming.BaseUpdatedAt);
+                    var incomingUpdatedAt = ParseOptionalIsoUtc(incoming.UpdatedAt) ?? now;
+
+                    // Preserve existing topics on conflict union
+                    foreach (var nt in existing.NoteTopics)
+                    {
+                        if (topicsById.TryGetValue(nt.TopicId, out var prevTopic))
+                        {
+                            resolvedTopics.TryAdd(prevTopic.Id, prevTopic);
+                        }
+                    }
+
+                    string finalContent;
+                    if (baseUpdatedAt is not null
+                        && serverVersion > baseUpdatedAt.Value.AddSeconds(1)
+                        && !string.Equals(existing.Content.Trim(), incomingContent.Trim(), StringComparison.Ordinal))
+                    {
+                        finalContent = MergeConflictContent(existing.Content, incomingContent, now);
+                    }
+                    else
+                    {
+                        finalContent = incomingContent;
+                    }
+
+                    finalContent = EnsureTopicsInContent(finalContent, resolvedTopics.Values);
+
+                    existing.Content = finalContent;
+                    existing.SelectedText = incoming.SelectedText ?? existing.SelectedText;
+                    existing.HighlightColour = normalizedColour ?? existing.HighlightColour;
+                    existing.CfiRange = incoming.CfiRange ?? existing.CfiRange;
+                    existing.SourceAnchorKind = anchorKind != "unknown" ? anchorKind : existing.SourceAnchorKind;
+                    existing.SourceAnchorValue = incoming.SourceAnchorValue ?? existing.SourceAnchorValue;
+                    existing.Kind = normalizedKind;
+                    existing.PassageTitle = incoming.PassageTitle ?? existing.PassageTitle;
+                    existing.PassageEnd = incoming.PassageEnd ?? existing.PassageEnd;
+                    existing.UpdatedAt = incomingUpdatedAt > now ? incomingUpdatedAt : now;
+
+                    SyncNoteTopics(db, existing, resolvedTopics.Keys);
+                }
+                else
+                {
+                    var finalContent = EnsureTopicsInContent(incomingContent, resolvedTopics.Values);
+                    var createdAt = ParseOptionalIsoUtc(incoming.CreatedAt) ?? now;
+                    var updatedAt = ParseOptionalIsoUtc(incoming.UpdatedAt) ?? now;
+
+                    var note = new NoteModel
+                    {
+                        Id = noteGuid,
+                        BookId = bookGuid,
+                        Kind = normalizedKind,
+                        SelectedText = incoming.SelectedText,
+                        Content = finalContent,
+                        HighlightColour = normalizedColour,
+                        CfiRange = incoming.CfiRange,
+                        SourceAnchorKind = anchorKind,
+                        SourceAnchorValue = incoming.SourceAnchorValue,
+                        PassageTitle = incoming.PassageTitle,
+                        PassageEnd = incoming.PassageEnd,
+                        CaptureSource = "import",
+                        ProcessingMode = "verbatim",
+                        CreatedAt = createdAt,
+                        UpdatedAt = updatedAt,
+                    };
+
+                    db.Notes.Add(note);
+                    foreach (var topicId in resolvedTopics.Keys)
+                    {
+                        db.NoteTopics.Add(new NoteTopicModel
+                        {
+                            NoteId = note.Id,
+                            TopicId = topicId,
+                        });
+                    }
+                }
+            }
+
+            await db.SaveChangesAsync(ct);
+        }
+
+        var notes = await db.Notes
+            .AsNoTracking()
+            .Include(n => n.NoteTopics)
+            .OrderBy(n => n.CreatedAt)
+            .ToListAsync(ct);
+
+        var responseNotes = new List<RuelleAnnotationDto>(notes.Count);
+        foreach (var note in notes)
+        {
+            var effectiveUpdated = note.UpdatedAt ?? note.CreatedAt;
+            if (sinceUtc is not null && effectiveUpdated < sinceUtc.Value)
+                continue;
+
+            var topicIds = note.NoteTopics
+                .Select(nt => nt.TopicId.ToString("D"))
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(id => id, StringComparer.Ordinal)
+                .ToList();
+
+            responseNotes.Add(new RuelleAnnotationDto(
+                NoteId: note.Id.ToString("D"),
+                BookId: note.BookId.ToString("D"),
+                Kind: NoteKinds.Normalize(note.Kind) ?? NoteKinds.Note,
+                SelectedText: note.SelectedText,
+                Content: note.Content,
+                HighlightColour: NoteHighlightColours.Normalize(note.HighlightColour),
+                CfiRange: note.CfiRange,
+                SourceAnchorKind: NormalizeAnchorKind(note.SourceAnchorKind),
+                SourceAnchorValue: note.SourceAnchorValue,
+                ContextBefore: null,
+                ContextAfter: null,
+                PassageTitle: note.PassageTitle,
+                PassageEnd: note.PassageEnd,
+                TopicIds: topicIds,
+                CreatedAt: FormatUtc(note.CreatedAt),
+                UpdatedAt: FormatUtc(effectiveUpdated),
+                BaseUpdatedAt: FormatUtc(effectiveUpdated),
+                DeletedAt: null));
+        }
+
+        return new RuelleAnnotationsSyncResponse(responseNotes, FormatUtc(now));
+    }
+
+    public async Task<RuelleProgressSyncResponse> SyncProgressAsync(
+        string ownerKey,
+        RuelleProgressSyncRequest request,
+        CancellationToken ct)
+    {
+        var sinceUtc = ParseOptionalIsoUtc(request.Since);
+        await using var db = await directory.OpenOwnerAsync(ownerKey, ct);
+        var now = DateTime.UtcNow;
+
+        if (request.Entries is { Count: > 0 })
+        {
+            var bookIds = request.Entries
+                .Select(e => Guid.TryParse(e.BookId, out var g) ? g : Guid.Empty)
+                .Where(g => g != Guid.Empty)
+                .Distinct()
+                .ToList();
+
+            var booksById = await db.Books
+                .Where(b => bookIds.Contains(b.Id))
+                .ToDictionaryAsync(b => b.Id, ct);
+
+            foreach (var entry in request.Entries)
+            {
+                if (!Guid.TryParse(entry.BookId, out var bookId)
+                    || !booksById.TryGetValue(bookId, out var book))
+                {
+                    continue;
+                }
+
+                var incomingUpdatedAt = ParseOptionalIsoUtc(entry.UpdatedAt) ?? now;
+                if (book.Progress.LastReadAt is null || incomingUpdatedAt >= book.Progress.LastReadAt.Value)
+                {
+                    var clampedPercent = Math.Clamp((int)Math.Round(entry.Percent), 0, 100);
+                    book.Progress.LastLocation = entry.Locator;
+                    book.Progress.ProgressPercent = clampedPercent;
+                    book.Progress.LastReadAt = incomingUpdatedAt;
+
+                    var isFinished = string.Equals(entry.ReadingStatus, "finished", StringComparison.OrdinalIgnoreCase)
+                        || clampedPercent >= 100;
+                    if (isFinished)
+                    {
+                        book.Progress.FinishedAt ??= incomingUpdatedAt;
+                    }
+                    else if (string.Equals(entry.ReadingStatus, "reading", StringComparison.OrdinalIgnoreCase))
+                    {
+                        book.Progress.FinishedAt = null;
+                    }
+                }
+            }
+
+            await db.SaveChangesAsync(ct);
+        }
+
+        var progressedBooks = await db.Books
+            .AsNoTracking()
+            .Where(b => b.Status == BookStatus.Ready && b.Progress.LastReadAt != null)
+            .OrderByDescending(b => b.Progress.LastReadAt)
+            .ToListAsync(ct);
+
+        var entries = new List<RuelleProgressEntryDto>(progressedBooks.Count);
+        foreach (var book in progressedBooks)
+        {
+            var lastRead = book.Progress.LastReadAt!.Value;
+            if (sinceUtc is not null && lastRead < sinceUtc.Value)
+                continue;
+
+            entries.Add(new RuelleProgressEntryDto(
+                BookId: book.Id.ToString("D"),
+                Locator: book.Progress.LastLocation ?? string.Empty,
+                Percent: book.Progress.ProgressPercent,
+                ReadingStatus: ReadingStatusFor(book),
+                UpdatedAt: FormatUtc(lastRead)));
+        }
+
+        return new RuelleProgressSyncResponse(entries, FormatUtc(now));
+    }
+
+    private async Task<string> ComputeFileSha256Async(Guid bookId, CancellationToken ct)
+    {
+        await using var read = await bookAssets.OpenBookFileAsync(bookId, null, ct);
+        if (read is null)
+            return string.Empty;
+
+        var hash = await SHA256.HashDataAsync(read.Content, ct);
+        return Convert.ToHexStringLower(hash);
+    }
+
+    private static Dictionary<Guid, TopicModel> ResolveTopicsForAnnotation(
+        NostosDbContext db,
+        IReadOnlyList<string>? topicIds,
+        string content,
+        Dictionary<Guid, TopicModel> topicsById,
+        Dictionary<string, TopicModel> topicsByNorm)
+    {
+        var resolved = new Dictionary<Guid, TopicModel>();
+
+        if (topicIds is not null)
+        {
+            foreach (var rawId in topicIds)
+            {
+                if (Guid.TryParse(rawId, out var guid) && topicsById.TryGetValue(guid, out var topic))
+                {
+                    resolved.TryAdd(topic.Id, topic);
+                }
+            }
+        }
+
+        foreach (var name in TopicReferences.Names(content))
+        {
+            var norm = TopicModel.NormalizeName(name);
+            if (topicsByNorm.TryGetValue(norm, out var existing))
+            {
+                resolved.TryAdd(existing.Id, existing);
+            }
+            else if (TopicReferences.IsValidName(name))
+            {
+                var created = new TopicModel
+                {
+                    Id = Guid.NewGuid(),
+                    Topic = name.Trim(),
+                };
+                db.Topics.Add(created);
+                topicsById[created.Id] = created;
+                topicsByNorm[created.NormalizedName] = created;
+                resolved.TryAdd(created.Id, created);
+            }
+        }
+
+        return resolved;
+    }
+
+    private static string EnsureTopicsInContent(string content, IEnumerable<TopicModel> topics)
+    {
+        var missingNames = topics
+            .Select(t => t.Topic)
+            .Where(name => !TopicReferences.Declares(content, name))
+            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        return missingNames.Count == 0
+            ? content
+            : TopicReferences.AppendAll(content, missingNames);
+    }
+
+    private static void SyncNoteTopics(NostosDbContext db, NoteModel note, IEnumerable<Guid> desiredTopicIds)
+    {
+        var desired = desiredTopicIds.ToHashSet();
+        var current = note.NoteTopics.Select(nt => nt.TopicId).ToHashSet();
+
+        foreach (var existingLink in note.NoteTopics.Where(nt => !desired.Contains(nt.TopicId)).ToList())
+        {
+            db.NoteTopics.Remove(existingLink);
+        }
+
+        foreach (var topicId in desired.Where(id => !current.Contains(id)))
+        {
+            db.NoteTopics.Add(new NoteTopicModel
+            {
+                NoteId = note.Id,
+                TopicId = topicId,
+            });
+        }
+    }
+
+    private static string MergeConflictContent(string remoteContent, string localContent, DateTime mergedAtUtc)
+    {
+        var remoteTrim = remoteContent.Trim();
+        var localTrim = localContent.Trim();
+        if (string.IsNullOrEmpty(localTrim) || string.Equals(remoteTrim, localTrim, StringComparison.Ordinal))
+            return remoteTrim;
+        if (string.IsNullOrEmpty(remoteTrim))
+            return localTrim;
+
+        var day = mergedAtUtc.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        return $"{remoteTrim}\n\n--- Merged from Ruelle ({day}) ---\n{localTrim}";
+    }
+
+    private static Guid ParseOrDeterministicGuid(string? raw)
+    {
+        if (Guid.TryParse(raw, out var parsed) && parsed != Guid.Empty)
+            return parsed;
+
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"ruelle-note:{raw ?? string.Empty}"));
+        Span<byte> bytes = stackalloc byte[16];
+        hash.AsSpan(0, 16).CopyTo(bytes);
+        bytes[6] = (byte)((bytes[6] & 0x0F) | 0x50);
+        bytes[8] = (byte)((bytes[8] & 0x3F) | 0x80);
+        return new Guid(bytes);
+    }
+
+    private static string InferFormat(string? fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName))
+            return "epub";
+        return fileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? "pdf" : "epub";
+    }
+
+    private static string ReadingStatusFor(BookModel book)
+    {
+        if (book.Progress.FinishedAt is not null || book.Progress.ProgressPercent >= 100)
+            return "finished";
+        if (book.Progress.ProgressPercent > 0 || !string.IsNullOrWhiteSpace(book.Progress.LastLocation))
+            return "reading";
+        return "unread";
+    }
+
+    private static string NormalizeAnchorKind(string? kind)
+    {
+        var normalized = kind?.Trim().ToLowerInvariant();
+        return normalized is not null && ValidAnchorKinds.Contains(normalized)
+            ? normalized
+            : "unknown";
+    }
+
+    private static DateTime MaxUtc(DateTime a, DateTime? b)
+    {
+        var aUtc = DateTime.SpecifyKind(a, DateTimeKind.Utc);
+        if (b is null) return aUtc;
+        var bUtc = DateTime.SpecifyKind(b.Value, DateTimeKind.Utc);
+        return bUtc > aUtc ? bUtc : aUtc;
+    }
+
+    private static DateTime? ParseOptionalIsoUtc(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+        if (DateTimeOffset.TryParse(
+                value,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                out var dto))
+        {
+            return dto.UtcDateTime;
+        }
+        return null;
+    }
+
+    private static string FormatUtc(DateTime dt) =>
+        DateTime.SpecifyKind(dt, DateTimeKind.Utc)
+            .ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+}

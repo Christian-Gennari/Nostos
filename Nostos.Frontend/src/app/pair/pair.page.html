@@ -3,11 +3,11 @@
     <nostos-brand-lockup class="pair-brand" />
 
     <header class="pair-header">
-      <p class="pair-eyebrow">Carrel</p>
-      <h1 class="pair-title" id="pair-heading">Pair a writing device</h1>
+      <p class="pair-eyebrow">Carrel &amp; Ruelle</p>
+      <h1 class="pair-title" id="pair-heading">Pair a device</h1>
       <p class="pair-intro">
         Type the code the device shows, or open the link from its QR. Approve only a code you started:
-        a paired device can read and write your Studio drafts and download your library for quoting.
+        a paired Carrel laptop or Ruelle e-reader can sync your Studio drafts, books, reading progress, highlights, margin notes, and topics.
       </p>
     </header>
 
@@ -31,7 +31,7 @@
         <nostos-icon name="notebook" [size]="32" weight="light" aria-hidden="true" />
         <p class="pair-device-name" data-testid="pair-device-name">{{ found.deviceName }}</p>
         <p class="pair-device-copy">
-          wants to sync its Markdown drafts with your Studio and download your highlights and passages.
+          wants to sync with your Nostos library (Studio drafts, books, reading progress, highlights, notes, and topics).
           This code expires at {{ found.expiresAt | nostosDate: 'time' }}.
         </p>
         <div class="pair-actions">

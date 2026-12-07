@@ -9,7 +9,7 @@
 } @else if (devices(); as list) {
   <div class="setting-row setting-row--stacked" data-testid="carrel-devices-intro">
     <div class="label">
-      <span class="label-text">Carrel writing devices</span>
+      <span class="label-text">Carrel &amp; Ruelle devices</span>
       <span class="label-desc">
         Pair with the code the device shows; no password is shared.
       </span>
@@ -19,7 +19,7 @@
 
   @if (list.length === 0) {
     <p class="device-empty" data-testid="carrel-devices-empty">
-      No devices paired yet. Pair one to bring your writing onto a Carrel laptop.
+      No devices paired yet. Pair a Carrel writing laptop or a Ruelle e-reader to sync directly with Nostos.
     </p>
   } @else {
     <div class="device-list" data-testid="carrel-devices-list">
@@ -60,7 +60,7 @@
 <app-confirm-modal
   [isOpen]="!!pendingRevoke()"
   [heading]="'Revoke ' + (pendingRevoke()?.name ?? '') + '?'"
-  description="The device loses access on its next sync and must pair again with a new code. Drafts and quotes it already synced stay in your library."
+  description="The device loses access on its next sync and must pair again with a new code. Drafts, highlights, margin notes, and reading progress it already synced stay in your library."
   confirmLabel="Revoke"
   busyLabel="Revoking…"
   [busy]="revoking()"
