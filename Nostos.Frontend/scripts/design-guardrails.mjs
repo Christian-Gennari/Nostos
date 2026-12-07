@@ -312,7 +312,9 @@ const USER_SIGNAL = /\b\w*(?:error|message|notice|status|label)\w*\s*\.\s*set\s*
  */
 export const PROPER_NOUNS = new Set([
   // Nostos and its named places.
-  'Nostos', 'Brain', 'Studio', 'Library', 'Settings', 'Reader', 'Cloud', 'Map',
+  'Nostos',
+  'Carrel',
+  'Ruelle', 'Brain', 'Studio', 'Library', 'Settings', 'Reader', 'Cloud', 'Map',
   // Themes and fonts.
   'Light', 'Sepia', 'Mist', 'Dark', 'Study', 'Writer’s', "Writer's",
   'Literata', 'Lora', 'Merriweather', 'Georgia', 'Inter', 'Atkinson', 'Hyperlegible',

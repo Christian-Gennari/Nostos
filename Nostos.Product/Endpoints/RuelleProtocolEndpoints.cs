@@ -50,7 +50,7 @@ public static class RuelleProtocolEndpoints
                 return BadRequest($"device_pubkey must be 1-{CarrelPairingModel.MaxPublicKeyLength} characters");
             }
 
-            var started = await pairing.StartAsync(deviceName, publicKey, ct);
+            var started = await pairing.StartAsync(deviceName, publicKey, CarrelCompanionKind.Ruelle, ct);
             if (started is null)
             {
                 return Results.Json(

@@ -1,66 +1,303 @@
-@if (loadFailed()) {
-  <nostos-empty-state
-    compact
-    error
-    message="Could not load your devices"
-    detail="Nostos could not read the list of paired devices."
-    (retry)="load()"
-  />
-} @else if (devices(); as list) {
-  <div class="setting-row setting-row--stacked" data-testid="carrel-devices-intro">
-    <div class="label">
-      <span class="label-text">Carrel &amp; Ruelle devices</span>
-      <span class="label-desc">
-        Pair with the code the device shows; no password is shared.
-      </span>
+<!-- Card 1: Connect & quick-pair -->
+<section class="settings-card" data-testid="companion-connect-card">
+  <div class="card-header">
+    <div class="card-header-copy">
+      <h2>Connect a companion</h2>
     </div>
-    <a appButton variant="secondary" size="sm" routerLink="/pair" class="pair-link" data-testid="carrel-devices-pair">Pair a device</a>
   </div>
+  <div class="card-body">
+    <div class="setting-row setting-row--stacked" data-testid="companion-server-url-row">
+      <div class="setting-label">
+        <span class="label-text">Server address</span>
+        <span class="label-desc">
+          @if (isCloud()) {
+            Enter this address on your Carrel laptop or Ruelle e-reader when starting a pairing.
+          } @else {
+            Enter this address on your Carrel laptop or Ruelle e-reader so it knows where to reach this server.
+          }
+        </span>
+      </div>
 
-  @if (list.length === 0) {
-    <p class="device-empty" data-testid="carrel-devices-empty">
-      No devices paired yet. Pair a Carrel writing laptop or a Ruelle e-reader to sync directly with Nostos.
-    </p>
-  } @else {
-    <div class="device-list" data-testid="carrel-devices-list">
-      @for (device of list; track device.id) {
-        <div class="device-item" data-testid="carrel-devices-item">
-          <div class="device-info">
-            <span class="device-name">{{ device.name }}</span>
-            <span class="device-meta">
-              Paired {{ device.createdAt | nostosDate }} &middot;
-              @if (device.lastUsedAt) {
-                last synced {{ device.lastUsedAt | nostosDate: 'datetime' }}
-              } @else {
-                not synced yet
-              }
-            </span>
-          </div>
-          <button
-            appIconButton
-            icon="trash"
-            size="xs"
-            tone="danger"
-            [glyphSize]="14"
-            [attr.aria-label]="'Revoke ' + device.name"
-            title="Revoke"
-            (click)="requestRevoke(device)"
-            data-testid="carrel-devices-revoke"
-          ></button>
-        </div>
+      <div class="server-url-row">
+        <code class="server-url-value" data-testid="companion-server-url">{{ serverUrl() }}</code>
+        <button
+          type="button"
+          appButton
+          variant="secondary"
+          size="sm"
+          (click)="copyServerUrl()"
+          [attr.aria-label]="'Copy server address ' + serverUrl()"
+          data-testid="companion-copy-url"
+        >
+          @if (copiedUrl()) {
+            <nostos-icon name="check" [size]="14" />
+            Copied
+          } @else {
+            <nostos-icon name="copy" [size]="14" />
+            Copy URL
+          }
+        </button>
+      </div>
+
+      @if (isLocalOnlyOrigin()) {
+        <p appNotice tone="caution" class="server-url-note" data-testid="companion-local-warning">
+          <nostos-icon name="warning" [size]="14" />
+          <span>
+            This address only works on this computer. Open Nostos from your home network or Tailscale address so your companion can reach it.
+          </span>
+        </p>
       }
     </div>
-  }
-} @else {
-  <div class="device-loading">
-    <nostos-loading-indicator label="Loading devices" />
+
+    <div class="setting-row setting-row--stacked" data-testid="carrel-devices-intro">
+      <div class="setting-label">
+        <span class="label-text">Pair with a code</span>
+        <span class="label-desc">
+          Type the six-character code shown on your device, or scan its QR code on the dedicated pairing page.
+        </span>
+      </div>
+
+      @if (pendingPairing(); as found) {
+        <div class="pending-approval" data-testid="companion-pending-approval">
+          <div class="pending-head">
+            <app-companion-mark [companion]="pendingCompanion(found)" [size]="36" />
+            <div class="pending-copy">
+              <div class="device-title-row">
+                <span class="device-name" data-testid="companion-pending-name">{{ found.deviceName }}</span>
+                <span appBadge>{{ companionLabel(pendingCompanion(found)) }}</span>
+              </div>
+              <p class="pending-desc">
+                {{ pendingPermissionCopy(found) }}
+                Expires at {{ found.expiresAt | nostosDate: 'time' }}.
+              </p>
+            </div>
+          </div>
+          <div class="pending-actions">
+            <button
+              type="button"
+              appButton
+              variant="secondary"
+              size="sm"
+              [disabled]="pairBusy() !== null"
+              [busy]="pairBusy() === 'deny'"
+              (click)="denyPendingDevice()"
+              data-testid="companion-inline-deny"
+            >
+              Deny
+            </button>
+            <button
+              type="button"
+              appButton
+              variant="primary"
+              size="sm"
+              [disabled]="pairBusy() !== null"
+              [busy]="pairBusy() === 'approve'"
+              (click)="approvePendingDevice()"
+              data-testid="companion-inline-approve"
+            >
+              Approve {{ found.deviceName }}
+            </button>
+          </div>
+        </div>
+      } @else {
+        <form class="pair-inline-form" (submit)="$event.preventDefault(); findPendingDevice()">
+          <input
+            appInput
+            controlSize="compact"
+            class="pair-code-input"
+            type="text"
+            inputmode="text"
+            autocomplete="one-time-code"
+            autocapitalize="characters"
+            spellcheck="false"
+            maxlength="7"
+            placeholder="K7Q-4MZ"
+            aria-label="Six-character pairing code"
+            [value]="pairCode()"
+            (input)="onPairCodeInput($event)"
+            data-testid="companion-pair-code"
+          />
+          <button
+            type="submit"
+            appButton
+            variant="primary"
+            size="sm"
+            [disabled]="!canFindCode()"
+            [busy]="pairBusy() === 'find'"
+            data-testid="companion-pair-find"
+          >
+            Find device
+          </button>
+          <a
+            appButton
+            variant="secondary"
+            size="sm"
+            routerLink="/pair"
+            data-testid="carrel-devices-pair"
+          >
+            Open pairing page
+          </a>
+        </form>
+      }
+
+      @if (pairDenied()) {
+        <p appNotice tone="neutral" class="inline-notice" role="status" data-testid="companion-pair-denied">
+          That device was not paired. It will stop waiting shortly.
+        </p>
+      }
+
+      @if (pairError(); as message) {
+        <p appNotice tone="caution" class="inline-notice" role="alert" data-testid="companion-pair-error">
+          {{ message }}
+        </p>
+      }
+    </div>
   </div>
-}
+</section>
+
+<!-- Card 2: Paired devices -->
+<section class="settings-card" data-testid="carrel-devices-card">
+  <div class="card-header">
+    <div class="card-header-copy card-header-title-group">
+      <h2>Paired devices</h2>
+      @if (devices(); as list) {
+        @if (list.length > 0) {
+          <span appBadge data-testid="companion-paired-count">{{ list.length }}</span>
+        }
+      }
+    </div>
+    @if (hasMixedCompanions()) {
+      <nostos-segmented
+        class="companion-filter"
+        [options]="filterOptions()"
+        [value]="companionFilter()"
+        (valueChange)="companionFilter.set($event)"
+        aria-label="Filter paired devices by companion"
+        data-testid="companion-filter"
+      />
+    }
+  </div>
+  <div class="card-body">
+    @if (loadFailed()) {
+      <nostos-empty-state
+        compact
+        error
+        message="Could not load your devices"
+        detail="Nostos could not read the list of paired devices."
+        (retry)="load()"
+      />
+    } @else if (devices(); as list) {
+      @if (list.length === 0) {
+        <p class="device-empty" data-testid="carrel-devices-empty">
+          No devices paired yet. Start pairing on a Carrel writing laptop or a Ruelle e-reader, then enter the code above.
+        </p>
+      } @else {
+        <div class="device-list" data-testid="carrel-devices-list">
+          @for (device of filteredDevices(); track device.id) {
+            <div class="device-item" data-testid="carrel-devices-item">
+              <app-companion-mark [companion]="deviceCompanion(device)" [size]="34" />
+              <div class="device-info">
+                <div class="device-title-row">
+                  <span class="device-name">{{ device.name }}</span>
+                  <span appBadge data-testid="companion-device-badge">
+                    {{ companionLabel(deviceCompanion(device)) }}
+                  </span>
+                </div>
+                <span class="device-meta">
+                  Paired {{ device.createdAt | nostosDate }} &middot;
+                  @if (device.lastUsedAt) {
+                    last synced {{ device.lastUsedAt | nostosDate: 'datetime' }}
+                  } @else {
+                    not synced yet
+                  }
+                </span>
+              </div>
+              <button
+                appIconButton
+                icon="trash"
+                size="xs"
+                tone="danger"
+                [glyphSize]="14"
+                [attr.aria-label]="'Revoke ' + device.name"
+                title="Revoke"
+                (click)="requestRevoke(device)"
+                data-testid="carrel-devices-revoke"
+              ></button>
+            </div>
+          }
+        </div>
+      }
+    } @else {
+      <div class="device-loading">
+        <nostos-loading-indicator label="Loading devices" />
+      </div>
+    }
+  </div>
+</section>
+
+<!-- Card 3: Official companions directory -->
+<section class="settings-card" data-testid="companion-directory-card">
+  <div class="card-header">
+    <div class="card-header-copy">
+      <h2>Official companions</h2>
+    </div>
+  </div>
+  <div class="card-body">
+    @for (entry of companions; track entry.kind) {
+      <div class="setting-row companion-row" [attr.data-testid]="'companion-catalog-' + entry.kind">
+        <div class="companion-row-lead">
+          <app-companion-mark [companion]="entry.kind" [size]="36" />
+          <div class="setting-label">
+            <div class="device-title-row">
+              <span class="label-text companion-row-name">{{ entry.name }}</span>
+              @if (companionCount(entry.kind) > 0) {
+                <span appBadge tone="success" [dot]="true">
+                  {{ companionCount(entry.kind) }} paired
+                </span>
+              } @else {
+                <span appBadge>{{ entry.category }}</span>
+              }
+            </div>
+            <span class="label-desc">{{ entry.summary }}</span>
+          </div>
+        </div>
+        <a
+          appButton
+          variant="secondary"
+          size="sm"
+          [href]="entry.url"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="companion-row-action"
+        >
+          {{ entry.actionLabel }}
+          <nostos-icon name="arrow-up-right" [size]="13" />
+        </a>
+      </div>
+    }
+
+    @if (supportsEreaderAccess()) {
+      <div class="setting-row" data-testid="companion-opds-crosslink">
+        <div class="setting-label">
+          <span class="label-text">Other e-readers and reading apps</span>
+          <span class="label-desc">
+            Use your library catalogue with KOReader, PocketBook, or any OPDS-compatible reader in
+            <button
+              type="button"
+              class="label-link"
+              (click)="openSection.emit('library')"
+            >Settings &rarr; Library</button>.
+          </span>
+        </div>
+      </div>
+    }
+  </div>
+</section>
 
 <app-confirm-modal
   [isOpen]="!!pendingRevoke()"
   [heading]="'Revoke ' + (pendingRevoke()?.name ?? '') + '?'"
-  description="The device loses access on its next sync and must pair again with a new code. Drafts, highlights, margin notes, and reading progress it already synced stay in your library."
+  [description]="revokeDescription()"
   confirmLabel="Revoke"
   busyLabel="Revoking…"
   [busy]="revoking()"

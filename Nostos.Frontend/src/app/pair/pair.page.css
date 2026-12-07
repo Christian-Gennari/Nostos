@@ -102,6 +102,29 @@
   color: var(--color-text-main);
 }
 
+.pair-device-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pair-device-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.pair-device-head .pair-device-name {
+  margin: 0;
+}
+
+.pair-device .nostos-badge {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+}
+
 .pair-device-name {
   margin: 2px 0 0;
   font-size: 1.05rem;

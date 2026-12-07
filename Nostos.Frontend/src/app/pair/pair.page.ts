@@ -2,10 +2,12 @@ import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } 
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 
-import type { CarrelPairingApproved, CarrelPendingPairing } from '../core/dtos/carrel.dtos';
+import { type CarrelPairingApproved, type CarrelPendingPairing, type CompanionKind, resolveCompanionKind } from '../core/dtos/carrel.dtos';
 import { CarrelService, formatPairingCode, isCompletePairingCode } from '../core/services/carrel.service';
 import { ToastService } from '../core/services/toast.service';
+import { BadgeComponent } from '../ui/badge/badge.component';
 import { BrandLockupComponent } from '../ui/brand-lockup/brand-lockup.component';
+import { CompanionMarkComponent } from '../ui/companion-mark/companion-mark.component';
 import { ButtonComponent } from '../ui/button/button.component';
 import { InputDirective } from '../ui/form-control/form-control.directive';
 import { NostosIconComponent } from '../ui/icon/nostos-icon.component';
@@ -29,7 +31,9 @@ export const CODE_ENDED = 'That code has expired. Start pairing again from the d
   selector: 'app-pair-page',
   standalone: true,
   imports: [
+    BadgeComponent,
     BrandLockupComponent,
+    CompanionMarkComponent,
     ButtonComponent,
     InputDirective,
     NostosDatePipe,
@@ -56,6 +60,21 @@ export class PairPage implements OnInit {
   readonly busy = signal<'find' | 'approve' | 'deny' | null>(null);
 
   readonly canFind = computed(() => isCompletePairingCode(this.code()) && this.busy() === null);
+
+  deviceCompanion(device: CarrelPendingPairing): CompanionKind {
+    return resolveCompanionKind(device.companion, device.deviceName);
+  }
+
+  companionLabel(kind: CompanionKind): string {
+    return kind === 'ruelle' ? 'Ruelle' : 'Carrel';
+  }
+
+  devicePermissionSummary(device: CarrelPendingPairing): string {
+    return this.deviceCompanion(device) === 'ruelle'
+      ? 'wants to sync your books, reading progress, highlights, margin notes, and topics.'
+      : 'wants to sync Studio drafts and download your highlights, notes, and passages for offline quoting.';
+  }
+
 
   ngOnInit(): void {
     const prefill = this.route.snapshot.queryParamMap.get('code');

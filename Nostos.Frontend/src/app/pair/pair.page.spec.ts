@@ -90,6 +90,22 @@ describe('PairPage', () => {
     expect(text('pair-device')).toContain('This code expires at');
   });
 
+  it('shows Ruelle badge and tailored sync summary for a Ruelle device', async () => {
+    approver.findPending.mockReturnValueOnce(
+      of({
+        code: 'R7Q-4MZ',
+        deviceName: 'Kobo Clara BW',
+        expiresAt: '2026-12-07T09:30:00Z',
+        companion: 'ruelle',
+      }),
+    );
+    typeCode('R7Q-4MZ');
+    await settle();
+
+    expect(text('pair-companion-badge')).toBe('Ruelle');
+    expect(text('pair-device')).toContain('reading progress');
+  });
+
   it('drops symbols the pairing alphabet does not have', () => {
     typeCode('0O1IlLuUk7q');
     expect((el('pair-code') as HTMLInputElement).value).toBe('K7Q');

@@ -377,6 +377,55 @@ public sealed class RuelleSyncEndpointTests : IClassFixture<LibraryEndpointFacto
         }
     }
 
+    [Fact]
+    public async Task PairingAndDeviceList_DistinguishRuelleAndCarrelCompanions()
+    {
+        // Ruelle pairing tags companion = "ruelle" even with a generic device name
+        var ruelleStart = await Client.PostAsJsonAsync("/ruelle/v1/pair/start", new
+        {
+            device_name = "Bedside Reader",
+            device_pubkey = $"ed25519:{Guid.NewGuid():N}",
+        });
+        ruelleStart.StatusCode.Should().Be(HttpStatusCode.OK);
+        var ruelleCode = (await ruelleStart.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("code").GetString()!;
+
+        var ruelleLookup = await Client.GetFromJsonAsync<JsonElement>($"/api/carrel/pairing/{ruelleCode}");
+        ruelleLookup.GetProperty("companion").GetString().Should().Be("ruelle");
+
+        var ruelleApprove = await Client.PostAsync($"/api/carrel/pairing/{ruelleCode}/approve", null);
+        ruelleApprove.StatusCode.Should().Be(HttpStatusCode.OK);
+        var ruelleApproved = await ruelleApprove.Content.ReadFromJsonAsync<JsonElement>();
+        ruelleApproved.GetProperty("companion").GetString().Should().Be("ruelle");
+        var ruelleId = ruelleApproved.GetProperty("deviceId").GetString()!;
+
+        // Carrel pairing tags companion = "carrel" even if the name mentions Kobo
+        var carrelStart = await Client.PostAsJsonAsync("/carrel/v1/pair/start", new
+        {
+            device_name = "Kobo Desk Laptop",
+            device_pubkey = $"{Guid.NewGuid():N}{Guid.NewGuid():N}",
+        });
+        carrelStart.StatusCode.Should().Be(HttpStatusCode.OK);
+        var carrelCode = (await carrelStart.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("code").GetString()!;
+
+        var carrelLookup = await Client.GetFromJsonAsync<JsonElement>($"/api/carrel/pairing/{carrelCode}");
+        carrelLookup.GetProperty("companion").GetString().Should().Be("carrel");
+
+        var carrelApprove = await Client.PostAsync($"/api/carrel/pairing/{carrelCode}/approve", null);
+        carrelApprove.StatusCode.Should().Be(HttpStatusCode.OK);
+        var carrelApproved = await carrelApprove.Content.ReadFromJsonAsync<JsonElement>();
+        carrelApproved.GetProperty("companion").GetString().Should().Be("carrel");
+        var carrelId = carrelApproved.GetProperty("deviceId").GetString()!;
+
+        var list = await Client.GetFromJsonAsync<JsonElement>("/api/carrel/devices");
+        var devices = list.GetProperty("devices").EnumerateArray().ToList();
+        devices.Single(d => d.GetProperty("id").GetString() == ruelleId)
+            .GetProperty("companion").GetString().Should().Be("ruelle");
+        devices.Single(d => d.GetProperty("id").GetString() == carrelId)
+            .GetProperty("companion").GetString().Should().Be("carrel");
+    }
+
     private HttpClient AuthedClient(string token)
     {
         var client = _factory.CreateClient();
