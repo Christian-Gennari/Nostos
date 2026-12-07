@@ -105,6 +105,7 @@
   color: var(--color-text-muted);
   font-size: 0.66rem;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.025em;
   line-height: 1;
   opacity: 0.68;
@@ -312,7 +313,7 @@
   border: 1px solid var(--border-color);
   border-radius: var(--radius-popover);
   background: var(--bg-surface);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow-glass-lg);
 }
 
 .assistant-info-copy {
@@ -414,10 +415,11 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  width: 100%;
+  width: calc(100% + 12px);
+  margin-inline: -6px;
   min-height: 38px;
-  padding: 8px 2px;
-  border-radius: var(--radius-sm);
+  padding: 8px 8px;
+  border-radius: var(--radius-action);
   color: var(--color-text-muted);
   font-size: 0.84rem;
   font-weight: 400;
@@ -425,9 +427,13 @@
   text-align: left;
   white-space: normal;
   text-decoration: none;
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
 }
 
 .capability-door .capability-example:hover:not(:disabled) {
+  background-color: var(--bg-hover);
   color: var(--color-text-main);
   text-decoration: none;
 }
