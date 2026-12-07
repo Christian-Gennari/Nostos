@@ -8,6 +8,7 @@ import { NOSTOS_MENU } from './menu.component';
   imports: [...NOSTOS_MENU],
   template: `
     <button type="button" id="trigger" [nostosMenuTriggerFor]="more">More</button>
+    <button type="button" id="behind" (click)="log.push('behind')">Behind</button>
     <ng-template #more>
       <nostos-menu>
         <div nostosMenuLabel>Actions</div>
@@ -39,6 +40,7 @@ describe('Menu', () => {
 
   const trigger = (): HTMLButtonElement => fixture.nativeElement.querySelector('#trigger');
   const menu = (): HTMLElement | null => document.querySelector('.nostos-menu');
+  const backdrop = (): HTMLElement | null => document.querySelector('.cdk-overlay-backdrop');
   const items = (): HTMLButtonElement[] =>
     Array.from(document.querySelectorAll<HTMLButtonElement>('.nostos-menu-item'));
 
@@ -143,6 +145,58 @@ describe('Menu', () => {
           expect(menu()!.closest('.nostos-sheet-pane')).toBeNull();
         });
       });
+    });
+
+    it('attaches a transparent backdrop that closes the sheet without activating elements behind it', async () => {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+      trigger().click();
+      fixture.detectChanges();
+      await Promise.resolve();
+
+      const sheetBackdrop = backdrop();
+      expect(sheetBackdrop).not.toBeNull();
+      expect(sheetBackdrop!.classList).toContain('cdk-overlay-transparent-backdrop');
+
+      sheetBackdrop!.click();
+      fixture.detectChanges();
+
+      expect(menu()).toBeNull();
+      expect(fixture.componentInstance.log).toEqual([]);
+    });
+
+    it('closes on Escape and returns focus to the trigger', async () => {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+      trigger().click();
+      fixture.detectChanges();
+      await Promise.resolve();
+
+      menu()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }));
+      fixture.detectChanges();
+
+      expect(menu()).toBeNull();
+      expect(document.activeElement).toBe(trigger());
+    });
+
+    it('creates no backdrop at wide viewport, then attaches one when reopened at phone width', async () => {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
+      trigger().click();
+      fixture.detectChanges();
+      await Promise.resolve();
+
+      expect(menu()).not.toBeNull();
+      expect(backdrop()).toBeNull();
+
+      trigger().click();
+      fixture.detectChanges();
+      expect(menu()).toBeNull();
+
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+      trigger().click();
+      fixture.detectChanges();
+      await Promise.resolve();
+
+      expect(backdrop()).not.toBeNull();
+      expect(backdrop()!.classList).toContain('cdk-overlay-transparent-backdrop');
     });
   });
 
