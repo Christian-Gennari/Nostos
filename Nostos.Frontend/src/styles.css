@@ -836,19 +836,31 @@
   transform: translateY(-50%);
   border-radius: var(--radius-row);
   background: transparent;
-  transition: background-color 0.12s ease;
+  transition:
+    background-color 0.12s ease,
+    box-shadow 0.12s ease;
 }
 
-/* The selected row is the soft tint the hover uses, with the label in full
-   ink: it names where you are without becoming the loudest thing on screen. */
+.side-nav .nav-item .label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The selected row is the soft tint the hover uses, with a subtle hairline and
+   full ink: it names where you are without becoming the loudest thing on screen. */
 .side-nav .nav-item:hover,
 .side-nav .nav-item:is(.active, .is-active) {
   color: var(--color-text-main);
 }
 
-.side-nav .nav-item:hover::before,
+.side-nav .nav-item:hover::before {
+  background: var(--bg-hover);
+}
+
 .side-nav .nav-item:is(.active, .is-active)::before {
   background: var(--bg-hover);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border-color) 70%, transparent);
 }
 
 .side-nav .nav-item:focus-visible {
