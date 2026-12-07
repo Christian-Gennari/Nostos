@@ -24,7 +24,7 @@ const backendFallbackPath = path.resolve(
 );
 
 const REQUIRED_DEFAULTS = ['/**', '!/**/*.*', '!/**/*__*', '!/**/*__*/**'];
-const BACKEND_NON_SPA_PREFIXES = ['/api', '/opds', '/mcp', '/oauth', '/.well-known'];
+const BACKEND_NON_SPA_PREFIXES = ['/api', '/opds', '/mcp', '/oauth', '/.well-known', '/carrel', '/ruelle'];
 
 function readNavigationUrls(): string[] {
   const parsed = JSON.parse(readFileSync(configPath, 'utf8')) as NgswConfig;
