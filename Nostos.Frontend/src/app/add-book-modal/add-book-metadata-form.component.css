@@ -17,6 +17,7 @@
   border: 1px solid var(--border-color);
   border-radius: var(--radius-surface);
   background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
 }
 .section-heading {
   margin-bottom: 0.85rem;
@@ -39,6 +40,7 @@
   border: 1px solid var(--border-color);
   border-radius: var(--radius-surface);
   background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
 }
 .metadata-disclosure__summary {
   display: flex;
@@ -49,6 +51,10 @@
   padding: 0.7rem 0.9rem;
   cursor: pointer;
   list-style: none;
+  transition: background-color var(--motion-fast) var(--ease-plain);
+}
+.metadata-disclosure__summary:hover {
+  background: var(--bg-hover);
 }
 .metadata-disclosure__summary::-webkit-details-marker {
   display: none;

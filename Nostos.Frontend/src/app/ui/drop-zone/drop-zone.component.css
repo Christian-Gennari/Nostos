@@ -8,15 +8,15 @@
   gap: 0.25rem;
   min-height: 150px;
   padding: 2rem 1.5rem;
-  border: 1.5px dashed var(--border-color);
+  border: 1.5px dashed color-mix(in srgb, var(--color-text-light) 34%, var(--border-color));
   border-radius: var(--radius-surface);
-  background: var(--bg-hover);
+  background: var(--bg-surface-alt);
   color: var(--color-text-light);
   text-align: center;
   cursor: pointer;
   transition:
-    border-color var(--motion-fast),
-    background-color var(--motion-fast);
+    border-color var(--motion-fast) var(--ease-plain),
+    background-color var(--motion-fast) var(--ease-plain);
 }
 
 .nostos-drop-zone--compact {

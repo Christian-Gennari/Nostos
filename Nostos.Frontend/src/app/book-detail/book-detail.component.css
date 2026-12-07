@@ -260,10 +260,15 @@
    the band's light ink, and its hover ground is a light wash, not the page's. */
 .book-hero .btn-back {
   color: rgba(255, 255, 255, 0.86);
+  transition:
+    color var(--motion-fast) var(--ease-plain),
+    background-color var(--motion-fast) var(--ease-plain);
 }
 .book-hero .btn-back:hover {
   color: #fff;
-  background: color-mix(in srgb, currentColor 12%, transparent);
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 /* ── Stage: the sharp cover hands over from the band, controls beside it ── */
@@ -545,11 +550,16 @@
   border-radius: var(--radius-round);
   background: transparent;
   color: var(--color-text-muted);
-  transition: color 0.2s;
+  transition:
+    color var(--motion-fast) var(--ease-plain),
+    transform var(--motion-fast) var(--ease-out);
   flex-shrink: 0;
   /* Pull the box's own padding back so the glyph, not the box, sits as far
      from the rule as the last star does. */
   margin-left: -8px;
+}
+.favorite-btn:active {
+  transform: scale(0.92);
 }
 .favorite-btn:hover,
 .favorite-btn.active {
@@ -578,6 +588,7 @@
 .status-dropdown.finished {
   --dropdown-pill-bg: color-mix(in srgb, var(--color-success) 15%, transparent);
   --dropdown-pill-bg-hover: color-mix(in srgb, var(--color-success) 22%, transparent);
+  --dropdown-pill-border: color-mix(in srgb, var(--color-success) 26%, transparent);
   --dropdown-pill-ink: var(--color-success-dark);
 }
 
@@ -639,6 +650,7 @@
   gap: 0.35rem;
   color: var(--color-text-muted);
   font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
 }
 .finished-date input {
   padding: 1px 2px;
@@ -662,6 +674,7 @@
 .status-dropdown.reading {
   --dropdown-pill-bg: color-mix(in srgb, var(--color-brand-accent) 12%, transparent);
   --dropdown-pill-bg-hover: color-mix(in srgb, var(--color-brand-accent) 20%, transparent);
+  --dropdown-pill-border: color-mix(in srgb, var(--color-brand-accent) 22%, transparent);
   --dropdown-pill-ink: var(--color-brand-accent);
 }
 
@@ -924,6 +937,7 @@
 .meta-strip-value {
   font-size: 0.9rem;
   font-weight: var(--fw-medium);
+  font-variant-numeric: tabular-nums;
   color: var(--color-text-main);
   white-space: nowrap;
   overflow: hidden;
@@ -959,6 +973,7 @@
 .meta-item .value {
   color: var(--color-text-main);
   font-weight: var(--fw-medium);
+  font-variant-numeric: tabular-nums;
 }
 .meta-item .tag-list {
   display: flex;
@@ -1036,6 +1051,7 @@
   background: transparent;
   color: var(--color-text-main);
   font: inherit;
+  font-variant-numeric: tabular-nums;
   text-align: center;
 }
 .new-note-page input::-webkit-inner-spin-button,

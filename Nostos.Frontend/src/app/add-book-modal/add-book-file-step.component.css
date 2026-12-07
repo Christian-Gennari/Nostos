@@ -100,10 +100,14 @@
   color: var(--color-text-main);
   font-size: 0.78rem;
   cursor: pointer;
+  transition:
+    border-color var(--motion-fast) var(--ease-plain),
+    background-color var(--motion-fast) var(--ease-plain);
 }
 .review-change-file:hover,
 .review-change-file:focus-within {
   border-color: var(--border-focus);
+  background: var(--bg-hover);
 }
 .review-change-file__input {
   position: absolute;
