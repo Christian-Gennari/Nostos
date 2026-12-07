@@ -11,6 +11,7 @@ const svgPaths = (markup: string) => (markup.match(/\sd="[^"]*"/g) ?? []).join('
 
 @Component({ selector: 'app-flat-tree', standalone: true, template: '' })
 class FlatTreeStub {
+  readonly appearance = input<string>('default');
   readonly items = input.required<unknown[]>();
   readonly activeId = input<string | null>(null);
   readonly editingId = input<string | null>(null);
