@@ -168,12 +168,17 @@
      because a dark shadow on a dark ground carries no elevation, so the surface
      itself has to lift. */
   --dock-surface: var(--bg-surface);
-  --dock-border: var(--border-color);
-  --dock-shadow: 0 8px 22px rgba(18, 19, 22, 0.12);
+  --dock-border: #dfe2e6;
+  --dock-shadow:
+    0 14px 34px -8px rgba(18, 19, 22, 0.16),
+    0 4px 12px -2px rgba(18, 19, 22, 0.07),
+    0 0 0 1px rgba(18, 19, 22, 0.03);
   /* The phone layout turns the dock into a full-bleed rail, so its cast points
      UP. Kept separate from --dock-shadow because it is a different geometry, not
      a different theme. */
-  --dock-shadow-rail: 0 -6px 20px rgba(18, 19, 22, 0.1);
+  --dock-shadow-rail:
+    0 -6px 24px -4px rgba(18, 19, 22, 0.09),
+    0 -1px 4px rgba(18, 19, 22, 0.04);
   /* Height of the phone dock, which becomes a full-bleed rail pinned to the
      viewport bottom. The shell reserves exactly this much so page content can
      never hide under the dock, and the dock itself is built from the same value:
@@ -196,9 +201,9 @@
      hovered one, and the inset field that launches Ask Nostos. Each is one
      step off the dock surface: inward on light, upward on dark, where the
      surface itself is lifted. */
-  --dock-pill: #ECEDEF;
-  --dock-hover: #F4F4F5;
-  --dock-field: #F6F6F7;
+  --dock-pill: #EBEDF0;
+  --dock-hover: #F3F4F6;
+  --dock-field: #F4F5F7;
   /* Cover art in a grid frame. The hairline alone cannot read against a dark
      page, so it also carries a shadow. */
   --cover-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
@@ -516,7 +521,7 @@
      concentric corner. The dropdown and the menu already drew 10px / 6px by
      arithmetic on two unrelated tokens; the pickers and the palette drew 4px
      and 12px. One role now owns both numbers. */
-  --radius-popover: 10px;
+  --radius-popover: 12px;
   --radius-popover-item: calc(var(--radius-popover) - 4px);
   /* A settings panel (nostos-settings-popover: the reader's View settings,
      the Studio's Page settings). Both were 304px, written twice. */
@@ -1194,30 +1199,23 @@
      1.46:1 for the #323A48 it replaces. This is a deliberate departure from the
      artifact, recorded rather than hidden: the alternative was a dock that
      visibly stops floating. */
-  /* ALSO VALUE-PRESERVING in its oddity: on the OLD theme the container's own
-     cast also applied to the mobile rail, because the dark override
-     `:root[data-theme='dark'] .app-dock-container` (0,3,0) out-specified the
-     mobile rule `.app-dock-container[_ngcontent]` (0,2,0) inside its media query.
-     So dark's phone rail carried a DOWNWARD shadow. That is what shipped, so
-     that is what the token holds — the token's job is to record the current
-     behaviour, not to silently redesign it. If the rail should cast upward on
-     dark, that is a deliberate visual change and belongs in its own commit. */
+  /* Upward cast for the full-bleed phone rail so it separates cleanly from
+     content scrolling underneath in dark mode. */
   --dock-shadow-rail:
-    0 16px 40px rgba(0, 0, 0, 0.62),
-    0 3px 10px rgba(0, 0, 0, 0.45);
+    0 -10px 28px rgba(0, 0, 0, 0.48),
+    0 -2px 8px rgba(0, 0, 0, 0.30);
   --dock-shadow:
-    0 16px 40px rgba(0, 0, 0, 0.62),
-    0 3px 10px rgba(0, 0, 0, 0.45);
-  --dock-surface: #2f333f;
-  /* Follows the dock, one step up in the same family (today 1.37:1 against the
-     old dock surface; here 1.43:1). */
-  --dock-border: #454a59;
+    0 18px 42px -6px rgba(0, 0, 0, 0.66),
+    0 4px 12px rgba(0, 0, 0, 0.44),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --dock-surface: #22252f;
+  --dock-border: #363b4a;
   /* Silver, matching the heading rule: on dark the dock's selected label is
      ink, and the marker beside it is the accent — one state colour, not two. */
   --dock-item-active-ink: var(--color-text-main);
-  --dock-pill: #414657;
-  --dock-hover: #383c4a;
-  --dock-field: #282b36;
+  --dock-pill: #313646;
+  --dock-hover: #2a2e3b;
+  --dock-field: #191c24;
   --cover-shadow: 0 2px 12px rgba(0, 0, 0, 0.50);
   /* The dark primary is a light fill, so a top highlight would not show. */
   --button-shadow: none;
@@ -2439,8 +2437,14 @@ app-assistant {
   --selection-surface: #382b21;
   --selection-ink: #fefbf5;
 
-  --dock-shadow-rail: 0 -6px 20px rgba(43, 33, 24, 0.09);
-  --dock-shadow: 0 8px 22px rgba(43, 33, 24, 0.11);
+  --dock-shadow-rail:
+    0 -6px 24px -4px rgba(43, 33, 24, 0.10),
+    0 -1px 4px rgba(43, 33, 24, 0.04);
+  --dock-shadow:
+    0 14px 34px -8px rgba(43, 33, 24, 0.16),
+    0 4px 12px -2px rgba(43, 33, 24, 0.07),
+    0 0 0 1px rgba(43, 33, 24, 0.04);
+  --dock-border: #dfd5c5;
   --dock-pill: #ede4d6;
   --dock-hover: #f5ede1;
   --dock-field: #f5ede1;
@@ -2643,8 +2647,8 @@ app-assistant {
   --cover-disc-border: rgba(221, 224, 230, 0.10);
   --cover-disc-shadow: 0 1px 3px rgba(0, 0, 0, 0.42);
   --selection-badge-bg: rgba(0, 0, 0, 0.28);
-  --dock-shadow-rail: 0 16px 40px rgba(0, 0, 0, 0.58), 0 3px 10px rgba(0, 0, 0, 0.42);
-  --dock-shadow: 0 16px 40px rgba(0, 0, 0, 0.58), 0 3px 10px rgba(0, 0, 0, 0.42);
+  --dock-shadow-rail: 0 -10px 28px rgba(0, 0, 0, 0.44), 0 -2px 8px rgba(0, 0, 0, 0.28);
+  --dock-shadow: 0 18px 42px -6px rgba(0, 0, 0, 0.62), 0 4px 12px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --cover-shadow: 0 2px 12px rgba(0, 0, 0, 0.48);
   --button-shadow: none;
   --button-shadow-primary: 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -2794,8 +2798,8 @@ app-assistant {
   --cover-disc-border: rgba(241, 230, 211, 0.10);
   --cover-disc-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
   --selection-badge-bg: rgba(0, 0, 0, 0.28);
-  --dock-shadow-rail: 0 16px 40px rgba(0, 0, 0, 0.58), 0 3px 10px rgba(0, 0, 0, 0.42);
-  --dock-shadow: 0 16px 40px rgba(0, 0, 0, 0.58), 0 3px 10px rgba(0, 0, 0, 0.42);
+  --dock-shadow-rail: 0 -10px 28px rgba(0, 0, 0, 0.46), 0 -2px 8px rgba(0, 0, 0, 0.28);
+  --dock-shadow: 0 18px 42px -6px rgba(0, 0, 0, 0.62), 0 4px 12px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --cover-shadow: 0 2px 12px rgba(0, 0, 0, 0.48);
   --button-shadow: none;
   --button-shadow-primary: 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -2863,9 +2867,9 @@ app-assistant {
   box-sizing: border-box;
   background: var(--bg-surface);
   color: var(--color-text-main);
-  border: 1px solid var(--border-color);
+  border: 1px solid color-mix(in srgb, var(--border-color) 92%, transparent);
   border-radius: var(--radius-popover);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow-glass-lg);
   font-family: var(--font-ui);
   transform-origin: top right;
   animation: nostos-surface-in var(--motion-fast) var(--ease-out);
@@ -2899,7 +2903,8 @@ app-assistant {
   max-height: none;
   min-height: 0;
   border-width: 1px 0 0;
-  border-radius: var(--radius-popover) var(--radius-popover) 0 0;
+  border-radius: 18px 18px 0 0;
+  box-shadow: var(--dock-shadow-rail);
   padding-inline: max(1rem, env(safe-area-inset-left, 0px)) max(1rem, env(safe-area-inset-right, 0px));
   padding-top: 0;
   padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
@@ -2912,9 +2917,9 @@ app-assistant {
   flex: 0 0 auto;
   width: 36px;
   height: 4px;
-  margin: 0.625rem auto;
+  margin: 0.65rem auto 0.5rem;
   border-radius: var(--radius-pill);
-  background: var(--border-color);
+  background: color-mix(in srgb, var(--color-text-muted) 28%, transparent);
 }
 
 /* The heading row a surface may carry: a title and the one close button. */

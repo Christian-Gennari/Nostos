@@ -59,6 +59,7 @@ function firstLetter(word: string | undefined): string {
         height: var(--avatar-size);
         border-radius: 50%;
         background: var(--color-brand-accent-fill);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 16%, transparent);
         color: #fff;
         font-family: var(--font-ui);
         font-size: calc(var(--avatar-size) * 0.39);

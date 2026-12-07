@@ -368,15 +368,16 @@ const isNarrowViewport = isPhoneViewport;
 
       .app-dock-container {
         width: max-content;
-        /* The --dock-* tokens: on light the dock floats on a warm cast; on dark a
-           dark shadow carries no elevation, so the surface itself lifts (measured
-           1.55 tonal separation from the page). One rule, both themes.
+        /* The --dock-* tokens: on light the dock floats on a layered cast; on dark
+           a lifted obsidian glass capsule separates cleanly over dense covers.
            NOTE: no backticks in this file - these styles live in a template
            literal, and a backtick terminates it. */
         border: 1px solid var(--dock-border);
         border-radius: var(--radius-dock);
         overflow: clip;
-        background: var(--dock-surface);
+        background: color-mix(in srgb, var(--dock-surface) 90%, transparent);
+        -webkit-backdrop-filter: blur(20px) saturate(1.3);
+        backdrop-filter: blur(20px) saturate(1.3);
         box-shadow: var(--dock-shadow);
       }
 
@@ -384,12 +385,12 @@ const isNarrowViewport = isPhoneViewport;
         position: relative;
         display: flex;
         align-items: center;
-        gap: 2px;
+        gap: 3px;
         /* The bar's total height is the token the Ask Nostos panel opens above,
            so the two can never drift. The 1px borders are outside it. */
         box-sizing: border-box;
         height: calc(var(--dock-bar-h) - 2px);
-        padding: 0 4px;
+        padding: 0 5px;
       }
 
       /* The selected item's pill. It is one element that slides between items
@@ -404,6 +405,9 @@ const isNarrowViewport = isPhoneViewport;
         width: 0;
         border-radius: calc(var(--radius-dock) - 5px);
         background: var(--dock-pill);
+        box-shadow:
+          inset 0 0 0 1px color-mix(in srgb, var(--dock-border) 55%, transparent),
+          var(--control-thumb-highlight);
         opacity: 0;
         pointer-events: none;
         transition:
@@ -507,19 +511,24 @@ const isNarrowViewport = isPhoneViewport;
       }
 
       .label {
-        font-size: 0.8rem;
-        font-weight: 600;
+        font-size: 0.8125rem;
+        font-weight: 550;
         letter-spacing: 0.005em;
         line-height: 1;
+      }
+
+      .dock-item.pending .label,
+      .dock-bar:not(.has-pending) .dock-item.active .label {
+        font-weight: 620;
       }
 
       .dock-divider {
         align-self: center;
         flex: none;
         width: 1px;
-        height: 22px;
+        height: 20px;
         margin: 0 5px;
-        background: var(--dock-border);
+        background: color-mix(in srgb, var(--dock-border) 72%, transparent);
       }
 
       /* Utilities are square, icon-only buttons; the label is kept as the
@@ -548,16 +557,17 @@ const isNarrowViewport = isPhoneViewport;
         height: 36px;
         box-sizing: border-box;
         margin: 0 1px;
-        padding: 0 8px 0 11px;
-        border: 1px solid var(--dock-border);
+        padding: 0 7px 0 11px;
+        border: 1px solid color-mix(in srgb, var(--dock-border) 82%, transparent);
         -webkit-appearance: none;
         appearance: none;
         border-radius: calc(var(--radius-dock) - 6px);
         background: var(--dock-field);
+        box-shadow: inset 0 1px 2px color-mix(in srgb, var(--color-text-main) 4%, transparent);
         color: var(--color-text-muted);
         cursor: text;
         font-family: var(--font-ui);
-        font-size: 0.82rem;
+        font-size: 0.8125rem;
         font-weight: 500;
         line-height: 1;
         text-align: left;
@@ -565,7 +575,8 @@ const isNarrowViewport = isPhoneViewport;
         transition:
           border-color var(--motion-fast) ease,
           color var(--motion-fast) ease,
-          background-color var(--motion-fast) ease;
+          background-color var(--motion-fast) ease,
+          box-shadow var(--motion-fast) ease;
         touch-action: manipulation;
       }
 
@@ -583,28 +594,31 @@ const isNarrowViewport = isPhoneViewport;
 
       .dock-ask-key {
         flex: none;
-        padding: 4px 6px;
-        border: 1px solid var(--dock-border);
-        border-radius: 6px;
+        padding: 3px 6px;
+        border: 1px solid color-mix(in srgb, var(--dock-border) 90%, transparent);
+        border-radius: 5px;
         background: var(--dock-surface);
+        box-shadow: 0 1px 0 color-mix(in srgb, var(--dock-border) 85%, transparent);
         color: var(--color-text-muted);
         font-family: inherit;
-        font-size: 0.66rem;
+        font-size: 0.65rem;
         font-weight: 600;
-        letter-spacing: 0.03em;
-        line-height: 1;
+        letter-spacing: 0.02em;
+        line-height: 1.1;
       }
 
       @media (hover: hover) {
         .dock-ask:hover {
           border-color: var(--control-border-hover);
+          background: color-mix(in srgb, var(--dock-field) 55%, var(--dock-surface));
           color: var(--color-text-main);
         }
       }
 
       .dock-ask[aria-expanded='true'] {
         border-color: var(--color-brand-accent);
-        background: var(--dock-surface);
+        background: color-mix(in srgb, var(--color-brand-accent) 8%, var(--dock-surface));
+        box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-brand-accent) 20%, transparent);
         color: var(--color-text-main);
       }
 
@@ -613,7 +627,8 @@ const isNarrowViewport = isPhoneViewport;
          selected one keeps its label, and the Ask field becomes a short pill. */
       @media (max-width: 1199px) and (min-width: 769px) {
         .dock-item:not(.dock-item-utility) {
-          padding: 0 11px;
+          min-width: 40px;
+          padding: 0 12px;
         }
 
         .dock-bar.has-pending .dock-item:not(.pending) .label,
@@ -649,10 +664,14 @@ const isNarrowViewport = isPhoneViewport;
              left-aligned pill with sub-44px tap targets. */
           width: 100%;
           max-width: none;
+          border-top: 1px solid color-mix(in srgb, var(--dock-border) 82%, transparent);
           border-right: 0;
           border-bottom: 0;
           border-left: 0;
           border-radius: 0;
+          background: color-mix(in srgb, var(--dock-surface) 92%, transparent);
+          -webkit-backdrop-filter: blur(20px) saturate(1.3);
+          backdrop-filter: blur(20px) saturate(1.3);
           /* The phone dock is a full-bleed rail, so its cast points UP. */
           box-shadow: var(--dock-shadow-rail);
           /* The rail's TOTAL height is the token the shell reserves for it, and it
@@ -669,7 +688,7 @@ const isNarrowViewport = isPhoneViewport;
           gap: 0;
           box-sizing: border-box;
           height: 100%;
-          padding: 0 6px env(safe-area-inset-bottom, 0px);
+          padding: 2px 6px env(safe-area-inset-bottom, 0px);
         }
 
         /* On the rail the selected marker is a pill around the icon, not a
@@ -692,17 +711,20 @@ const isNarrowViewport = isPhoneViewport;
 
         .dock-icon {
           width: 52px;
-          height: 30px;
+          height: 28px;
           border-radius: 999px;
           transition:
             background-color var(--motion-base) var(--ease-out),
-            color var(--motion-fast) ease;
+            box-shadow var(--motion-base) var(--ease-out),
+            color var(--motion-fast) ease,
+            transform var(--motion-fast) var(--ease-out);
         }
 
         .dock-item.pending .dock-icon,
         .dock-bar:not(.has-pending) .dock-item.active .dock-icon,
         .dock-item-open .dock-icon {
           background: var(--dock-pill);
+          box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dock-border) 55%, transparent);
         }
 
         .dock-item-open {
@@ -735,20 +757,29 @@ const isNarrowViewport = isPhoneViewport;
           font-weight: 650;
         }
 
-        /* Ask Nostos is an action, not a place: a filled tile in the CTA ink,
-           the same shape as the selected pill so the rail stays one system. */
+        /* Ask Nostos is an action, not a place: a brand-accent tinted pill matching
+           the selected pill geometry so it stands apart cleanly without overpowering
+           the rest of the rail, filling solid while the assistant sheet is open. */
         .dock-ask-tile {
-          background: var(--cta-surface);
-          color: var(--cta-ink);
-          box-shadow: var(--button-shadow-primary);
+          background: color-mix(in srgb, var(--color-brand-accent) 14%, transparent);
+          color: var(--color-brand-accent);
+          box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-brand-accent) 26%, transparent);
         }
 
         .dock-item-ask {
-          color: var(--color-text-main);
+          color: var(--color-brand-accent);
         }
 
         .dock-item-ask .label {
-          font-weight: 650;
+          font-weight: 620;
+        }
+
+        .dock-item-ask[aria-expanded='true'] .dock-ask-tile {
+          background: var(--color-brand-accent-fill);
+          color: #fff;
+          box-shadow:
+            0 2px 8px color-mix(in srgb, var(--color-brand-accent-fill) 32%, transparent),
+            var(--control-thumb-highlight);
         }
       }
 
