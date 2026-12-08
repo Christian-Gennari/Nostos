@@ -236,16 +236,36 @@ export class MenuTriggerDirective {
     // position would leave the viewport.
     const trigger = inject(CdkMenuTrigger);
     trigger.menuPosition = MENU_POSITIONS;
+    // On phone width the menu opens as a bottom sheet with a transparent
+    // backdrop so an outside tap dismisses the sheet instead of activating
+    // whatever sits behind it. First open creates the OverlayRef via
+    // `_getOverlayConfig`; subsequent opens reuse it, so we sync the config
+    // synchronously on `opened` right before `CdkMenuTrigger` attaches it.
+    const getOverlayConfig = trigger['_getOverlayConfig'].bind(trigger);
+    trigger['_getOverlayConfig'] = () => {
+      const config = getOverlayConfig();
+      if (isPhoneViewport()) {
+        config.hasBackdrop = true;
+        config.backdropClass = SHEET_BACKDROP_CLASS;
+      }
+      return config;
+    };
     // The overlay exists only once the CDK has attached it, which is right
     // after `opened` fires; a microtask later it is there, before the first
     // paint. Every open decides again, because the overlay is kept between
     // opens and the viewport may have changed.
     const overlay = inject(Overlay);
-    trigger.opened.subscribe(() =>
+    trigger.opened.subscribe(() => {
+      const sheet = isPhoneViewport();
+      const existingRef: OverlayRef | null = trigger['overlayRef'];
+      if (existingRef) {
+        const config = existingRef.getConfig();
+        config.hasBackdrop = sheet;
+        config.backdropClass = sheet ? SHEET_BACKDROP_CLASS : '';
+      }
       queueMicrotask(() => {
         const ref: OverlayRef | null = trigger['overlayRef'];
         if (!ref) return;
-        const sheet = isPhoneViewport();
         const pane = ref.overlayElement;
         clearSnap(pane);
         if (sheet) {
@@ -268,8 +288,8 @@ export class MenuTriggerDirective {
           .detachments()
           .pipe(take(1))
           .subscribe(() => resize.disconnect());
-      }),
-    );
+      });
+    });
   }
 }
 
@@ -303,6 +323,9 @@ function clearSnap(pane: HTMLElement): void {
 
 /** The overlay pane of a menu opened as a bottom sheet (shared with the settings panel). */
 const SHEET_PANE = 'nostos-sheet-pane';
+
+/** Transparent CDK backdrop that catches outside taps on a phone sheet without dimming. */
+const SHEET_BACKDROP_CLASS = 'cdk-overlay-transparent-backdrop';
 
 const MENU_POSITIONS: ConnectedPosition[] = [
   { originX: 'end', originY: 'bottom', overlayX: 'end', overlayY: 'top', offsetY: 4 },
