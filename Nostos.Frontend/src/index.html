@@ -8,6 +8,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
     />
+    <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#FBFBFC" />
     <link rel="manifest" href="manifest.webmanifest" />
     <!-- Nostos brand kit v1 favicon: ONE mark, the kit's primary variant
@@ -61,6 +62,8 @@
           var root = document.documentElement;
           if (modes[theme] === 'dark') root.setAttribute('data-theme', 'dark');
           if (theme !== 'light' && theme !== 'dark') root.setAttribute('data-palette', theme);
+          var schemeMeta = document.querySelector('meta[name="color-scheme"]');
+          if (schemeMeta) schemeMeta.setAttribute('content', modes[choice] ? modes[theme] : 'light dark');
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) meta.setAttribute('content', chrome[theme]);
         } catch (e) {

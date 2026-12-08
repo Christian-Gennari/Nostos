@@ -27,6 +27,7 @@ a.nav-item {
 :host {
   display: block;
   height: 100vh;
+  height: 100dvh;
   /* Desktop default: sticky works fine here */
   position: sticky;
   top: 0;

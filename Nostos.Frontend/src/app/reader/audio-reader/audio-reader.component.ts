@@ -19,6 +19,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Subject, Subscription } from 'rxjs';
 import { sampleTime, filter } from 'rxjs/operators';
+import { isImeComposing } from '../../core/ime';
 import { BooksService } from '../../core/services/books.service';
 import { AssistantContextService } from '../../ui/assistant/assistant-context.service';
 import { IReader, ReaderProgress, ReaderSourceTarget, TocItem } from '../reader.interface';
@@ -844,6 +845,12 @@ export class AudioReader implements OnDestroy, IReader {
     if (this.duration() <= 0) return;
     this.timeInputValue.set(this.timeLabels().current);
     this.isEditingTime.set(true);
+  }
+
+  onTimeEditEnter(event: Event, value: string): void {
+    if (isImeComposing(event)) return;
+    event.preventDefault();
+    this.commitTimeEdit(value);
   }
 
   commitTimeEdit(value: string): void {

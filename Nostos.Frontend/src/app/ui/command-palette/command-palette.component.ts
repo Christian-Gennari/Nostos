@@ -21,6 +21,7 @@ import { ModalStack } from '../modal-shell/modal-stack.service';
 import { Observable, type OperatorFunction, Subject, catchError, debounceTime, forkJoin, map, of, switchMap } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
+import { isImeComposing } from '../../core/ime';
 import { BooksService } from '../../core/services/books.service';
 import { CollectionsService } from '../../core/services/collections.service';
 import { HighlightImportService } from '../../core/services/highlight-import.service';
@@ -380,6 +381,7 @@ export class CommandPalette {
       event.preventDefault();
       this.activeIndex.set(this.entries().length - 1);
     } else if (event.key === 'Enter') {
+      if (isImeComposing(event)) return;
       event.preventDefault();
       const entry = this.entries()[this.activeIndex()];
       if (entry) this.run(entry);

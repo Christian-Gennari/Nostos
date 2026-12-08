@@ -18,6 +18,7 @@ import {
 } from '@angular/core';
 
 import { DOCUMENT } from '@angular/common';
+import { isImeComposing } from '../../core/ime';
 import { InputDirective } from '../form-control/form-control.directive';
 
 let nextErrorId = 0;
@@ -148,6 +149,7 @@ export class InlineRenameComponent {
   }
 
   protected onEnter(event: Event): void {
+    if (isImeComposing(event)) return;
     event.stopPropagation();
     event.preventDefault();
     this.commit(false);

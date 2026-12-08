@@ -2,6 +2,7 @@ import { Component, input, model, output, ChangeDetectionStrategy } from '@angul
 import { EmptyStateComponent } from '../../ui/empty-state/empty-state.component';
 import { FormsModule } from '@angular/forms';
 
+import { isImeComposing } from '../../core/ime';
 import type { TopicDto } from '../../core/services/topics.service';
 import { ButtonComponent } from '../../ui/button/button.component';
 import { InputDirective } from '../../ui/form-control/form-control.directive';
@@ -64,6 +65,7 @@ export class BrainTopicPickerComponent {
    * name and pressing Enter twice is the whole keyboard path.
    */
   onEnter(event: Event): void {
+    if (isImeComposing(event)) return;
     event.preventDefault();
     const selectedId = this.selectedId();
     const candidates = this.candidates();

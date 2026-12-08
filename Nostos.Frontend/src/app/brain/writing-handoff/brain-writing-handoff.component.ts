@@ -19,6 +19,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { catchError, forkJoin, map, of } from 'rxjs';
 
+import { isImeComposing } from '../../core/ime';
 import { WritingDto } from '../../core/dtos/writing.dtos';
 import { ToastService } from '../../core/services/toast.service';
 import { WritingsService } from '../../core/services/writings.service';
@@ -184,6 +185,7 @@ export class BrainWritingHandoffComponent implements OnInit, AfterViewInit {
   }
 
   confirmFromTitle(event: Event): void {
+    if (isImeComposing(event)) return;
     event.preventDefault();
     if (this.canConfirm()) this.confirm();
   }

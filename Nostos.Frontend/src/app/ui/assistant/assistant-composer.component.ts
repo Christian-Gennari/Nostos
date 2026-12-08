@@ -22,6 +22,7 @@ import {
   viewChild,
 } from '@angular/core';
 
+import { isImeComposing } from '../../core/ime';
 import { LibraryPreferencesService } from '../../core/services/library-preferences.service';
 import { formatTimestamp } from './assistant.service';
 import { AssistantService } from './assistant.service';
@@ -126,6 +127,7 @@ export class AssistantComposerComponent {
   onComposerEnter(event: Event): void {
     const keyboard = event as KeyboardEvent;
     if (keyboard.shiftKey) return; // Shift+Enter is a newline.
+    if (isImeComposing(keyboard)) return;
     event.preventDefault();
     this.submitDraft();
   }
@@ -164,6 +166,11 @@ export class AssistantComposerComponent {
   }
 
   private autoGrow(element: HTMLTextAreaElement): void {
+    // Declarative CSS `field-sizing: content` handles growth without layout
+    // thrashing in supporting browsers; keep imperative sizing as fallback.
+    if (typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('field-sizing', 'content')) {
+      return;
+    }
     element.style.height = 'auto';
     element.style.height = `${Math.min(element.scrollHeight, 160)}px`;
   }

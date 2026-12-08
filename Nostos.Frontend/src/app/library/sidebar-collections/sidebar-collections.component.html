@@ -176,7 +176,7 @@
               controlSize="compact"
               class="sidebar-input"
               [(ngModel)]="newName"
-              (keydown.enter)="create()"
+              (keydown.enter)="onCreateEnter($event)"
               (keydown.escape)="resetInput()"
               [placeholder]="addParent() ? 'Inside ' + addParent()!.name + '…' : 'Name…'"
               [attr.aria-label]="addParent() ? 'New collection inside ' + addParent()!.name : 'New collection name'"

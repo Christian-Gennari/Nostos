@@ -101,9 +101,25 @@ export class ThemeService {
   constructor() {
     migrateStudioTheme(this._choice);
     this.apply();
-    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-      window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', (event) => {
-        this.systemDark.set(event.matches);
+    if (typeof window !== 'undefined') {
+      if (typeof window.matchMedia === 'function') {
+        window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', (event) => {
+          this.systemDark.set(event.matches);
+          this.apply();
+        });
+      }
+      window.addEventListener?.('storage', (event) => {
+        if (
+          event.key !== null &&
+          event.key !== THEME_STORAGE_KEY &&
+          event.key !== DAY_THEME_STORAGE_KEY &&
+          event.key !== NIGHT_THEME_STORAGE_KEY
+        ) {
+          return;
+        }
+        this._choice.set(readStoredChoice());
+        this._day.set(readStoredSlot(DAY_THEME_STORAGE_KEY, 'light', DEFAULT_DAY));
+        this._night.set(readStoredSlot(NIGHT_THEME_STORAGE_KEY, 'dark', DEFAULT_NIGHT));
         this.apply();
       });
     }
@@ -137,12 +153,12 @@ export class ThemeService {
   }
 
   private apply(): void {
-    applyTheme(document, this.active());
+    applyTheme(document, this.active(), this._choice());
   }
 }
 
 /** Puts a theme on a document: the one place the attributes are written. */
-export function applyTheme(doc: Document, name: ThemeName): void {
+export function applyTheme(doc: Document, name: ThemeName, choice?: ThemeChoice): void {
   const option = themeOption(name);
   const root = doc.documentElement;
   if (option.mode === 'dark') root.setAttribute('data-theme', 'dark');
@@ -151,6 +167,9 @@ export function applyTheme(doc: Document, name: ThemeName): void {
   else root.removeAttribute('data-theme');
   if (name === 'light' || name === 'dark') root.removeAttribute('data-palette');
   else root.setAttribute('data-palette', name);
+  doc
+    .querySelector('meta[name="color-scheme"]')
+    ?.setAttribute('content', choice === SYSTEM ? 'light dark' : option.mode);
   doc.querySelector('meta[name="theme-color"]')?.setAttribute('content', option.chrome);
 }
 

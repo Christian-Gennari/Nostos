@@ -19,6 +19,8 @@ textarea {
   padding: 0.5rem;
   overflow: auto;
   resize: vertical;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
   border: none;
   outline: none;
   box-shadow: none;
@@ -45,21 +47,27 @@ textarea:disabled {
   background-color: transparent;
 }
 
-textarea::-webkit-scrollbar {
-  width: 6px;
-}
+@supports not (scrollbar-color: auto) {
+  textarea {
+    scrollbar-width: auto;
+  }
 
-textarea::-webkit-scrollbar-track {
-  background: transparent;
-}
+  textarea::-webkit-scrollbar {
+    width: 6px;
+  }
 
-textarea::-webkit-scrollbar-thumb {
-  background-color: var(--border-color);
-  border-radius: 4px;
-}
+  textarea::-webkit-scrollbar-track {
+    background: transparent;
+  }
 
-textarea::-webkit-scrollbar-thumb:hover {
-  background-color: var(--border-color);
+  textarea::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar-thumb);
+    border-radius: 4px;
+  }
+
+  textarea::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scrollbar-thumb-hover);
+  }
 }
 
 /* The reader's selection bar and highlight card: a tighter field. */

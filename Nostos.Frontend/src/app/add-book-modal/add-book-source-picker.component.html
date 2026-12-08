@@ -21,7 +21,7 @@
           [ngModel]="query()"
           (ngModelChange)="onQueryInput($event)"
           [ngModelOptions]="{ standalone: true }"
-          (keydown.enter)="$event.preventDefault(); searchSource()"
+          (keydown.enter)="onQueryEnter($event)"
         />
       </nostos-search-field>
       <button

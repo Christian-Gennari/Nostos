@@ -23,6 +23,7 @@ import { finalize, Subscription } from 'rxjs';
 
 import { EBOOK_CATEGORY_LABEL, EBOOK_CATEGORY_LABEL_PLURAL } from '../core/book-format';
 import { formatFileSize } from '../core/format';
+import { isImeComposing } from '../core/ime';
 import {
   ProviderDiscoverySourceStatus,
   ProviderItem,
@@ -250,6 +251,12 @@ export class AddBookSourcePickerComponent {
   }
 
   /** The shell focuses the search field when discovery opens. */
+  onQueryEnter(event: Event): void {
+    if (isImeComposing(event)) return;
+    event.preventDefault();
+    this.searchSource();
+  }
+
   focusQuery(): void {
     this.queryInput()?.nativeElement?.focus();
   }
