@@ -1,5 +1,6 @@
 import {
   Component,
+  DestroyRef,
   OnInit,
   inject,
   signal,
@@ -12,7 +13,7 @@ import {
   output,
   viewChild,
 } from '@angular/core';
-import { isPhoneViewport } from '../../ui/breakpoints';
+import { PHONE_QUERY, isPhoneViewport } from '../../ui/breakpoints';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -95,6 +96,22 @@ export class SidebarCollections implements OnInit {
       this.loadCounts();
       this.loadStatusCounts();
     });
+
+    const phoneMedia =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia(PHONE_QUERY)
+        : null;
+    if (phoneMedia) {
+      const onPhoneChange = (event: MediaQueryListEvent) => {
+        if (event.matches && this.expanded()) {
+          this.setExpanded(false);
+        }
+      };
+      phoneMedia.addEventListener?.('change', onPhoneChange);
+      inject(DestroyRef).onDestroy(() =>
+        phoneMedia.removeEventListener?.('change', onPhoneChange),
+      );
+    }
   }
 
   // State

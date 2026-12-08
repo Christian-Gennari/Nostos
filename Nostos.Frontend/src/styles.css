@@ -2254,10 +2254,26 @@ input[type='file']::file-selector-button:hover {
 /* ------------------------------
    SCROLLBAR
 ------------------------------ */
+@supports (scrollbar-color: auto) {
+  * {
+    scrollbar-width: thin;
+  }
+}
+
 @media (prefers-contrast: more) {
   html {
     --scrollbar-thumb: var(--color-text-muted);
     --scrollbar-thumb-hover: var(--color-text-main);
+  }
+}
+
+@media (forced-colors: active) {
+  * {
+    scrollbar-width: auto;
+  }
+
+  html {
+    scrollbar-color: auto;
   }
 }
 

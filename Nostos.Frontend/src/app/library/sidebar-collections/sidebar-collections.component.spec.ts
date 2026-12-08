@@ -719,6 +719,48 @@ describe('SidebarCollections', () => {
         fixture.nativeElement.querySelector('.floating-toggle'),
       );
     });
+
+    it('collapses an expanded sidebar when the viewport shrinks across the phone breakpoint', async () => {
+      const originalMatchMedia = window.matchMedia;
+      let onChange: ((event: MediaQueryListEvent) => void) | null = null;
+      const removeEventListener = vi.fn();
+      Object.defineProperty(window, 'matchMedia', {
+        writable: true,
+        configurable: true,
+        value: vi.fn((query: string) => ({
+          matches: false,
+          media: query,
+          addEventListener: (_type: string, cb: (event: MediaQueryListEvent) => void) => {
+            onChange = cb;
+          },
+          removeEventListener,
+        })),
+      });
+
+      try {
+        const localFixture = TestBed.createComponent(SidebarCollections);
+        const localComponent = localFixture.componentInstance;
+        await localFixture.whenStable();
+        expect(localComponent.expanded()).toBe(true);
+        expect(onChange).not.toBeNull();
+
+        onChange!({ matches: true } as MediaQueryListEvent);
+        expect(localComponent.expanded()).toBe(false);
+
+        localFixture.destroy();
+        expect(removeEventListener).toHaveBeenCalledWith('change', onChange);
+      } finally {
+        if (originalMatchMedia) {
+          Object.defineProperty(window, 'matchMedia', {
+            writable: true,
+            configurable: true,
+            value: originalMatchMedia,
+          });
+        } else {
+          delete (window as { matchMedia?: unknown }).matchMedia;
+        }
+      }
+    });
   });
 
   describe('when the collections cannot be loaded', () => {
