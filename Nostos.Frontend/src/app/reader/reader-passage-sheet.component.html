@@ -38,7 +38,7 @@
       maxlength="300"
       [value]="title()"
       (input)="titleChange.emit($any($event.target).value)"
-      (keydown.enter)="save.emit()"
+      (keydown.enter)="onTitleEnter($event)"
       data-testid="passage-sheet-title-input"
     />
 

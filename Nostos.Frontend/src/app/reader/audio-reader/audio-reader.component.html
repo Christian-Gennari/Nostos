@@ -80,7 +80,7 @@
             size="6"
             inputmode="text"
             [value]="timeInputValue()"
-            (keydown.enter)="commitTimeEdit(timeInput.value); $event.preventDefault()"
+            (keydown.enter)="onTimeEditEnter($event, timeInput.value)"
             (keydown.escape)="cancelTimeEdit(); $event.stopPropagation(); $event.preventDefault()"
             (blur)="commitTimeEdit(timeInput.value)"
             aria-label="Enter time to jump to, format minutes colon seconds"

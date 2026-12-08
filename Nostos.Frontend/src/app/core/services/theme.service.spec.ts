@@ -155,6 +155,40 @@ describe('ThemeService', () => {
     }
   });
 
+  it('keeps meta[name="color-scheme"] synchronized with system vs pinned theme', () => {
+    const meta = document.createElement('meta');
+    meta.name = 'color-scheme';
+    meta.content = 'light dark';
+    document.head.appendChild(meta);
+    try {
+      const service = TestBed.inject(ThemeService);
+      expect(meta.getAttribute('content')).toBe('light dark');
+
+      service.setChoice('study');
+      expect(meta.getAttribute('content')).toBe('dark');
+
+      service.setChoice('sepia');
+      expect(meta.getAttribute('content')).toBe('light');
+
+      service.setChoice('system');
+      expect(meta.getAttribute('content')).toBe('light dark');
+    } finally {
+      meta.remove();
+    }
+  });
+
+  it('stays in sync when another tab updates theme storage', () => {
+    const service = TestBed.inject(ThemeService);
+    expect(service.active()).toBe('light');
+
+    localStorage.setItem(THEME_STORAGE_KEY, 'mist');
+    window.dispatchEvent(new StorageEvent('storage', { key: THEME_STORAGE_KEY, newValue: 'mist' }));
+    expect(service.choice()).toBe('mist');
+    expect(service.active()).toBe('mist');
+    expect(root.getAttribute('data-theme')).toBe('dark');
+    expect(root.getAttribute('data-palette')).toBe('mist');
+  });
+
   it('toggles to the night theme from a light one, and to the day theme from a dark one', () => {
     const service = TestBed.inject(ThemeService);
     service.setDayTheme('sepia');

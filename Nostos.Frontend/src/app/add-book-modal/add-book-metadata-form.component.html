@@ -23,7 +23,7 @@
             name="isbn"
             placeholder="ISBN"
             (blur)="model.isbn = sanitizeIsbn(model.isbn)"
-            (keydown.enter)="$event.preventDefault(); fetchMetadata.emit()"
+            (keydown.enter)="onIsbnEnter($event)"
           />
           <button
             type="button"
@@ -361,7 +361,7 @@
                   name="isbn"
                   placeholder="ISBN"
                   (blur)="model.isbn = sanitizeIsbn(model.isbn)"
-                  (keydown.enter)="$event.preventDefault(); fetchMetadata.emit()"
+                  (keydown.enter)="onIsbnEnter($event)"
                 />
                 <button
                   type="button"

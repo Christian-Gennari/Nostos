@@ -82,7 +82,9 @@
 }
 
 .composer-field {
+  field-sizing: content;
   width: 100%;
+  height: auto;
   min-height: 34px;
   max-height: 160px;
   box-sizing: border-box;

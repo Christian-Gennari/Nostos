@@ -12,6 +12,7 @@
 .brain-scroller {
   height: 100%;
   overflow-y: auto;
+  scroll-padding-bottom: calc(var(--dock-bar-h) + var(--dock-float-bottom) + env(safe-area-inset-bottom, 0px) + 1rem);
   scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;

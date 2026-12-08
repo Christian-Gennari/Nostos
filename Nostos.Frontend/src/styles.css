@@ -732,6 +732,7 @@
   flex: 1;
   min-height: 0;
   padding: 0.75rem 1rem calc(var(--dock-bar-h) + var(--dock-float-bottom) + 40px);
+  scroll-padding-bottom: calc(var(--dock-bar-h) + var(--dock-float-bottom) + env(safe-area-inset-bottom, 0px) + 1rem);
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-width: thin;
@@ -747,21 +748,27 @@
   scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
-.side-nav .nav-scroll-area::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
+@supports not (scrollbar-color: auto) {
+  .side-nav .nav-scroll-area {
+    scrollbar-width: auto;
+  }
 
-.side-nav .nav-scroll-area::-webkit-scrollbar-thumb {
-  background: transparent;
-}
+  .side-nav .nav-scroll-area::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
 
-.side-nav:is(:hover, :focus-within) .nav-scroll-area::-webkit-scrollbar-thumb {
-  background: var(--scrollbar-thumb);
-}
+  .side-nav .nav-scroll-area::-webkit-scrollbar-thumb {
+    background: transparent;
+  }
 
-.side-nav:is(:hover, :focus-within) .nav-scroll-area::-webkit-scrollbar-thumb:hover {
-  background: var(--scrollbar-thumb-hover);
+  .side-nav:is(:hover, :focus-within) .nav-scroll-area::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+  }
+
+  .side-nav:is(:hover, :focus-within) .nav-scroll-area::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+  }
 }
 
 .side-nav .nav-group {
@@ -1752,6 +1759,16 @@
 
 html {
   background: var(--bg-body);
+  color-scheme: light dark;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+html:has(> head > meta[name='color-scheme'][content='light']) {
+  color-scheme: light;
+}
+
+html:has(> head > meta[name='color-scheme'][content='dark']) {
+  color-scheme: dark;
 }
 
 /* An open modal, drawer or palette freezes the page behind it (ScrollLock). */
@@ -1789,6 +1806,7 @@ body {
   background:
     radial-gradient(1200px 700px at 50% -10%, rgba(18, 19, 22, 0.04), transparent 65%) no-repeat fixed,
     var(--bg-body);
+  overflow-wrap: break-word;
 }
 
 h1,
@@ -1797,11 +1815,13 @@ h3,
 h4 {
   font-family: var(--font-reading);
   color: var(--primary-ink);
+  text-wrap: balance;
 }
 
 p {
   color: var(--color-text-muted);
   line-height: 1.6;
+  text-wrap: pretty;
 }
 
 
@@ -1817,6 +1837,7 @@ p {
   flex: 1;
   height: 100dvh;
   overflow-y: auto;
+  scroll-padding-bottom: calc(var(--dock-bar-h) + var(--dock-float-bottom) + env(safe-area-inset-bottom, 0px) + 1rem);
   display: flex;
   flex-direction: column;
 }
@@ -2233,19 +2254,28 @@ input[type='file']::file-selector-button:hover {
 /* ------------------------------
    SCROLLBAR
 ------------------------------ */
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+@media (prefers-contrast: more) {
+  html {
+    --scrollbar-thumb: var(--color-text-muted);
+    --scrollbar-thumb-hover: var(--color-text-main);
+  }
 }
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: var(--scrollbar-thumb);
-  border-radius: 1px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--scrollbar-thumb-hover);
+
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 1px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+  }
 }
 
 /* ------------------------------
@@ -2954,5 +2984,31 @@ app-assistant {
   .nostos-surface,
   .nostos-sheet-pane > .nostos-surface {
     animation: none;
+  }
+}
+
+/* Forced Colors Mode (Windows High Contrast): system styles strip box-shadow,
+   so custom radios, surfaces, and active pills fall back to crisp borders. */
+@media (forced-colors: active) {
+  .nostos-surface {
+    border: 1px solid CanvasText;
+  }
+
+  .side-nav .nav-item:is(.active, .is-active)::before,
+  .toggle-opt.active {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+
+  .nostos-check--radio:checked {
+    border-width: 5px;
+    border-color: Highlight;
+    background-color: Canvas;
+  }
+
+  .nostos-check--box:checked::before,
+  .nostos-check--box:indeterminate::before {
+    background-color: HighlightText;
+    forced-color-adjust: none;
   }
 }

@@ -6,6 +6,7 @@ import { NoteComposerComponent } from '../ui/note-composer/note-composer.compone
 import { NostosIconComponent } from '../ui/icon/nostos-icon.component';
 import { QuoteBlockComponent } from '../ui/quote-block/quote-block.component';
 import { formatAudioTime, passageSizeLabel } from '../core/dtos/note.dtos';
+import { isImeComposing } from '../core/ime';
 import type { PassageDraft } from './passage/passage-mark';
 
 /**
@@ -68,6 +69,12 @@ export class ReaderPassageSheet {
   });
 
   readonly audioTime = formatAudioTime;
+
+  onTitleEnter(event: Event): void {
+    if (isImeComposing(event)) return;
+    event.preventDefault();
+    this.save.emit();
+  }
 
   /** A clip's ends move by 15 seconds on the save sheet, never past each other. */
   nudge(which: 'start' | 'end', delta: number): void {

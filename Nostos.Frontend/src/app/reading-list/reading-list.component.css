@@ -5,6 +5,7 @@
   height: 100%;
   overflow-y: auto;
   overflow-x: hidden;
+  scroll-padding-bottom: calc(var(--dock-bar-h) + var(--dock-float-bottom) + env(safe-area-inset-bottom, 0px) + 1rem);
 }
 
 .reading-list {

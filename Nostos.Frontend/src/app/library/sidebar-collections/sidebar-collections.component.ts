@@ -22,6 +22,7 @@ import {
   FormatFilter,
 } from '../library-filter.service';
 
+import { isImeComposing } from '../../core/ime';
 import { CollectionsService } from '../../core/services/collections.service';
 import { Collection, CollectionCountDto } from '../../core/dtos/collection.dtos';
 import { LibraryStatusCountsDto } from '../../core/dtos/book.dtos';
@@ -321,6 +322,12 @@ export class SidebarCollections implements OnInit {
     this.addParent.set(null);
     this.newName.set('');
     this.editingId.set(null);
+  }
+
+  onCreateEnter(event: Event): void {
+    if (isImeComposing(event)) return;
+    event.preventDefault();
+    this.create();
   }
 
   create(): void {

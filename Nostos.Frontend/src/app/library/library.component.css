@@ -73,6 +73,7 @@ app-sidebar-collections.no-transition {
   flex-direction: column;
   height: 100%;
   overflow-y: auto;
+  scroll-padding-bottom: calc(var(--dock-bar-h) + var(--dock-float-bottom) + env(safe-area-inset-bottom, 0px) + 1rem);
   /* Reserve the 8px styled scrollbar gutter permanently. Without this, a filter
      that returns fewer books than fill the viewport removes the scrollbar and
      every column — toolbar included — jumps sideways by 8px. */

@@ -13,6 +13,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
+import { isImeComposing } from '../core/ime';
 import type { Collection } from '../core/dtos/collection.dtos';
 import { CollectionPickerComponent } from '../ui/collection-picker/collection-picker.component';
 import { DropdownComponent, type DropdownOption } from '../ui/dropdown/dropdown.component';
@@ -104,5 +105,11 @@ export class AddBookMetadataFormComponent {
 
   sanitizeIsbn(value: string | null): string | null {
     return sanitizeIsbn(value);
+  }
+
+  onIsbnEnter(event: Event): void {
+    if (isImeComposing(event)) return;
+    event.preventDefault();
+    this.fetchMetadata.emit();
   }
 }
