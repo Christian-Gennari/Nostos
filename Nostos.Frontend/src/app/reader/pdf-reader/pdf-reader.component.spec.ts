@@ -535,7 +535,7 @@ describe('PdfReader theme-following surround and page inversion (#259)', () => {
   it('declares the inversion filter in CSS behind the .inverted class', () => {
     const css = readSource('./pdf-reader.component.css');
     expect(css).toContain('.pdf-container.inverted');
-    expect(css).toContain('filter: invert(1) hue-rotate(180deg)');
+    expect(css).toContain('filter: invert(0.93) hue-rotate(180deg)');
   });
 
   it('hidden-toolbar state uses no negative margin (offset reset at #viewerContainer)', () => {

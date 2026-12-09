@@ -1983,14 +1983,27 @@ export class ReaderShell implements OnInit, OnDestroy {
    * Anchors the menu at the captured selection. On desktop the menu takes
    * focus (without scrolling) so Escape and keyboard actions reach it; the
    * docked phone bar deliberately leaves focus alone.
+   *
+   * The selection was made with the pointer inside the book's iframe, so the
+   * browser treats this script focus as keyboard focus and drew the focus ring
+   * round Highlight for a mouse user: a second, heavier outline on the primary
+   * action. `data-pointer-focus` hides that ring until the first key press in
+   * the menu (or the button losing focus), so a keyboard user still sees where
+   * focus is the moment they use it.
    */
   handleSelectionAnchored(anchor: SelectionAnchor | null) {
     this.selectionAnchor.set(anchor);
     if (!this.selectionMenuPlacement()) return;
     this.timers.after(0, () => {
-      this.host.nativeElement
-        .querySelector<HTMLButtonElement>('.selection-menu .selection-primary')
-        ?.focus({ preventScroll: true });
+      const primary = this.host.nativeElement.querySelector<HTMLButtonElement>(
+        '.selection-menu .selection-primary',
+      );
+      if (!primary) return;
+      primary.setAttribute('data-pointer-focus', '');
+      const showRing = () => primary.removeAttribute('data-pointer-focus');
+      primary.addEventListener('keydown', showRing, { once: true });
+      primary.addEventListener('blur', showRing, { once: true });
+      primary.focus({ preventScroll: true });
     });
   }
 

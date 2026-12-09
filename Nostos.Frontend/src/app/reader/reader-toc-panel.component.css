@@ -38,11 +38,16 @@
   color: var(--color-text-main);
 }
 
-/* Contents. The book's own hierarchy is the whole structure: parts read as
-   quiet section labels, chapters as rows. There is no rule between rows and no
-   rail per nesting level — the old per-row hairline plus a vertical line at
-   every depth turned the list into a table, and the lines, not the titles, were
-   what the eye landed on. Space, weight and indent do the work instead. */
+/* Contents. The book's own hierarchy is the whole structure, carried by space,
+   size, ink and indent: a chapter is a row in the main ink, its sections are
+   smaller, muted rows under it. There is no rule between rows and no rail per
+   nesting level (the old per-row hairline plus a vertical line at every depth
+   turned the list into a table).
+
+   A chapter with sections used to be a small uppercase label, so in one list
+   "CHAPTER 1" shouted and "Chapter 2" did not, and a reader saw two kinds of
+   chapter where the book has one. Every chapter is now the same row; the
+   sections under it are what make it a group. */
 .toc-list {
   flex: 1;
   overflow-y: auto;
@@ -51,12 +56,13 @@
   flex-direction: column;
   gap: 2px;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 .toc-subitems {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding-left: 0.8rem;
+  padding-left: 0.75rem;
   margin-top: 2px;
 }
 .toc-item {
@@ -90,38 +96,40 @@
   color: var(--color-text-main);
 }
 .toc-item:focus-visible {
-  outline: 2px solid var(--border-focus);
+  outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: -2px;
 }
-/* A parent in the book's own outline is a section, not a chapter: a small,
-   tracked label that groups the rows beneath it. */
+/* A chapter that opens sections is the same row as its siblings, with a
+   little air above it so its group reads as one block. */
 .toc-item--group {
-  margin-top: 0.5rem;
-  padding: 0.35rem 0.75rem;
+  font-weight: inherit;
+}
+.toc-item-wrapper + .toc-item-wrapper > .toc-item--group {
+  margin-top: 0.375rem;
+}
+/* Sections sit a size down and a step quieter under their chapter. */
+.toc-subitems .toc-item {
   color: var(--color-text-muted);
-  font-size: 0.75rem;
-  font-weight: var(--fw-semibold);
-  letter-spacing: 0.06em;
-  line-height: 1.4;
-  text-transform: uppercase;
+  min-height: var(--control-h-sm);
+  padding-block: 0.35rem;
+  font-size: 0.84rem;
 }
-.toc-item-wrapper:first-child > .toc-item--group {
-  margin-top: 0;
+@media (pointer: coarse) {
+  .toc-subitems .toc-item {
+    min-height: var(--control-h-touch);
+  }
 }
-.toc-item.active {
-  --nostos-accent-rail-color: var(--color-brand-accent);
-  /* Inside the row's rounded corners, so the rail reads as a mark on the
-     selected row rather than a square post sticking out of it. */
-  --nostos-accent-rail-block-start: 6px;
-  --nostos-accent-rail-block-end: 6px;
-  --nostos-accent-rail-inline-start: 2px;
-  background-color: var(--bg-hover);
-  color: var(--color-brand-accent);
-}
-/* The selected row keeps its own ink under the pointer; the ghost button's
-   hover would otherwise paint it the same as its neighbours. */
+/* Where the reader is. The whole row is tinted with the brand accent (the
+   colour the old rail carried) and the title steps up in weight; no rail. A
+   bar down the inside of a rounded row read as a stray post in its corner,
+   not as "you are here", and it was the only line in the drawer used for
+   state. Mixed from the accent so every theme gets its own tint: Light and
+   Sepia a deep green wash, Dark a teal one, Mist slate, Study amber. */
+.toc-item.active,
 .toc-item.active:hover {
-  color: var(--color-brand-accent);
+  background-color: color-mix(in srgb, var(--color-brand-accent) 12%, transparent);
+  color: var(--color-text-main);
+  font-weight: var(--fw-semibold);
 }
 
 @media (max-width: 768px) {

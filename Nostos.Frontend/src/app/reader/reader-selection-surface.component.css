@@ -71,6 +71,12 @@
   overscroll-behavior: contain;
 }
 
+/* Focus the shell gave the primary action after a pointer selection: no ring
+   until the reader presses a key (see handleSelectionAnchored). */
+.selection-menu .selection-primary[data-pointer-focus]:focus-visible {
+  outline: none;
+}
+
 @keyframes selection-menu-in {
   from {
     opacity: 0;

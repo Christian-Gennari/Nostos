@@ -1906,19 +1906,19 @@ describe('ReaderShell toolbar contract', () => {
     expect(stub.goTo).toHaveBeenCalledWith(40);
   });
 
-  it('draws the active ToC rail with the shared rail, clear of the row radius', () => {
+  it('marks the active ToC row with a tinted fill and aria-current, never a rail', () => {
+    // A rail inside the rounded row read as a stray post in its corner. The
+    // active row is a fill in the accent tint with the main ink instead, and
+    // assistive tech hears it as the current location.
     const template = readSource('./reader-toc-panel.component.html');
     const css = readSource('./reader-toc-panel.component.css');
 
-    expect(template).toContain('[class.nostos-accent-rail]="isActive(item)"');
+    expect(template).not.toContain('nostos-accent-rail');
+    expect(template).toContain(`[attr.aria-current]="isActive(item) ? 'location' : null"`);
 
-    const activeRule = css.slice(
-      css.indexOf('.toc-item.active {'),
-      css.indexOf('.reader-toolbar {'),
-    );
-    expect(activeRule).toContain(
-      '--nostos-accent-rail-color: var(--color-brand-accent)',
-    );
+    const activeRule = css.slice(css.indexOf('.toc-item.active,'));
+    expect(activeRule).toContain('color-mix(in srgb, var(--color-brand-accent) 12%, transparent)');
+    expect(activeRule).not.toContain('--nostos-accent-rail');
     expect(activeRule).not.toContain('box-shadow: inset 3px 0 0');
   });
 
@@ -3075,6 +3075,23 @@ describe('ReaderShell in-text selection actions (#650, EPUB)', () => {
 
     const quote = el('selection-menu')!.querySelector('.selection-quote.selected-text')!;
     expect(quote.textContent!.trim()).toBe(passage);
+  });
+
+  it('desktop: focuses Highlight without the keyboard ring until a key is pressed', async () => {
+    const component = await openBook();
+    component.dockedLayout.set(false);
+    await capture(component);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const primary = el('selection-menu')!.querySelector('.selection-primary') as HTMLButtonElement;
+    expect(document.activeElement).toBe(primary);
+    expect(primary.hasAttribute('data-pointer-focus')).toBe(true);
+
+    primary.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    expect(primary.hasAttribute('data-pointer-focus')).toBe(false);
+    expect(readSource('./reader-selection-surface.component.css')).toContain(
+      '.selection-menu .selection-primary[data-pointer-focus]:focus-visible',
+    );
   });
 
   it('desktop: compact controls — a Copy icon action in the utility rail, a ghost Cancel, no touch floor', async () => {

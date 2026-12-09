@@ -297,12 +297,18 @@
    Images inside the PDF will also be inverted — this is the same trade-off
    every dark-mode PDF reader makes (and the best one: CSS filter is GPU-
    composited and does not touch the rasteriser, so text selection, highlights,
-   find-bar matches and the annotation layer all keep working). */
+   find-bar matches and the annotation layer all keep working).
+
+   0.93, not a full inversion: invert(1) turned white paper into pure #000, a
+   black slab darker than the app's own dark ground around it and under the
+   toolbar, with pure-white ink glaring off it. At 0.93 paper lands on #121212
+   (the dark theme's ground is #121318) and ink on #ededed, the dark theme's
+   own text tone, so the page sits in the reader instead of on top of it. */
 .pdf-container.inverted ::ng-deep .canvasWrapper {
-  filter: invert(1) hue-rotate(180deg);
+  filter: invert(0.93) hue-rotate(180deg);
 }
 .pdf-container.inverted ::ng-deep .textLayer {
-  filter: invert(1) hue-rotate(180deg);
+  filter: invert(0.93) hue-rotate(180deg);
 }
 
 
