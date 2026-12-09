@@ -200,14 +200,12 @@
 }
 
 /* --- Theme-following PDF page edge (issue #259) ---
-   Light keeps the established near-white outline + soft shadow; dark switches to
-   a clear outline on a dark surround so the page rectangle is visible without
-   glaring. Both come from the token graph, so no literal colours are added. */
+   A hairline in the theme's border colour plus the theme's medium shadow, so
+   the page rectangle reads on every ground without glaring. Light used to
+   hand-write a zinc outline and a light-only shadow, and Sepia inherited that
+   cool grey outline on its cream page. The tokens already hold the per-theme
+   values; Dark's are the ones its old override chose. */
 :host {
-  --pdf-page-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
-  --pdf-page-outline: 1px solid #e4e4e7;
-}
-:host-context([data-theme='dark']) {
   --pdf-page-shadow: var(--shadow-md);
   --pdf-page-outline: 1px solid var(--border-color);
 }
@@ -229,7 +227,7 @@
 ::ng-deep #viewsManager {
   background-color: var(--bg-surface) !important;
   border-right: 1px solid var(--border-color) !important;
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08) !important;
+  box-shadow: var(--shadow-glass-lg) !important;
 }
 
 ::ng-deep #outlinesView {
@@ -249,7 +247,7 @@
 /* 4. The TOC Items (Correct Selector: .treeItem) */
 ::ng-deep .treeItem > a {
   color: var(--color-text-main) !important;
-  font-family: 'Hanken Grotesk', sans-serif !important;
+  font-family: var(--font-ui) !important;
   font-size: 0.9rem !important;
   font-weight: var(--fw-medium) !important;
   font-style: normal;

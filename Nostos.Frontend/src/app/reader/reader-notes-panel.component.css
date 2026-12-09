@@ -31,7 +31,7 @@
 /* Same heading treatment as the surfaces: Newsreader, tightened, no shouting. */
 .notes-header h2 {
   margin: 0;
-  font-family: 'Newsreader', serif;
+  font-family: var(--font-reading);
   font-size: 1.05rem;
   font-weight: var(--fw-medium);
   letter-spacing: -0.01em;

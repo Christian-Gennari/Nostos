@@ -293,8 +293,11 @@ for (const f of files) {
    Lowered 41 -> 39 when Book Detail's hand-built reading-status dialog moved
    onto app-confirm-modal: its two rgba() drop shadows are gone.
    Lowered 39 -> 38 when the note card was removed (#1191): its floating
-   action pill carried an `rgba(0, 0, 0, 0.08)` shadow. */
-const LITERAL_COLOUR_BUDGET = 34;
+   action pill carried an `rgba(0, 0, 0, 0.08)` shadow.
+   Lowered 34 -> 31 by the reader-surfaces pass: the PDF page edge's Light
+   outline and shadow, and the pdf.js sidebar's drop shadow, are now the
+   theme's --border-color, --shadow-md and --shadow-glass-lg. */
+const LITERAL_COLOUR_BUDGET = 31;
 
 {
   const ALLOW = [

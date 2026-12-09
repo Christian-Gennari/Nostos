@@ -56,23 +56,25 @@
     <div class="typo-steps" role="group" aria-labelledby="pdf-zoom">
       <button
         appButton
+        variant="ghost"
         size="sm"
         type="button"
         class="typo-step"
         (click)="pdf()?.zoomOut()"
         aria-label="Zoom out"
         title="Zoom out"
-      >A−</button>
+      ><nostos-icon name="minus" [size]="16" /></button>
       <span class="typo-step-value">{{ pdfZoomLabel() }}</span>
       <button
         appButton
+        variant="ghost"
         size="sm"
         type="button"
         class="typo-step"
         (click)="pdf()?.zoomIn()"
         aria-label="Zoom in"
         title="Zoom in"
-      >A+</button>
+      ><nostos-icon name="plus" [size]="16" /></button>
     </div>
   </div>
   <div class="typo-row">
@@ -80,6 +82,7 @@
     <div class="typo-steps" role="group" aria-labelledby="pdf-rotation">
       <button
         appButton
+        variant="ghost"
         size="sm"
         type="button"
         class="typo-step"
@@ -89,6 +92,7 @@
       >Left</button>
       <button
         appButton
+        variant="ghost"
         size="sm"
         type="button"
         class="typo-step"
@@ -98,6 +102,7 @@
       >Reset</button>
       <button
         appButton
+        variant="ghost"
         size="sm"
         type="button"
         class="typo-step"
@@ -151,6 +156,7 @@
     <div class="typo-steps" role="group" aria-labelledby="typo-size">
       <button
         appButton
+        variant="ghost"
         size="sm"
         type="button"
         class="typo-step"
@@ -161,6 +167,7 @@
       <span class="typo-step-value">{{ epub.fontSizePercent() }}%</span>
       <button
         appButton
+        variant="ghost"
         size="sm"
         type="button"
         class="typo-step"

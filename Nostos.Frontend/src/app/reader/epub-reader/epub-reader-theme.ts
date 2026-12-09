@@ -11,9 +11,14 @@ const LINK_SELECTOR = 'a:any-link';
  * CSS variables. Light keeps its white page and Dark its #121318 ground; Sepia
  * and Writer's Study use their reading paper (`--manuscript-paper`), the richer
  * cream and the warm dark desk, and Mist its slate.
+ *
+ * Light's link and selection are its `--manuscript-link` slate, as Sepia's
+ * already were: the old sky blue (#60a5fa) was 2.5:1 on the white page, below
+ * the 4.5:1 body-text floor, and the only hue on the Light page that was not
+ * Nostos's own. #526d87 is 5.4:1.
  */
 const PAGE: Record<ThemeName, { paper: string; ink: string; link: string; selection: string }> = {
-  light: { paper: '#ffffff', ink: '#1a1a1a', link: '#60a5fa', selection: 'rgba(96, 165, 250, 0.3)' },
+  light: { paper: '#ffffff', ink: '#1a1a1a', link: '#526d87', selection: 'rgba(82, 109, 135, 0.24)' },
   sepia: { paper: '#fbf4e5', ink: '#2f241a', link: '#84492d', selection: 'rgba(132, 73, 45, 0.2)' },
   mist: { paper: '#1e2026', ink: '#c8ccd4', link: '#a4b2cb', selection: 'rgba(132, 148, 176, 0.32)' },
   study: { paper: '#1a1814', ink: '#e4d5bf', link: '#d4a556', selection: 'rgba(201, 149, 62, 0.3)' },

@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { ButtonComponent } from '../ui/button/button.component';
+import { NostosIconComponent } from '../ui/icon/nostos-icon.component';
 import { SegmentedComponent } from '../ui/segmented/segmented.component';
 import { SettingsPopoverComponent } from '../ui/settings-popover/settings-popover.component';
 import { ThemePickerComponent } from '../ui/theme-picker/theme-picker.component';
@@ -21,7 +22,7 @@ import { EPUB_LINE_OPTIONS } from './epub-reader/epub-typography';
 @Component({
   selector: 'app-reader-view-settings',
   standalone: true,
-  imports: [ButtonComponent, SegmentedComponent, SettingsPopoverComponent, ThemePickerComponent],
+  imports: [ButtonComponent, NostosIconComponent, SegmentedComponent, SettingsPopoverComponent, ThemePickerComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './reader-view-settings.component.html',
   styleUrl: './reader-view-settings.component.css',
