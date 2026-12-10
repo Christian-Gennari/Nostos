@@ -57,16 +57,24 @@
   gap: 12px;
   padding: 12px;
   /* The floating-panel recipe the Dropdown primitive uses: surface, hairline,
-     the popover corner, shadow-md. */
+     the popover corner, and its glass-lg lift (the dropdown, View settings and
+     the reader's panels moved to it; this kept the old shadow-md and read as
+     printed on the page rather than over it). */
   background: var(--bg-surface);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-popover);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow-glass-lg);
   animation: selection-menu-in var(--motion-fast) var(--ease-out);
   /* Capped to the room beside the text (#1829): scroll inside rather than
      run under the header or the toolbar. */
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+/* Focus the shell gave the primary action after a pointer selection: no ring
+   until the reader presses a key (see handleSelectionAnchored). */
+.selection-menu .selection-primary[data-pointer-focus]:focus-visible {
+  outline: none;
 }
 
 @keyframes selection-menu-in {

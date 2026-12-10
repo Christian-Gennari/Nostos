@@ -643,6 +643,9 @@ export const PRODUCT_BUTTONS = new Map(Object.entries({
   // The EPUB/PDF progress line is the control: tapping it switches book and
   // chapter progress (#1269), in a 44px hit area around a 2px line.
   'src/app/reader/reader-shell.component.html': ['reader-progress-toggle'],
+  // The folded quick note: drawn as the note field it opens into (field border,
+  // corner and placeholder voice), so it reads as "type here", not as a button.
+  'src/app/reader/reader-notes-panel.component.html': ['quick-note-open'],
 
   // --- Acquisition, Brain and Studio product rows (also in check-design RULE 15).
   // The acquisition result rows moved into the source picker when Add Book was

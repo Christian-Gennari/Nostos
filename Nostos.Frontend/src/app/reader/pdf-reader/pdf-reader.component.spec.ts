@@ -521,11 +521,13 @@ describe('PdfReader theme-following surround and page inversion (#259)', () => {
     expect(container.nativeElement.classList.contains('inverted')).toBe(false);
   });
 
-  it('declares a dark page-edge variant in CSS', () => {
+  it('draws the page edge from theme tokens in CSS', () => {
     const css = readSource('./pdf-reader.component.css');
-    // Dark page edge.
-    expect(css).toContain("host-context([data-theme='dark'])");
-    expect(css).toContain('--pdf-page-outline');
+    // One theme-following edge: every theme (Dark and Sepia included) gets its
+    // own border colour and medium shadow, so no per-theme override is needed.
+    expect(css).toContain('--pdf-page-outline: 1px solid var(--border-color)');
+    expect(css).toContain('--pdf-page-shadow: var(--shadow-md)');
+    expect(css).not.toContain("host-context([data-theme='dark'])");
     expect(css).toContain('outline: var(--pdf-page-outline)');
     expect(css).toContain('box-shadow: var(--pdf-page-shadow)');
   });
@@ -533,7 +535,7 @@ describe('PdfReader theme-following surround and page inversion (#259)', () => {
   it('declares the inversion filter in CSS behind the .inverted class', () => {
     const css = readSource('./pdf-reader.component.css');
     expect(css).toContain('.pdf-container.inverted');
-    expect(css).toContain('filter: invert(1) hue-rotate(180deg)');
+    expect(css).toContain('filter: invert(0.93) hue-rotate(180deg)');
   });
 
   it('hidden-toolbar state uses no negative margin (offset reset at #viewerContainer)', () => {

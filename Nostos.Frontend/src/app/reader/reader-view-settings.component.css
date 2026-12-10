@@ -55,21 +55,55 @@
    touch floor); the panel owns only the row layout around them. */
 
 /* Text size: the two steps that used to sit in the toolbar next to PDF zoom,
-   where the same pair of glyphs meant two different things depending on format. */
+   where the same pair of glyphs meant two different things depending on format.
+   PDF zoom now draws minus/plus, so A−/A+ only ever means text size.
+
+   The steppers (text size, PDF zoom, rotation) sit on the same track as the
+   nostos-segmented rows around them: same ground, inset hairline, 3px inset and
+   option corner. As free-standing secondary buttons they were the only bordered
+   boxes in the panel, and on dark their control border read brighter than every
+   selected segment. They are actions, not a choice, so nothing in the track is
+   ever "selected"; hover and press are the segmented option's own. */
 .typo-steps {
+  box-sizing: border-box;
   display: flex;
-  align-items: center;
-  gap: 0.5rem;
+  align-items: stretch;
+  gap: 2px;
+  width: 100%;
+  padding: 3px;
+  background: var(--bg-hover);
+  border-radius: var(--radius-segment);
+  box-shadow: inset 0 0 0 1px var(--border-color);
 }
-/* The steps are appButton sm; only their minimum width is the panel's. */
-.typo-step {
-  min-width: 40px;
+/* The steps are appButton ghost; the track decides their size and corner. */
+.typo-steps .typo-step {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 26px;
+  padding-inline: 8px;
+  border-radius: var(--radius-segment-option);
+  color: var(--color-text-light);
+  font-size: 0.8rem;
+}
+.typo-steps .typo-step:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-text-main) 8%, transparent);
+  color: var(--color-text-main);
+}
+.typo-steps .typo-step:active:not(:disabled) {
+  background: color-mix(in srgb, var(--color-text-main) 12%, transparent);
+}
+.typo-steps .typo-step:focus-visible {
+  outline-offset: -2px;
 }
 .typo-step-value {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   min-width: 48px;
-  text-align: center;
-  font-size: 0.8125rem;
-  color: var(--color-text-muted);
+  font-size: 0.8rem;
+  font-weight: var(--fw-medium);
+  color: var(--color-text-main);
   font-variant-numeric: tabular-nums;
 }
 
@@ -78,10 +112,19 @@
   color: var(--color-text-muted);
 }
 
+/* On touch the TRACK is the 44px rung, as in nostos-segmented: each step
+   fills it less the 3px inset, so a stepper row and a segmented row are the
+   same height and the panel keeps its phone budget. */
+@media (pointer: coarse), (hover: none) {
+  .typo-steps .typo-step,
+  .typo-step-value {
+    min-height: calc(var(--control-h-touch) - 6px);
+  }
+}
+
 @media (max-width: 768px) {
-  /* Phone hit areas follow the shared touch floor. The typography choices are
-     nostos-segmented, which carries its own floor. */
-  .typo-step,
+  /* Phone hit areas follow the shared touch floor. The typography choices and
+     the steppers sit on the segmented track, which carries its own floor. */
   .typo-reset {
     min-height: var(--control-h-touch);
   }
@@ -102,10 +145,6 @@
     gap: 0.25rem;
   }
 
-  .typo-steps > * {
-    flex: 1 1 0;
-    min-width: 0;
-  }
 }
 
 @media (min-width: 360px) and (max-width: 480px) {

@@ -430,6 +430,39 @@ describe('ReaderNotesPanel (#1607)', () => {
 
   afterEach(() => TestBed.resetTestingModule());
 
+  it('folds the quick note to one row until it is wanted, and back after a save', async () => {
+    fixture.componentRef.setInput('open', true);
+    fixture.componentRef.setInput('fileType', 'epub');
+    fixture.detectChanges();
+    const panel = fixture.nativeElement.querySelector('.notes-panel') as HTMLElement;
+
+    expect(panel.querySelector('app-note-composer')).toBeNull();
+    (panel.querySelector('[data-testid="quick-note-open"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(panel.querySelector('app-note-composer')).not.toBeNull();
+
+    // Cancel folds an empty draft away.
+    (panel.querySelector('[data-testid="quick-note-cancel"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(panel.querySelector('app-note-composer')).toBeNull();
+
+    // A draft keeps it open (no Cancel to lose it); a finished save folds it.
+    fixture.componentRef.setInput('quickNoteContent', 'A thought');
+    fixture.componentRef.setInput('quickNoteReady', true);
+    fixture.detectChanges();
+    expect(panel.querySelector('app-note-composer')).not.toBeNull();
+    expect(panel.querySelector('[data-testid="quick-note-cancel"]')).toBeNull();
+    fixture.componentRef.setInput('quickNoteSaving', true);
+    fixture.detectChanges();
+    fixture.componentRef.setInput('quickNoteContent', '');
+    fixture.componentRef.setInput('quickNoteReady', false);
+    fixture.componentRef.setInput('quickNoteSaving', false);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(panel.querySelector('app-note-composer')).toBeNull();
+  });
+
   it('lists this edition’s notes, the pens and the quick note', () => {
     fixture.componentRef.setInput('open', true);
     fixture.componentRef.setInput('fileType', 'epub');

@@ -106,7 +106,7 @@
   border-top-color: var(--color-text-muted);
   border-radius: var(--radius-round);
   animation:
-    read-aloud-buffering-reveal 0.2s ease-out,
+    read-aloud-buffering-reveal var(--motion-base) var(--ease-out),
     read-aloud-buffering 0.9s linear infinite;
 }
 

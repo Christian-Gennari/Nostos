@@ -66,7 +66,7 @@
 }
 .reader-book-title {
   margin: 0;
-  font-family: 'Newsreader', serif;
+  font-family: var(--font-reading);
   font-size: 1.05rem;
   font-weight: var(--fw-medium);
   letter-spacing: -0.01em;
@@ -804,7 +804,7 @@
   background: var(--bg-surface);
   color: var(--color-text-main);
   box-shadow: var(--shadow-sm);
-  font-family: 'Hanken Grotesk', sans-serif;
+  font-family: var(--font-ui);
   font-size: 0.8rem;
   white-space: nowrap;
 }
@@ -831,7 +831,7 @@
 }
 
 .passage-pill-text strong {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .passage-pill-hint {
