@@ -311,6 +311,20 @@ describe('ReaderShell header tools', () => {
     expect(document.querySelector('[data-testid="listen-dialog"]')).toBeNull();
   });
 
+  it('names the search shortcut under Search in book on a keyboard layout only', async () => {
+    const fixture = await render(pdfWithAudiobook);
+    const shell = fixture.componentInstance;
+    vi.spyOn(shell, 'canSearch').mockReturnValue(true);
+
+    shell.dockedLayout.set(false);
+    expect(shell.searchHint()).toMatch(/^Shortcut (⌘F|Ctrl\+F)$/);
+    shell.dockedLayout.set(true);
+    expect(shell.searchHint()).toBeNull();
+
+    (shell.canSearch as unknown as ReturnType<typeof vi.fn>).mockReturnValue(false);
+    expect(shell.searchHint()).toBe('Available once the book has opened');
+  });
+
   it('keeps search visible but disabled until the reader can search', async () => {
     const fixture = await render();
     openMore(fixture);

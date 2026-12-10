@@ -17,36 +17,61 @@
   />
   }
 
-  <div class="quick-note">
-    <div class="input-wrapper">
-      <app-note-composer
-        [words]="quickNoteContent()"
-        (wordsChange)="quickNoteWordsChange.emit($event)"
-        [topics]="quickNoteTopics()"
-        (topicsChange)="quickNoteTopicsChange.emit($event)"
-        ariaLabel="Quick note"
-        testId="quick-note-input"
-        [rows]="2"
-        (submitted)="quickNoteSave.emit()"
-      />
-    </div>
-    <div class="quick-actions">
-      @if (quickNotePinnedTime(); as time) {
-      <!-- The audio moment this draft will be saved at (issue #906). The
-           row's height comes from Save, so showing it moves nothing. -->
-      <span class="quick-note-time" data-testid="quick-note-time">at {{ time }}</span>
-      }
-      <button
-        appButton
-        type="button"
-        variant="primary"
-        (click)="quickNoteSave.emit()"
-        [disabled]="!quickNoteReady() || quickNoteSaving()"
-        [busy]="quickNoteSaving()"
-      >
-        {{ quickNoteSaving() ? 'Saving…' : 'Save' }}
-      </button>
-    </div>
+  <div class="quick-note" [class.is-collapsed]="!composerExpanded()">
+    @if (composerExpanded()) {
+      <div class="input-wrapper">
+        <app-note-composer
+          #quickComposer
+          [words]="quickNoteContent()"
+          (wordsChange)="quickNoteWordsChange.emit($event)"
+          [topics]="quickNoteTopics()"
+          (topicsChange)="quickNoteTopicsChange.emit($event)"
+          ariaLabel="Quick note"
+          testId="quick-note-input"
+          [rows]="2"
+          (submitted)="quickNoteSave.emit()"
+        />
+      </div>
+      <div class="quick-actions">
+        @if (quickNotePinnedTime(); as time) {
+        <!-- The audio moment this draft will be saved at (issue #906). The
+             row's height comes from Save, so showing it moves nothing. -->
+        <span class="quick-note-time" data-testid="quick-note-time">at {{ time }}</span>
+        }
+        @if (!quickNoteReady()) {
+        <button
+          appButton
+          type="button"
+          variant="ghost"
+          data-testid="quick-note-cancel"
+          (click)="composerOpen.set(false)"
+        >Cancel</button>
+        }
+        <button
+          appButton
+          type="button"
+          variant="primary"
+          (click)="quickNoteSave.emit()"
+          [disabled]="!quickNoteReady() || quickNoteSaving()"
+          [busy]="quickNoteSaving()"
+        >
+          {{ quickNoteSaving() ? 'Saving…' : 'Save' }}
+        </button>
+      </div>
+    } @else {
+    <!-- Collapsed until it is wanted, so a phone shows the notes first, not
+         a third of a screen of empty box. It is drawn as the field it opens
+         into, so it reads as "type here", not as one more button. -->
+    <button
+      type="button"
+      class="quick-note-open"
+      data-testid="quick-note-open"
+      (click)="openComposer()"
+    >
+      <nostos-icon name="pencil-simple" [size]="16" aria-hidden="true" />
+      <span>Add a note…</span>
+    </button>
+    }
   </div>
 
   <div class="notes-list">
@@ -84,7 +109,7 @@
       compact
       concept="note"
       message="No notes yet."
-      detail="Highlight text or use the box above to add one."
+      detail="Highlight text, or use Add a note above."
     />
     }
     }

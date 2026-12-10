@@ -1085,8 +1085,13 @@ describe('ReaderShell shared save and load ownership (#479)', () => {
       (fixture.nativeElement.querySelector('[data-testid="quick-note-time"]') as HTMLElement | null)
         ?.textContent?.trim() ?? null;
 
+    // The quick note starts folded to one row; opening it shows the field,
+    // an empty-draft Cancel and Save, and no Timestamp control.
+    expect(fixture.nativeElement.querySelector('.quick-actions')).toBeNull();
+    (fixture.nativeElement.querySelector('[data-testid="quick-note-open"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.quick-actions').textContent).not.toContain('Timestamp');
-    expect(fixture.nativeElement.querySelectorAll('.quick-actions button').length).toBe(1);
+    expect(fixture.nativeElement.querySelectorAll('.quick-actions button').length).toBe(2);
     expect(pinnedTime()).toBeNull();
 
     // Started at 12:34; playback (and a seek) carry on while the user types.
@@ -2449,6 +2454,11 @@ describe('ReaderShell UI kit migration (#362)', () => {
     const component = fixture.componentInstance;
     component.notesOpen.set(true);
     await mountReader(fixture);
+    // The quick note folds to one row until it is opened; open it (before the
+    // View settings popover, which a click elsewhere dismisses) so its Save is
+    // part of the inventory.
+    render();
+    (fixture.nativeElement.querySelector('[data-testid="quick-note-open"]') as HTMLButtonElement).click();
     component.typoOpen.set(true);
     component.pendingSelectionText.set('Sing, goddess, the anger of Peleus son Achilles.');
     render();

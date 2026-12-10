@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { ButtonComponent } from '../ui/button/button.component';
 import { EmptyStateComponent } from '../ui/empty-state/empty-state.component';
 import { IconButtonComponent } from '../ui/icon-button/icon-button.component';
@@ -83,6 +83,34 @@ export class ReaderNotesPanel {
   readonly edit = output<NoteItemEdit>();
   readonly delete = output<string>();
   readonly jump = output<Note>();
+
+  /**
+   * The quick note opens on demand. On a phone the always-open box (pens,
+   * field, topic pill, Save) filled about a third of the screen before the
+   * first note. It stays open while a draft exists or a save is running, so a
+   * half-written thought is never hidden, and folds away again once a save
+   * has gone through.
+   */
+  readonly composerOpen = signal(false);
+  readonly composerExpanded = computed(
+    () => this.composerOpen() || this.quickNoteReady() || this.quickNoteSaving(),
+  );
+  private readonly quickComposer = viewChild<NoteComposerComponent>('quickComposer');
+
+  constructor() {
+    let wasSaving = false;
+    effect(() => {
+      const saving = this.quickNoteSaving();
+      if (wasSaving && !saving && !untracked(this.quickNoteReady)) this.composerOpen.set(false);
+      wasSaving = saving;
+    });
+  }
+
+  openComposer(): void {
+    this.composerOpen.set(true);
+    // The field exists after this change detection pass.
+    setTimeout(() => this.quickComposer()?.focus());
+  }
 
   readonly topics = this.brain.topics;
   readonly topicMap = this.brain.lookup;

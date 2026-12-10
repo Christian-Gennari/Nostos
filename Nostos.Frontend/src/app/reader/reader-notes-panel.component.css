@@ -44,6 +44,46 @@
   flex-shrink: 0;
 }
 /* The field and its topic pills are the note composer (ui/note-composer). */
+.quick-note.is-collapsed {
+  padding-block: 0.75rem;
+}
+/* The collapsed quick note: the composer's own field (border, corner,
+   surface) at one line, with its placeholder voice, so it reads as the place
+   to type rather than as one more button. */
+.quick-note-open {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: var(--control-h-field);
+  padding: 0 0.75rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-field);
+  background: var(--bg-surface);
+  /* Light ink, not the placeholder grey: this is a label a reader must find
+     (4.5:1), not hint text inside a field they are already in. */
+  color: var(--color-text-light);
+  font: inherit;
+  font-size: 0.9rem;
+  text-align: left;
+  cursor: text;
+  transition:
+    border-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
+}
+.quick-note-open:hover {
+  border-color: color-mix(in srgb, var(--color-text-main) 24%, transparent);
+  color: var(--color-text-muted);
+}
+.quick-note-open:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: 2px;
+}
+@media (max-width: 768px) {
+  .quick-note-open {
+    min-height: var(--control-h-touch);
+  }
+}
 .quick-actions {
   display: flex;
   align-items: center;

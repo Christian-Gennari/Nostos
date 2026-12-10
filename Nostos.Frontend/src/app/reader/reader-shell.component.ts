@@ -132,6 +132,7 @@ import {
   ReadAloudStatus,
 } from '../core/services/read-aloud.service';
 import { firstValueFrom } from 'rxjs';
+import { isApplePlatform } from '../core/platform';
 
 const READ_ALOUD_VOICE_KEY = 'nostos.readAloud.voice';
 
@@ -424,6 +425,19 @@ export class ReaderShell implements OnInit, OnDestroy {
   dockedLayout = signal(this.dockQuery?.matches ?? true);
   private readonly onDockQueryChange = (event: MediaQueryListEvent) =>
     this.dockedLayout.set(event.matches);
+
+  /**
+   * The More menu's hint under Search in book. Search stays behind More (the
+   * header is four tools at every width), so on a keyboard device the hint
+   * names the shortcut that skips the menu. Touch layouts have no shortcut to
+   * name and show no hint; before the book can search, the hint says why the
+   * item is disabled.
+   */
+  searchHint(): string | null {
+    if (!this.canSearch()) return 'Available once the book has opened';
+    if (this.dockedLayout()) return null;
+    return isApplePlatform() ? 'Shortcut ⌘F' : 'Shortcut Ctrl+F';
+  }
 
   /** Where the captured selection sits; null docks the menu. */
   selectionAnchor = signal<SelectionAnchor | null>(null);

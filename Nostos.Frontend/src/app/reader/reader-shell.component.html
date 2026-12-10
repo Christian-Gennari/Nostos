@@ -131,7 +131,7 @@
         nostosMenuItem
         icon="magnifying-glass"
         [disabled]="!canSearch()"
-        [hint]="canSearch() ? null : 'Available once the book has opened'"
+        [hint]="searchHint()"
         (triggered)="fromMoreMenu(openSearch)"
         data-testid="reader-search-toggle"
       >Search in book</button>
