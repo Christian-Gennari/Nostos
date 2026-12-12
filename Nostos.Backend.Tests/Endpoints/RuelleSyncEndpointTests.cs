@@ -461,6 +461,63 @@ public sealed class RuelleSyncEndpointTests : IClassFixture<LibraryEndpointFacto
     }
 
     [Fact]
+    public async Task Progress_sync_applies_reading_status_set_on_the_kobo()
+    {
+        var token = await PairRuelleDeviceAsync("Kobo Status Reader");
+        var authed = AuthedClient(token);
+        var book = await CreateBookAsync("Status Book", "Author S");
+        var id = book.Id.ToString("D");
+
+        async Task PushAsync(string status, double percent, string locator, int minutes)
+        {
+            var resp = await authed.PostAsJsonAsync("/ruelle/v1/progress/sync", new
+            {
+                since = (string?)null,
+                entries = new object[]
+                {
+                    new
+                    {
+                        book_id = id,
+                        locator,
+                        percent,
+                        reading_status = status,
+                        updated_at = DateTime.UtcNow.AddMinutes(minutes).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"),
+                    },
+                },
+            });
+            resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        async Task<ReadingProgress> ProgressAsync()
+        {
+            using var scope = _factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+            var row = await db.Books.AsNoTracking().SingleAsync(b => b.Id == book.Id);
+            return row.Progress;
+        }
+
+        await PushAsync("finished", 100, "epubcfi(/6/10!/4/4,/1:0)", 1);
+        var finished = await ProgressAsync();
+        finished.FinishedAt.Should().NotBeNull();
+        finished.ProgressPercent.Should().Be(100);
+
+        await PushAsync("reading", 99, "epubcfi(/6/10!/4/4,/1:0)", 2);
+        var reading = await ProgressAsync();
+        reading.FinishedAt.Should().BeNull();
+        reading.ProgressPercent.Should().Be(99);
+
+        await PushAsync("unread", 0, "", 3);
+        var reset = await ProgressAsync();
+        reset.LastLocation.Should().BeNull();
+        reset.ProgressPercent.Should().Be(0);
+        reset.FinishedAt.Should().BeNull();
+        reset.LastReadAt.Should().BeNull();
+
+        var library = await LibraryEntryAsync(authed, book.Id);
+        library.GetProperty("reading_status").GetString().Should().Be("unread");
+    }
+
+    [Fact]
     public async Task PairingAndDeviceList_DistinguishRuelleAndCarrelCompanions()
     {
         // Ruelle pairing tags companion = "ruelle" even with a generic device name
