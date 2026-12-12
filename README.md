@@ -20,16 +20,24 @@
 <hr>
 
 <div align="center">
-  <a href="https://nostos.page/#film">
-    <img
-      width="2880"
-      height="1620"
-      alt="Nostos Launch Film — A home for your reading life"
-      src="docs/screenshots/promo-poster.png"
-    />
-  </a>
-  <p><em>Watch the launch film on <a href="https://nostos.page/#film">nostos.page</a></em></p>
+  <img width="960" height="600" alt="Nostos Writing Studio: typing @ finds a kept passage and inserts it with its source" src="docs/screenshots/citation.gif" />
+  <p><em>Type <code>@</code> and a passage you kept arrives in your draft with its source. <a href="https://nostos.page/#film">Watch the 1-minute film</a>.</em></p>
 </div>
+
+## Quick start
+
+```bash
+docker run -d --name nostos -p 5099:8080 -v nostos-data:/data --restart unless-stopped ghcr.io/christian-gennari/nostos:latest
+```
+
+Open **http://localhost:5099**. One container, SQLite inside, no account, about 110–125 MB of RAM when idle. `amd64` and `arm64`. See [Getting started](#getting-started) for Compose, updates and mounting the books you already have.
+
+- **Keep your files where they are:** read a folder that Audiobookshelf or Kavita already serves, read-only ([External media](docs/external-media.md)).
+- **Bring a Calibre library:** import it with its details ([Calibre import](docs/calibre-import.md)).
+- **Listen inside the ebook:** play the audiobook edition while you read ([Read along](docs/read-along.md)).
+- **Ask your AI app:** a built-in MCP server lets it search your highlights and quote them with citations.
+
+---
 
 ## What is Nostos?
  
@@ -45,6 +53,14 @@
  It is deliberately quiet. There are no social feeds, streaks or engagement mechanics. The optional assistant stays out of the way until you ask for it.
  
  You can use the hosted service, [Nostos Cloud](https://nostos.page), or run it yourself. This repository is the complete, open-source **SelfHosted** app.
+
+### Who it is for, and who it is not
+
+Nostos is for **one person** who keeps what they read so they can use it later, in something they write. It is not a household media server.
+
+- **No user accounts on SelfHosted.** Keep it on your home network or behind a VPN. If several people need their own shelves, progress and Kobo sync, [Kavita](https://github.com/Kareadita/Kavita), [Audiobookshelf](https://github.com/advplyr/audiobookshelf), [Calibre-Web](https://github.com/janeczku/calibre-web) or [Grimmory](https://github.com/grimmory-tools/grimmory) are built for that.
+- **Highlights from a Kobo, KOReader or Kindle are imported, not live-synced.** Nostos does not push books to a device, though it serves OPDS.
+- **It runs happily beside them.** Mount the folder another app already serves at `/external/media` (read-only) and Nostos reads it in place without copying or changing a file. See [the comparison](https://nostos.page/journal/self-hosted-ebook-and-audiobook-libraries-compared/).
 
 ---
 
@@ -84,7 +100,7 @@ The Brain is where notes from different books meet.
 - **Back to the source:** every topic leads back to the notes, passages and books behind it, and can carry your own words.
 
 <div align="center">
-  <img width="3800" height="1820" alt="Nostos Brain topic map with a selected topic" src="docs/screenshots/brain-graph.png" />
+  <img width="960" height="600" alt="Nostos topic map: find a topic, see what it connects to, and open its notes" src="docs/screenshots/topic-map.gif" />
 </div>
 
 ### Writing Studio
@@ -144,10 +160,6 @@ Use the AI app you already pay for with your library. Make an access token in **
 
 ## Getting started
 
-### Nostos Cloud
-
-The easiest way to start: **[get started at nostos.page](https://nostos.page/start)** and see [plans and pricing](https://nostos.page/pricing).
-
 ### Self-host with Docker
  
  ```bash
@@ -174,6 +186,10 @@ The easiest way to start: **[get started at nostos.page](https://nostos.page/sta
 - **Coming from an older image?** Older images kept the key ring inside the container. Copy it into `/data/keys` before you replace the container, or re-enter your AI keys afterwards.
 
 The [self-hosting docs](https://docs.nostos.page/get-started/quickstart/) cover requirements, reverse proxies, backups and updates.
+
+### Nostos Cloud
+
+Prefer not to run a server? The hosted version of the same app: **[get started at nostos.page](https://nostos.page/start)** and see [plans and pricing](https://nostos.page/pricing).
 
 ### Run from source
 
