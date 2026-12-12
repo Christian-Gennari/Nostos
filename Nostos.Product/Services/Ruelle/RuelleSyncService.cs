@@ -493,6 +493,18 @@ public sealed class RuelleSyncService(
                 var incomingUpdatedAt = ParseOptionalIsoUtc(entry.UpdatedAt) ?? now;
                 if (book.Progress.LastReadAt is null || incomingUpdatedAt >= book.Progress.LastReadAt.Value)
                 {
+                    // Marked "Not started" on the Kobo: the same canonical reset
+                    // as Start over in Nostos, so the book is back on the Not
+                    // started shelf and no longer finished.
+                    if (string.Equals(entry.ReadingStatus, "unread", StringComparison.OrdinalIgnoreCase))
+                    {
+                        book.Progress.LastLocation = null;
+                        book.Progress.ProgressPercent = 0;
+                        book.Progress.FinishedAt = null;
+                        book.Progress.LastReadAt = null;
+                        continue;
+                    }
+
                     var clampedPercent = Math.Clamp((int)Math.Round(entry.Percent), 0, 100);
                     book.Progress.LastLocation = entry.Locator;
                     book.Progress.ProgressPercent = clampedPercent;
