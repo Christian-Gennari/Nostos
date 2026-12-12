@@ -172,6 +172,14 @@
   color: var(--color-brand-accent);
 }
 
+/* A phone header has no room for the clock time: it pushed the title out and
+   was itself cut off. "Saved" alone says what matters. */
+@media (max-width: 600px) {
+  .header-save-time {
+    display: none;
+  }
+}
+
 .doc-actions {
   display: flex;
   align-items: center;
