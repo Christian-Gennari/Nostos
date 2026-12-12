@@ -165,3 +165,12 @@ internal sealed class CarrelSyncStateModelConfiguration : IEntityTypeConfigurati
         });
     }
 }
+
+internal sealed class RuelleBookFileHashModelConfiguration : IEntityTypeConfiguration<RuelleBookFileHashModel>
+{
+    public void Configure(EntityTypeBuilder<RuelleBookFileHashModel> builder)
+    {
+        builder.HasKey(h => h.BookId);
+        builder.Property(h => h.BookId).ValueGeneratedNever();
+    }
+}

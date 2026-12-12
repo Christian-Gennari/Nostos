@@ -131,6 +131,10 @@ public class NostosDbContext : DbContext
     public DbSet<CarrelLibraryItemModel> CarrelLibraryItems => Set<CarrelLibraryItemModel>();
     public DbSet<CarrelSyncStateModel> CarrelSyncStates => Set<CarrelSyncStateModel>();
 
+    // Ruelle library feed: cached SHA-256 of each book file, keyed by the
+    // storage identity it was computed from. Derived; never portable.
+    public DbSet<RuelleBookFileHashModel> RuelleBookFileHashes => Set<RuelleBookFileHashModel>();
+
     public override int SaveChanges(bool acceptAllChangesOnSuccess) =>
         _savePipeline.SaveChanges(this, acceptAllChangesOnSuccess, base.SaveChanges);
 
