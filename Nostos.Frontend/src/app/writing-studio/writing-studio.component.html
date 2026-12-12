@@ -78,7 +78,7 @@
             >{{ editorTitle() || item.name }}</button>
           }
           <span class="header-save-status" [class.is-saving]="saveStatus() === 'Saving…'">
-            {{ saveStatus() }}@if (saveStatus() === 'Saved' && (item.updatedAt | nostosDate: 'time'); as savedAt) { · {{ savedAt }}}
+            {{ saveStatus() }}@if (saveStatus() === 'Saved' && (item.updatedAt | nostosDate: 'time'); as savedAt) {<span class="header-save-time">&ngsp;· {{ savedAt }}</span>}
           </span>
         </div>
       } @else {
