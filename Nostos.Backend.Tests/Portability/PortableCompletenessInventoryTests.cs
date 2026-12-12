@@ -423,6 +423,9 @@ public sealed class PortableCompletenessInventoryTests
             ["CarrelSyncStateModel"] = ExcludedEntity(
                 "The Carrel Sync Protocol's opaque per-owner change cursors (WP8): local synchronization state, not user library content."),
 
+            ["RuelleBookFileHashModel"] = ExcludedEntity(
+                "The Ruelle library feed's cached SHA-256 of each book file, keyed by the storage length and entity tag it was computed from. Derived from the stored files and recomputed on demand; not user library content."),
+
             ["ProviderPreferenceModel"] = ExcludedEntity(
                 "Local provider enablement choices about which free sources this installation searches; host configuration rather than portable library content."),
 

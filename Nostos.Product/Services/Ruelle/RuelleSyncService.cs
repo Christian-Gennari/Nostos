@@ -32,6 +32,16 @@ public sealed class RuelleSyncService(
         "unknown",
     ];
 
+    /// <summary>
+    /// How long one library request may spend hashing book files whose
+    /// SHA-256 is not cached yet. Hashing reads the whole file from storage,
+    /// so a large uncached library would otherwise run past the gateway's
+    /// request timeout (HTTP 504). Books left over are listed with an empty
+    /// <c>file_sha256</c> (Ruelle then checks only the size) and are hashed by
+    /// a later request.
+    /// </summary>
+    internal static TimeSpan FileHashBudget { get; set; } = TimeSpan.FromSeconds(20);
+
     public async Task<RuelleLibrarySyncResponse> ListLibraryAsync(
         string ownerKey,
         string? since,
@@ -39,6 +49,8 @@ public sealed class RuelleSyncService(
     {
         var sinceUtc = ParseOptionalIsoUtc(since);
         await using var db = await directory.OpenOwnerAsync(ownerKey, ct);
+        var hashClock = System.Diagnostics.Stopwatch.StartNew();
+        var cachedHashes = await db.RuelleBookFileHashes.ToDictionaryAsync(h => h.BookId, ct);
 
         var books = await db.Books
             .AsNoTracking()
@@ -71,7 +83,8 @@ public sealed class RuelleSyncService(
                 {
                     fileSize = info.Length;
                     format = InferFormat(info.FileName);
-                    fileSha256 = await ComputeFileSha256Async(book.Id, ct);
+                    fileSha256 = await ResolveFileSha256Async(
+                        db, cachedHashes, book.Id, info, hashClock, ct);
                 }
             }
 
@@ -97,6 +110,7 @@ public sealed class RuelleSyncService(
                 Deleted: false));
         }
 
+        await db.SaveChangesAsync(ct);
         return new RuelleLibrarySyncResponse(result, FormatUtc(now));
     }
 
@@ -522,6 +536,50 @@ public sealed class RuelleSyncService(
         }
 
         return new RuelleProgressSyncResponse(entries, FormatUtc(now));
+    }
+
+    /// <summary>
+    /// The cached SHA-256 when it was computed from the file that is stored
+    /// now (same length and entity tag); otherwise hashes the file while the
+    /// request's hashing budget lasts and caches the result, or returns an
+    /// empty string once the budget is spent.
+    /// </summary>
+    private async Task<string> ResolveFileSha256Async(
+        NostosDbContext db,
+        Dictionary<Guid, RuelleBookFileHashModel> cachedHashes,
+        Guid bookId,
+        StoredAssetInfo info,
+        System.Diagnostics.Stopwatch hashClock,
+        CancellationToken ct)
+    {
+        var entityTag = info.EntityTag ?? string.Empty;
+        cachedHashes.TryGetValue(bookId, out var cached);
+        if (cached is not null
+            && cached.FileLength == info.Length
+            && string.Equals(cached.FileEntityTag, entityTag, StringComparison.Ordinal))
+        {
+            return cached.Sha256;
+        }
+
+        if (hashClock.Elapsed >= FileHashBudget)
+            return string.Empty;
+
+        var sha = await ComputeFileSha256Async(bookId, ct);
+        if (sha.Length == 0)
+            return string.Empty;
+
+        if (cached is null)
+        {
+            cached = new RuelleBookFileHashModel { BookId = bookId };
+            db.RuelleBookFileHashes.Add(cached);
+            cachedHashes[bookId] = cached;
+        }
+
+        cached.FileLength = info.Length;
+        cached.FileEntityTag = entityTag;
+        cached.Sha256 = sha;
+        cached.ComputedAtUtc = DateTime.UtcNow;
+        return sha;
     }
 
     private async Task<string> ComputeFileSha256Async(Guid bookId, CancellationToken ct)

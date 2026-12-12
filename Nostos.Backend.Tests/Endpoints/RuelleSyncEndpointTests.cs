@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Nostos.Backend.Data;
 using Nostos.Backend.Data.Models;
 using Nostos.Backend.Services;
+using Nostos.Backend.Services.Ruelle;
 using Nostos.Backend.Tests.Support;
 using Nostos.Shared.Dtos;
 using Xunit;
@@ -111,6 +112,88 @@ public sealed class RuelleSyncEndpointTests : IClassFixture<LibraryEndpointFacto
         rangeResp.StatusCode.Should().Be(HttpStatusCode.PartialContent);
         var tailBytes = await rangeResp.Content.ReadAsByteArrayAsync();
         tailBytes.Should().Equal(payload[16..]);
+    }
+
+    [Fact]
+    public async Task Library_caches_file_sha256_and_recomputes_it_when_the_stored_file_changes()
+    {
+        var token = await PairRuelleDeviceAsync("Kobo Hash Cache");
+        var authed = AuthedClient(token);
+        var book = await CreateBookAsync("Letters (Ruelle Hash Cache Test)", "Seneca");
+        var first = Encoding.UTF8.GetBytes("PK\x03\x04first-edition-bytes");
+        await StoreBookFileAsync(book.Id, first);
+
+        (await LibraryEntryAsync(authed, book.Id)).GetProperty("file_sha256").GetString()
+            .Should().Be(Convert.ToHexStringLower(SHA256.HashData(first)));
+
+        // A cached hash for the same stored file is served without rehashing.
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+            var row = await db.RuelleBookFileHashes.SingleAsync(h => h.BookId == book.Id);
+            row.FileLength.Should().Be(first.Length);
+            row.Sha256 = new string('a', 64);
+            await db.SaveChangesAsync();
+        }
+
+        (await LibraryEntryAsync(authed, book.Id)).GetProperty("file_sha256").GetString()
+            .Should().Be(new string('a', 64));
+
+        // Replacing the file changes its storage identity, so the stale row is recomputed.
+        var second = Encoding.UTF8.GetBytes("PK\x03\x04second-edition-bytes-longer");
+        await StoreBookFileAsync(book.Id, second);
+
+        var entry = await LibraryEntryAsync(authed, book.Id);
+        entry.GetProperty("file_size").GetInt64().Should().Be(second.Length);
+        entry.GetProperty("file_sha256").GetString()
+            .Should().Be(Convert.ToHexStringLower(SHA256.HashData(second)));
+    }
+
+    [Fact]
+    public async Task Library_lists_uncached_books_without_sha256_once_the_hash_budget_is_spent()
+    {
+        var token = await PairRuelleDeviceAsync("Kobo Hash Budget");
+        var authed = AuthedClient(token);
+        var book = await CreateBookAsync("Discourses (Ruelle Hash Budget Test)", "Epictetus");
+        var payload = Encoding.UTF8.GetBytes("PK\x03\x04budget-bytes");
+        await StoreBookFileAsync(book.Id, payload);
+
+        var budget = RuelleSyncService.FileHashBudget;
+        RuelleSyncService.FileHashBudget = TimeSpan.Zero;
+        try
+        {
+            var entry = await LibraryEntryAsync(authed, book.Id);
+            entry.GetProperty("file_size").GetInt64().Should().Be(payload.Length);
+            entry.GetProperty("file_sha256").GetString().Should().BeEmpty();
+        }
+        finally
+        {
+            RuelleSyncService.FileHashBudget = budget;
+        }
+
+        // The next request, with budget, hashes and caches it.
+        (await LibraryEntryAsync(authed, book.Id)).GetProperty("file_sha256").GetString()
+            .Should().Be(Convert.ToHexStringLower(SHA256.HashData(payload)));
+    }
+
+    private async Task StoreBookFileAsync(Guid bookId, byte[] payload)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var storage = scope.ServiceProvider.GetRequiredService<IBookAssetStorage>();
+        var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+        await using var ms = new MemoryStream(payload);
+        var savedName = await storage.SaveBookFileAsync(bookId, ms, "book.epub");
+        var row = await db.Books.SingleAsync(b => b.Id == bookId);
+        row.FileDetails.HasFile = true;
+        row.FileDetails.FileName = savedName;
+        await db.SaveChangesAsync();
+    }
+
+    private static async Task<JsonElement> LibraryEntryAsync(HttpClient authed, Guid bookId)
+    {
+        var lib = await authed.GetFromJsonAsync<JsonElement>("/ruelle/v1/library");
+        return lib.GetProperty("books").EnumerateArray()
+            .Single(b => b.GetProperty("book_id").GetString() == bookId.ToString("D"));
     }
 
     [Fact]

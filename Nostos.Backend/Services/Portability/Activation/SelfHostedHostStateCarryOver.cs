@@ -163,6 +163,10 @@ internal static class SelfHostedHostStateCarryOver
             typeof(CarrelSyncStateModel),
             HostStateCarryOverKind.Clear,
             "The Carrel change cursors (WP8) belong to the replaced feed generation. Clearing them makes every paired device pull the imported library from the start instead of being told only about changes after a cursor that no longer means anything."),
+        new(
+            typeof(RuelleBookFileHashModel),
+            HostStateCarryOverKind.Clear,
+            "The Ruelle file-hash cache describes the replaced generation's stored book files. It is derived, so it is cleared and rebuilt from the imported files on the next library request."),
     ];
 
     internal static IReadOnlyList<HostStateCarryOverDecision> CarryDecisions { get; } =
