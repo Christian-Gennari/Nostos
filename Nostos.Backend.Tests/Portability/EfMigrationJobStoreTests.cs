@@ -762,6 +762,70 @@ public sealed class EfMigrationJobStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Release_clears_the_matching_lease_despite_continuous_version_churn()
+    {
+        var path = NewDatabasePath();
+        var clock = new TestTimeProvider(T0);
+        var jobId = Guid.NewGuid();
+        var versionBumper = new VersionBumpingInterceptor(path, jobId);
+        await using var harness = new Harness(
+            path,
+            clock,
+            builder => builder.AddInterceptors(versionBumper));
+        await harness.InitializeAsync();
+
+        await harness.SeedJobAsync(
+            MigrationDirection.Import,
+            MigrationJobState.Preparing,
+            id: jobId);
+        var token = (await harness.Store.TryAcquireLeaseAsync(
+            jobId,
+            LeaseDuration,
+            CancellationToken.None))!;
+
+        versionBumper.Enabled = true;
+        await harness.Store.ReleaseLeaseAsync(jobId, token, CancellationToken.None);
+        versionBumper.Enabled = false;
+
+        var record = await harness.GetRecordAsync(jobId);
+        record.MigrationLeaseToken.Should().BeNull(
+            "concurrent upload version bumps must never leave an orphaned worker lease");
+        record.LeaseExpiresAtUtc.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TryAcquire_claims_an_unleased_job_despite_continuous_version_churn()
+    {
+        var path = NewDatabasePath();
+        var clock = new TestTimeProvider(T0);
+        var jobId = Guid.NewGuid();
+        var versionBumper = new VersionBumpingInterceptor(path, jobId);
+        await using var harness = new Harness(
+            path,
+            clock,
+            builder => builder.AddInterceptors(versionBumper));
+        await harness.InitializeAsync();
+
+        await harness.SeedJobAsync(
+            MigrationDirection.Import,
+            MigrationJobState.Preparing,
+            id: jobId);
+
+        versionBumper.Enabled = true;
+        var token = await harness.Store.TryAcquireLeaseAsync(
+            jobId,
+            LeaseDuration,
+            CancellationToken.None);
+        versionBumper.Enabled = false;
+
+        token.Should().NotBeNullOrEmpty(
+            "concurrent upload version bumps must not starve lease acquisition on an unleased job");
+        var record = await harness.GetRecordAsync(jobId);
+        record.MigrationLeaseToken.Should().Be(token);
+        record.LeaseExpiresAtUtc.Should().Be(T0.UtcDateTime.Add(LeaseDuration));
+    }
+
+    [Fact]
     public async Task Progress_updates_are_rejected_without_a_valid_unexpired_lease()
     {
         await using var harness = await NewHarnessAsync();
