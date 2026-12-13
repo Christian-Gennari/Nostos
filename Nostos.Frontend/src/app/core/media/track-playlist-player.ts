@@ -101,6 +101,10 @@ export class TrackPlaylistPlayer implements AudioPlayer {
   private loadedOnce = false;
   private disposed = false;
   private playbackRate = 1;
+  /** True once play() has been invoked for the current load. */
+  private playRequestedForLoad = false;
+  /** Bumped on each load/unload/error so a stale play() rejection is ignored. */
+  private loadGeneration = 0;
   /** Fetches the next track ahead of time; created when first needed. */
   private preloader: HTMLAudioElement | null = null;
   private preloadedIndex = -1;
@@ -190,6 +194,7 @@ export class TrackPlaylistPlayer implements AudioPlayer {
 
   pause(): this {
     this.wantPlaying = false;
+    this.playRequestedForLoad = false;
     this.audio.pause();
     // A pause requested mid-switch produces no element event to report it.
     if (this.reportedPlaying && (this.switching || this.audio.paused)) this.reportPaused();
@@ -206,7 +211,9 @@ export class TrackPlaylistPlayer implements AudioPlayer {
 
   unload(): void {
     this.disposed = true;
+    this.loadGeneration++;
     this.wantPlaying = false;
+    this.playRequestedForLoad = false;
     this.audio.removeEventListener('loadedmetadata', this.onLoadedMetadata);
     this.audio.removeEventListener('playing', this.onPlaying);
     this.audio.removeEventListener('pause', this.onPause);
@@ -217,10 +224,16 @@ export class TrackPlaylistPlayer implements AudioPlayer {
     this.audio.removeAttribute('src');
     this.audio.load();
     if (this.preloader) {
-      this.preloader.removeAttribute('src');
-      this.preloader.load();
+      this.clearPreloader();
       this.preloader = null;
     }
+  }
+
+  private clearPreloader(): void {
+    if (!this.preloader) return;
+    this.preloader.removeAttribute('src');
+    this.preloader.load();
+    this.preloadedIndex = -1;
   }
 
   /** Starts fetching the next track once the current one is within the lead of its end. */
@@ -256,15 +269,31 @@ export class TrackPlaylistPlayer implements AudioPlayer {
   }
 
   private load(index: number, offset: number): void {
+    this.loadGeneration++;
     this.switching = true;
     this.index = index;
     this.pendingOffset = offset;
+    this.playRequestedForLoad = false;
+    if (this.preloader && this.preloadedIndex !== index + 1) {
+      this.clearPreloader();
+    }
+    this.audio.defaultPlaybackRate = this.playbackRate;
     this.audio.src = this.tracks[index].url;
-    this.audio.load();
+    if (this.wantPlaying) {
+      // Setting src and calling play() synchronously — without calling load()
+      // first — keeps the element unpaused across track boundaries so mobile
+      // browsers do not suspend the background tab or defer metadata loading
+      // until the app returns to the foreground (issue #1903).
+      this.audio.playbackRate = this.playbackRate;
+      this.startElement(this.loadGeneration);
+    } else {
+      this.audio.load();
+    }
   }
 
   private handleLoadedMetadata(): void {
     if (this.disposed) return;
+    const gen = this.loadGeneration;
     const offset = this.pendingOffset ?? 0;
     this.pendingOffset = null;
     this.switching = false;
@@ -277,7 +306,10 @@ export class TrackPlaylistPlayer implements AudioPlayer {
       this.loadedOnce = true;
       this.callbacks.onload();
     }
-    if (this.wantPlaying) this.startElement();
+    if (this.disposed || gen !== this.loadGeneration) return;
+    if (this.wantPlaying && (!this.playRequestedForLoad || this.audio.paused)) {
+      this.startElement(gen);
+    }
   }
 
   private handlePlaying(): void {
@@ -311,12 +343,12 @@ export class TrackPlaylistPlayer implements AudioPlayer {
 
   private handleError(): void {
     if (this.disposed) return;
-    if (this.loadedOnce && !this.switching) {
-      // The stream of a track that had loaded died. Ask for it again right
-      // here; the place and the wish to play carry over. Should that request
-      // fail too, it fails while switching and is reported below. A failure
-      // where the last pickup resumed, with nothing played since, is the file
-      // itself (a damaged frame) and is reported too, not retried forever.
+    if (this.loadedOnce) {
+      // A track that had loaded died mid-stream, or the next track failed on
+      // its first fetch across a boundary (issue #1903). Ask for it again right
+      // here on the same element; the place and the wish to play carry over. A
+      // second failure at the same place — whether a failed retry or a damaged
+      // frame — is reported below instead of retrying forever.
       const offset = Math.max(0, this.position() - this.starts[this.index]);
       const last = this.lastPickup;
       if (!last || last.index !== this.index || Math.abs(offset - last.offset) >= 1) {
@@ -325,13 +357,17 @@ export class TrackPlaylistPlayer implements AudioPlayer {
         return;
       }
     }
+    this.loadGeneration++;
     this.lastPickup = null;
     this.switching = false;
-    this.pendingOffset = null;
     this.wantPlaying = false;
-    // The error is reported before the pause it causes, so the reader can tell
-    // a drop during playback (resume once the audio is back) from one while paused.
+    this.playRequestedForLoad = false;
+    // The error is reported before the pause it causes — and while pendingOffset
+    // is still readable — so the reader can capture the exact target position
+    // and tell a drop during playback (resume once the audio is back) from one while paused.
     this.callbacks.onloaderror();
+    if (this.disposed) return;
+    this.pendingOffset = null;
     this.reportPaused();
   }
 
@@ -341,13 +377,18 @@ export class TrackPlaylistPlayer implements AudioPlayer {
     this.callbacks.onpause();
   }
 
-  private startElement(): void {
+  private startElement(gen = this.loadGeneration): void {
+    this.playRequestedForLoad = true;
     const started = this.audio.play();
     // A rejected play() (autoplay policy, or a source swapped underneath it)
     // must not surface as an unhandled rejection.
     if (started && typeof started.catch === 'function') {
       started.catch(() => {
-        if (this.disposed || this.switching) return;
+        if (this.disposed || gen !== this.loadGeneration) return;
+        if (this.switching) {
+          this.playRequestedForLoad = false;
+          return;
+        }
         this.wantPlaying = false;
         this.reportPaused();
       });

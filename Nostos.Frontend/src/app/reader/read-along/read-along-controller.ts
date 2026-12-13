@@ -877,7 +877,7 @@ export class ReadAlongController implements OnDestroy {
 
   private handleLoadError(): void {
     if (this.playing() || this.wantAutoPlay) this.resumeAfterReload = true;
-    if (this.hasLoaded && this.resumeAt === null) this.resumeAt = this.currentTime();
+    if (this.hasLoaded && this.resumeAt === null) this.resumeAt = this.bestKnownPosition();
     this.playing.set(false);
     this.stopTicking();
     this.updateMediaSessionPlaybackState('paused');
@@ -931,6 +931,17 @@ export class ReadAlongController implements OnDestroy {
   private readPlayerPosition(): number | null {
     const position = this.player?.seek();
     return typeof position === 'number' && Number.isFinite(position) && position >= 0 ? position : null;
+  }
+
+  /** Best known book position without mutating the underlying player (used on error). */
+  private bestKnownPosition(): number {
+    const actual = this.readPlayerPosition();
+    const known = this.currentTime();
+    const lost =
+      (actual === null || actual < ReadAlongController.LOST_POSITION_MAX) &&
+      known > ReadAlongController.LOST_POSITION_MIN_KNOWN &&
+      (this.duration() <= 0 || known < this.duration() - 1);
+    return lost ? known : (actual ?? known);
   }
 
   private recoverLostPosition(): number | null {
