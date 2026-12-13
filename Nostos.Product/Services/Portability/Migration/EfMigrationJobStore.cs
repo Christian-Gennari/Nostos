@@ -306,38 +306,35 @@ public sealed class EfMigrationJobStore : IMigrationJobStore
                 "The lease duration must be positive.");
         }
 
-        for (var attempt = 1; attempt <= MaxGuardedMutationAttempts; attempt++)
-        {
-            var snapshot = await FindAsync(jobId, ct)
-                ?? throw MigrationJobStoreException.NotFound(jobId);
-            if (MigrationJobStateMachine.IsTerminal((MigrationJobState)snapshot.State))
-                return null;
+        // The predicate already fences on non-terminal state and an absent or
+        // expired lease, so a single atomic conditional update avoids starving
+        // acquisition against concurrent upload Version bumps (LockUploadJobAsync).
+        var now = UtcNow();
+        var token = NewLeaseToken();
+        var updated = await _db.MigrationJobRecords
+            .Where(j =>
+                j.Id == jobId
+                && j.State != (int)MigrationJobState.Completed
+                && j.State != (int)MigrationJobState.Failed
+                && j.State != (int)MigrationJobState.Cancelled
+                && j.State != (int)MigrationJobState.Expired
+                && (j.MigrationLeaseToken == null
+                    || j.LeaseExpiresAtUtc == null
+                    || j.LeaseExpiresAtUtc <= now))
+            .ExecuteUpdateAsync(
+                s => s
+                    .SetProperty(j => j.MigrationLeaseToken, token)
+                    .SetProperty(j => j.LeaseExpiresAtUtc, now.Add(leaseDuration))
+                    .SetProperty(j => j.HeartbeatAtUtc, now)
+                    .SetProperty(j => j.UpdatedAtUtc, now)
+                    .SetProperty(j => j.Version, j => j.Version + 1),
+                ct);
 
-            var now = UtcNow();
-            var token = NewLeaseToken();
-            var updated = await _db.MigrationJobRecords
-                .Where(j =>
-                    j.Id == jobId
-                    && j.State != (int)MigrationJobState.Completed
-                    && j.State != (int)MigrationJobState.Failed
-                    && j.State != (int)MigrationJobState.Cancelled
-                    && j.State != (int)MigrationJobState.Expired
-                    && j.Version == snapshot.Version
-                    && (j.MigrationLeaseToken == null
-                        || j.LeaseExpiresAtUtc == null
-                        || j.LeaseExpiresAtUtc <= now))
-                .ExecuteUpdateAsync(
-                    s => s
-                        .SetProperty(j => j.MigrationLeaseToken, token)
-                        .SetProperty(j => j.LeaseExpiresAtUtc, now.Add(leaseDuration))
-                        .SetProperty(j => j.HeartbeatAtUtc, now)
-                        .SetProperty(j => j.UpdatedAtUtc, now)
-                        .SetProperty(j => j.Version, j => j.Version + 1),
-                    ct);
+        if (updated == 1)
+            return token;
 
-            if (updated == 1)
-                return token;
-        }
+        if (!await _db.MigrationJobRecords.AsNoTracking().AnyAsync(j => j.Id == jobId, ct))
+            throw MigrationJobStoreException.NotFound(jobId);
 
         return null;
     }
@@ -513,40 +510,22 @@ public sealed class EfMigrationJobStore : IMigrationJobStore
     {
         ArgumentException.ThrowIfNullOrEmpty(leaseToken);
 
-        for (var attempt = 1; attempt <= MaxGuardedMutationAttempts; attempt++)
-        {
-            var snapshot = await FindAsync(jobId, ct);
-            if (snapshot is null)
-                return;
-
-            var now = UtcNow();
-            var updated = await _db.MigrationJobRecords
-                .Where(j =>
-                    j.Id == jobId
-                    && j.Version == snapshot.Version
-                    && j.MigrationLeaseToken == leaseToken)
-                .ExecuteUpdateAsync(
-                    s => s
-                        .SetProperty(j => j.MigrationLeaseToken, (string?)null)
-                        .SetProperty(j => j.LeaseExpiresAtUtc, (DateTime?)null)
-                        .SetProperty(j => j.UpdatedAtUtc, now)
-                        .SetProperty(j => j.Version, j => j.Version + 1),
-                    ct);
-
-            if (updated == 1)
-                return;
-
-            // A superseded or already-released token is a no-op, never an error.
-            if (!string.Equals(snapshot.MigrationLeaseToken, leaseToken, StringComparison.Ordinal))
-                return;
-
-            // Only version churn with an unchanged state/token may be retried.
-            if (await ClassifyGuardFailureAsync(jobId, snapshot, leaseToken, now, ct)
-                != GuardDisposition.Retry)
-            {
-                return;
-            }
-        }
+        // The lease token itself is the fencing guard: a single atomic update
+        // clears only our lease (leaving any successor untouched and treating
+        // unknown/stale tokens as a no-op) without risking silent exhaustion
+        // against concurrent upload Version bumps (LockUploadJobAsync).
+        var now = UtcNow();
+        await _db.MigrationJobRecords
+            .Where(j =>
+                j.Id == jobId
+                && j.MigrationLeaseToken == leaseToken)
+            .ExecuteUpdateAsync(
+                s => s
+                    .SetProperty(j => j.MigrationLeaseToken, (string?)null)
+                    .SetProperty(j => j.LeaseExpiresAtUtc, (DateTime?)null)
+                    .SetProperty(j => j.UpdatedAtUtc, now)
+                    .SetProperty(j => j.Version, j => j.Version + 1),
+                ct);
     }
 
     public async Task CancelAsync(
