@@ -1464,4 +1464,33 @@ describe('AudioReader recovers from a dropped connection (issue #1058)', () => {
 
     expect(mockPlayer(component)).toBe(fakePlayer);
   });
+
+  it('resumes at the player position when a background-throttled tick lags behind a track switch (issue #1903)', () => {
+    const fakePlayer = startPlaying();
+    // Simulate a backgrounded player advancing to track 2 (2600s) without the
+    // UI interval ticking past 2580s before the switch fails.
+    fakePlayer.seek(2600);
+    fakePlayer.config.onloaderror();
+
+    vi.advanceTimersByTime(AudioReader.RELOAD_DELAYS_MS[0]);
+    const reloaded = withPosition(mockPlayer(component));
+    reloaded.config.onload();
+
+    expect(reloaded.seek()).toBe(2600);
+    expect(component.currentTime()).toBe(2600);
+    expect(reloaded.play).toHaveBeenCalled();
+  });
+
+  it('keeps the known place on reload when a dead player reports 0:00', () => {
+    const fakePlayer = startPlaying();
+    fakePlayer.seek(0);
+    fakePlayer.config.onloaderror();
+
+    vi.advanceTimersByTime(AudioReader.RELOAD_DELAYS_MS[0]);
+    const reloaded = withPosition(mockPlayer(component));
+    reloaded.config.onload();
+
+    expect(reloaded.seek()).toBe(2580);
+    expect(component.currentTime()).toBe(2580);
+  });
 });

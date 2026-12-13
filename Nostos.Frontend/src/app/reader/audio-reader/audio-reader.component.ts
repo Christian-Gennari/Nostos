@@ -393,7 +393,7 @@ export class AudioReader implements OnDestroy, IReader {
    */
   private handleLoadError() {
     if (this.isPlaying()) this.resumeAfterReload = true;
-    if (this.hasLoaded && this.resumeAt === null) this.resumeAt = this.currentTime();
+    if (this.hasLoaded && this.resumeAt === null) this.resumeAt = this.bestKnownPosition();
     this.isPlaying.set(false);
     this.stopProgressTracking();
     this.updateMediaSessionPlaybackState('paused');
@@ -491,6 +491,18 @@ export class AudioReader implements OnDestroy, IReader {
   private readPlayerPosition(): number | null {
     const position = this.player?.seek();
     return typeof position === 'number' && Number.isFinite(position) && position >= 0 ? position : null;
+  }
+
+  /** Best known book position without mutating the underlying player (used on error). */
+  private bestKnownPosition(): number {
+    const actual = this.readPlayerPosition();
+    const known = this.currentTime();
+    const lost =
+      (actual === null || actual < AudioReader.LOST_POSITION_MAX) &&
+      known > AudioReader.LOST_POSITION_MIN_KNOWN &&
+      // Past the end the player legitimately starts over from the beginning.
+      known < this.duration() - 1;
+    return lost ? known : (actual ?? known);
   }
 
   /**

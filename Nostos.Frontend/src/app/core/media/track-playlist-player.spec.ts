@@ -6,7 +6,7 @@ import { TrackPlaylistPlayer } from './track-playlist-player';
  * `loadedmetadata`, and a track that runs out fires `pause` and then `ended`.
  */
 class FakeAudio extends EventTarget {
-  src = '';
+  private _src = '';
   preload = '';
   currentTime = 0;
   /** The loaded file's own length; NaN until its metadata is in. */
@@ -16,21 +16,44 @@ class FakeAudio extends EventTarget {
   playbackRate = 1;
   defaultPlaybackRate = 1;
   loads: string[] = [];
+  explicitLoadCalls = 0;
   playCalls = 0;
   failNextLoad = false;
+  failNextLoads = 0;
+  /** Optional custom play() rejection controls for testing async play() failures. */
+  nextPlayRejecter: ((err: Error) => void) | null = null;
+  deferNextPlayRejection = false;
 
-  load(): void {
-    if (!this.src) return;
-    this.loads.push(this.src);
-    this.paused = true;
+  get src(): string {
+    return this._src;
+  }
+
+  set src(value: string) {
+    this._src = value;
+    if (!value) return;
+    this.loads.push(value);
     this.ended = false;
     this.currentTime = 0;
     // A new source resets the rate to the default, as the real element does.
     this.playbackRate = this.defaultPlaybackRate;
   }
 
+  load(): void {
+    if (!this._src) return;
+    this.explicitLoadCalls++;
+    this.paused = true;
+    this.ended = false;
+    this.currentTime = 0;
+    this.playbackRate = this.defaultPlaybackRate;
+  }
+
   /** The browser finishes fetching the current source's metadata. */
   finishLoading(): void {
+    if (this.failNextLoads > 0) {
+      this.failNextLoads--;
+      this.dispatchEvent(new Event('error'));
+      return;
+    }
     if (this.failNextLoad) {
       this.failNextLoad = false;
       this.dispatchEvent(new Event('error'));
@@ -43,6 +66,12 @@ class FakeAudio extends EventTarget {
     this.playCalls++;
     this.paused = false;
     this.ended = false;
+    if (this.deferNextPlayRejection) {
+      this.deferNextPlayRejection = false;
+      return new Promise<void>((_, reject) => {
+        this.nextPlayRejecter = reject;
+      });
+    }
     this.dispatchEvent(new Event('playing'));
     return Promise.resolve();
   }
@@ -54,7 +83,7 @@ class FakeAudio extends EventTarget {
   }
 
   removeAttribute(name: string): void {
-    if (name === 'src') this.src = '';
+    if (name === 'src') this._src = '';
   }
 
   /**
@@ -163,24 +192,33 @@ describe('TrackPlaylistPlayer (multi-track audiobooks, issue #835)', () => {
     expect(player.seek()).toBe(0);
   });
 
-  it('moves to the next track when one runs out, on the same audio element', () => {
+  it('moves to the next track synchronously inside ended without calling load() (issue #1903)', () => {
     const { audio, events, player } = setup();
     audio.finishLoading();
+    player.rate(1.5);
     player.play();
     expect(events).toEqual(['load', 'play']);
+    const loadCallsBefore = audio.explicitLoadCalls;
 
     audio.currentTime = 100.02; // the file is a few ms longer than recorded
     expect(player.seek()).toBe(100); // never past the next track's start
     audio.runOut();
 
-    // No pause reported, no end reported: the book is still playing.
+    // No pause reported, no end reported: play() started synchronously inside
+    // ended so mobile browsers never see a paused element at the boundary.
     expect(events).toEqual(['load', 'play']);
     expect(player.playing()).toBe(true);
+    expect(audio.paused).toBe(false);
+    expect(audio.playCalls).toBe(2);
+    expect(audio.explicitLoadCalls).toBe(loadCallsBefore);
+    expect(audio.playbackRate).toBe(1.5);
     expect(audio.loads).toEqual(['/tracks/1', '/tracks/2']);
     expect(player.seek()).toBe(100);
 
+    // Metadata landing does not trigger a redundant play().
     audio.finishLoading();
     expect(audio.playCalls).toBe(2);
+    expect(audio.playbackRate).toBe(1.5);
     expect(events).toEqual(['load', 'play']);
   });
 
@@ -205,10 +243,12 @@ describe('TrackPlaylistPlayer (multi-track audiobooks, issue #835)', () => {
     audio.dispatchEvent(new Event('timeupdate'));
     expect(audios[1].loads).toEqual(['/tracks/2']);
 
-    // The hand-off still happens on the playing element.
+    // The hand-off still happens on the playing element, and the preloader
+    // releases its reference to the track URL being taken over.
     audio.runOut();
     expect(audio.loads).toEqual(['/tracks/1', '/tracks/2']);
     expect(player.trackIndex()).toBe(1);
+    expect(audios[1].src).toBe('');
   });
 
   it('fetches the track after that in turn, and nothing after the last one', () => {
@@ -312,17 +352,61 @@ describe('TrackPlaylistPlayer (multi-track audiobooks, issue #835)', () => {
     expect(audio.playbackRate).toBe(1.5);
   });
 
-  it('reports a track that cannot be loaded and stops', () => {
+  it('retries a track boundary failure once in place on the same element (issue #1903)', () => {
     const { audio, events, player } = setup();
     audio.finishLoading();
     player.play();
 
     audio.failNextLoad = true;
     audio.runOut();
-    audio.finishLoading();
+    audio.finishLoading(); // 1st attempt fails -> retried in place
 
+    expect(audio.loads).toEqual(['/tracks/1', '/tracks/2', '/tracks/2']);
+    expect(audio.paused).toBe(false);
+    expect(player.playing()).toBe(true);
+    expect(events).toEqual(['load', 'play']);
+
+    audio.finishLoading(); // 2nd attempt succeeds
+    expect(player.trackIndex()).toBe(1);
+    expect(player.playing()).toBe(true);
+    expect(events).toEqual(['load', 'play']);
+  });
+
+  it('reports a track that cannot be loaded after the in-place retry and stops', () => {
+    const { audio, events, player } = setup();
+    audio.finishLoading();
+    player.play();
+
+    audio.failNextLoads = 2;
+    audio.runOut();
+    audio.finishLoading(); // initial switch fails -> retried once
+    audio.finishLoading(); // retry fails too -> reported
+
+    expect(audio.loads).toEqual(['/tracks/1', '/tracks/2', '/tracks/2']);
     expect(events).toEqual(['load', 'play', 'loaderror', 'pause']);
     expect(player.playing()).toBe(false);
+  });
+
+  it('ignores a stale play() rejection from a failed track load after in-place retry', async () => {
+    const { audio, events, player } = setup();
+    audio.finishLoading();
+    player.play();
+
+    audio.deferNextPlayRejection = true;
+    audio.failNextLoad = true;
+    audio.runOut();
+    const rejectFirstPlay = audio.nextPlayRejecter!;
+
+    // First attempt errors and triggers an in-place retry on a new generation.
+    audio.finishLoading();
+    audio.finishLoading();
+
+    // The earlier load's play() promise settles with NotSupportedError afterward.
+    rejectFirstPlay(new Error('NotSupportedError'));
+    await Promise.resolve();
+
+    expect(player.playing()).toBe(true);
+    expect(events).toEqual(['load', 'play']);
   });
 
   it('asks again for a stream that died mid-track, on the same element and at the same place', () => {
