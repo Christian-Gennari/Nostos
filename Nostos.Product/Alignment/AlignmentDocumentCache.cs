@@ -11,7 +11,12 @@ namespace Nostos.Product.Alignment;
 public sealed record AlignmentDocumentSnapshot(
     BookTextExtractedDocument Document,
     string? Revision,
-    IReadOnlyDictionary<int, IReadOnlyList<BookTextRange>>? ReadingAids = null);
+    IReadOnlyDictionary<int, IReadOnlyList<BookTextRange>>? ReadingAids = null,
+    IReadOnlyList<EpubMediaOverlayCue>? MediaOverlays = null)
+{
+    public IReadOnlyList<EpubMediaOverlayCue>? EffectiveMediaOverlays =>
+        MediaOverlays ?? Document.MediaOverlays;
+}
 
 /// <summary>
 /// Supplies an extracted EPUB or PDF document and the storage revision
@@ -49,6 +54,7 @@ public sealed class AlignmentDocumentCache(
     private sealed record CacheEntry(
         BookTextExtractedDocument Document,
         IReadOnlyDictionary<int, IReadOnlyList<BookTextRange>>? ReadingAids,
+        IReadOnlyList<EpubMediaOverlayCue>? MediaOverlays,
         long Characters,
         LinkedListNode<string> Node);
 
@@ -119,7 +125,7 @@ public sealed class AlignmentDocumentCache(
                 order.AddFirst(cached.Node);
 
                 return new AlignmentDocumentSnapshot(
-                    cached.Document, revision, cached.ReadingAids);
+                    cached.Document, revision, cached.ReadingAids, cached.MediaOverlays);
             }
 
             var extension = extractor.Format switch
@@ -227,19 +233,20 @@ public sealed class AlignmentDocumentCache(
             }
 
             var characters = CountCharacters(document);
+            var mediaOverlays = document.MediaOverlays;
 
             if (revision is null ||
                 characters > options.MaxCachedCharacters)
             {
                 return new AlignmentDocumentSnapshot(
-                    document, revision, readingAids);
+                    document, revision, readingAids, mediaOverlays);
             }
 
             var node = order.AddFirst(revision);
 
             entries.Add(
                 revision,
-                new CacheEntry(document, readingAids, characters, node));
+                new CacheEntry(document, readingAids, mediaOverlays, characters, node));
 
             totalCharacters = checked(totalCharacters + characters);
 
@@ -255,7 +262,7 @@ public sealed class AlignmentDocumentCache(
             }
 
             return new AlignmentDocumentSnapshot(
-                document, revision, readingAids);
+                document, revision, readingAids, mediaOverlays);
         }
         finally
         {

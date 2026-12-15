@@ -436,10 +436,10 @@ describe('ReaderShell header tools', () => {
     cloudFixture.destroy();
   });
 
-  it('enables dense read-along text sync on EPUB (not PDF) when supportsBookSync is true and updates hints', async () => {
+  it('enables dense read-along text sync on EPUB and PDF when supportsBookSync is true and updates hints', async () => {
     capabilities = { ...selfHostedCapabilities, supportsBookSync: true };
     const selfHostedPdf = await render(pdfBook);
-    expect(selfHostedPdf.componentInstance.canSyncReadAlongText()).toBe(false);
+    expect(selfHostedPdf.componentInstance.canSyncReadAlongText()).toBe(true);
     selfHostedPdf.destroy();
 
     const selfHostedEpub = await render({

@@ -115,6 +115,7 @@ import { BrowserVoice } from './read-aloud/browser-voice';
 import { ReadAloudBarComponent } from './read-aloud/read-aloud-bar.component';
 import { ReadAlongBarComponent } from './read-along/read-along-bar.component';
 import { ReadAlongController } from './read-along/read-along-controller';
+import type { ReadAlongSyncAdapter } from './read-along/read-along-sync.types';
 import { ReaderViewSettings } from './reader-view-settings.component';
 import { ReaderPassageSheet } from './reader-passage-sheet.component';
 import { ReaderNotesPanel } from './reader-notes-panel.component';
@@ -315,7 +316,7 @@ export class ReaderShell implements OnInit, OnDestroy {
       }
     });
 
-    // Keep ReadAlongController bound to the open ebook so dense EPUB sync maps
+    // Keep ReadAlongController bound to the open ebook so dense sync maps
     // load automatically when the host advertises supportsBookSync and a map
     // is already prepared, and stay dark on hosts without book sync.
     effect(() => {
@@ -324,10 +325,10 @@ export class ReaderShell implements OnInit, OnDestroy {
       untracked(() => this.readAlong.bindTextBook(bookId, canSync));
     });
 
-    // Drive live EPUB sentence highlighting and auto page-turns from the active
-    // dense sync cue (#1843).
+    // Drive live sentence highlighting and auto page-turns from the active
+    // dense sync cue for both EPUB (#1843) and PDF (#1845).
     effect(() => {
-      const epub = this.fileType() === 'epub' ? this.epubReader() : undefined;
+      const sync = this.activeReadAlongSync();
       const active = this.readAlong.active();
       const hasCues = this.readAlong.hasSyncCues();
       const cue = this.readAlong.activeCue();
@@ -335,7 +336,6 @@ export class ReaderShell implements OnInit, OnDestroy {
       const returnTrigger = this.readAlong.returnToAudioTrigger();
 
       untracked(() => {
-        const sync = epub?.readAlongSync;
         if (!sync) return;
         if (!active || !hasCues) {
           sync.end();
@@ -350,8 +350,8 @@ export class ReaderShell implements OnInit, OnDestroy {
 
     // Manual page turns / TOC jumps detach auto-follow instead of pausing audio.
     effect(() => {
-      const epub = this.fileType() === 'epub' ? this.epubReader() : undefined;
-      const count = epub?.readAlongSync?.userMoved() ?? 0;
+      const sync = this.activeReadAlongSync();
+      const count = sync?.userMoved() ?? 0;
       untracked(() => {
         if (count === this.lastReadAlongUserMove) return;
         this.lastReadAlongUserMove = count;
@@ -705,13 +705,21 @@ export class ReaderShell implements OnInit, OnDestroy {
   );
 
   /**
-   * Dense audiobook-to-EPUB text sync is offered only on EPUBs when the server
-   * explicitly advertises `supportsBookSync: true`; hosts without it fail
-   * closed to Phase 1 companion playback + one-tap matching.
+   * Dense audiobook-to-ebook text sync is offered on EPUB and non-scanned PDF
+   * editions when the server explicitly advertises `supportsBookSync: true`;
+   * hosts without it fail closed to companion playback + one-tap matching.
    */
   readonly canSyncReadAlongText = computed(
-    () => this.fileType() === 'epub' && this.deploymentCapabilities.supportsBookSync(),
+    () =>
+      (this.fileType() === 'epub' || this.fileType() === 'pdf') &&
+      this.deploymentCapabilities.supportsBookSync(),
   );
+
+  private activeReadAlongSync(): ReadAlongSyncAdapter | undefined {
+    if (this.fileType() === 'epub') return this.epubReader()?.readAlongSync;
+    if (this.fileType() === 'pdf') return this.pdfReader()?.readAlongSync;
+    return undefined;
+  }
 
   /** What the Listen item offers: the paired audiobook, and read aloud when this device has a voice. */
   readonly listenHint = computed(() =>
@@ -797,9 +805,10 @@ export class ReaderShell implements OnInit, OnDestroy {
   }
 
   async playReadAlongFromHere(): Promise<void> {
-    if (this.fileType() === 'epub') {
+    const sync = this.activeReadAlongSync();
+    if (sync) {
       const cues = this.readAlong.syncMap()?.cues ?? [];
-      const cue = this.epubReader()?.readAlongSync?.cueAtVisiblePage(cues) ?? null;
+      const cue = sync.cueAtVisiblePage(cues);
       if (cue) {
         this.readAlong.seekToSyncedCue(cue);
         return;

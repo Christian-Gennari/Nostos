@@ -5,12 +5,20 @@ using HtmlAgilityPack;
 
 namespace Nostos.Product.BookText;
 
+internal sealed record EpubManifestItem(
+    string Id,
+    string Href,
+    string? MediaType,
+    string? MediaOverlay,
+    string? Properties);
+
 internal sealed record EpubSpineItem(
     int RawIndex,
     int? IndexedIndex,
     string IdRef,
     string? ItemId,
-    string? ResourceHref);
+    string? ResourceHref,
+    string? MediaOverlayId = null);
 
 internal readonly record struct EpubExtractedBlock<TNode>(
     TNode Node,
@@ -26,6 +34,7 @@ internal sealed class EpubPackage
         string packageDirectory,
         int? spineNodeIndex,
         IReadOnlyDictionary<string, string> manifest,
+        IReadOnlyDictionary<string, EpubManifestItem> manifestItemsById,
         IReadOnlyList<EpubSpineItem> rawSpineItems,
         IReadOnlyList<EpubSpineItem> indexedSpineItems)
     {
@@ -33,6 +42,7 @@ internal sealed class EpubPackage
         PackageDirectory = packageDirectory;
         SpineNodeIndex = spineNodeIndex;
         Manifest = manifest;
+        ManifestItemsById = manifestItemsById;
         RawSpineItems = rawSpineItems;
         _indexedSpineItems = indexedSpineItems;
     }
@@ -41,6 +51,7 @@ internal sealed class EpubPackage
     public string PackageDirectory { get; }
     public int? SpineNodeIndex { get; }
     public IReadOnlyDictionary<string, string> Manifest { get; }
+    public IReadOnlyDictionary<string, EpubManifestItem> ManifestItemsById { get; }
     public IReadOnlyList<EpubSpineItem> RawSpineItems { get; }
     public IReadOnlyList<EpubSpineItem> IndexedSpineItems => _indexedSpineItems;
 
@@ -68,19 +79,34 @@ internal sealed class EpubPackage
                 packageDirectory,
                 spineNodeIndex: null,
                 new Dictionary<string, string>(StringComparer.Ordinal),
+                new Dictionary<string, EpubManifestItem>(StringComparer.Ordinal),
                 [],
                 []);
         }
 
-        var manifest = root.Descendants()
+        var manifestItemsById = root.Descendants()
             .Where(item => item.Name.LocalName == "item"
                 && item.Attribute("id") is not null
                 && item.Attribute("href") is not null)
             .GroupBy(item => item.Attribute("id")!.Value, StringComparer.Ordinal)
             .ToDictionary(
                 group => group.Key,
-                group => group.First().Attribute("href")!.Value,
+                group =>
+                {
+                    var item = group.First();
+                    return new EpubManifestItem(
+                        item.Attribute("id")!.Value,
+                        item.Attribute("href")!.Value,
+                        item.Attribute("media-type")?.Value,
+                        item.Attribute("media-overlay")?.Value,
+                        item.Attribute("properties")?.Value);
+                },
                 StringComparer.Ordinal);
+
+        var manifest = manifestItemsById.ToDictionary(
+            pair => pair.Key,
+            pair => pair.Value.Href,
+            StringComparer.Ordinal);
 
         var spine = root.Elements().FirstOrDefault(element => element.Name.LocalName == "spine");
         var spineNodeIndex = spine is null
@@ -101,8 +127,13 @@ internal sealed class EpubPackage
                 string? href = !string.IsNullOrWhiteSpace(idRef) && manifest.TryGetValue(idRef, out var resolved)
                     ? resolved
                     : null;
+                string? mediaOverlay = !string.IsNullOrWhiteSpace(idRef) &&
+                    manifestItemsById.TryGetValue(idRef, out var manifestItem)
+                        ? manifestItem.MediaOverlay
+                        : null;
+                mediaOverlay ??= itemRef.Attribute("media-overlay")?.Value;
 
-                var entry = new EpubSpineItem(rawIndex++, assignedIndexed, idRef, itemId, href);
+                var entry = new EpubSpineItem(rawIndex++, assignedIndexed, idRef, itemId, href, mediaOverlay);
                 rawSpineItems.Add(entry);
                 if (assignedIndexed is not null)
                     indexedSpineItems.Add(entry);
@@ -114,6 +145,7 @@ internal sealed class EpubPackage
             packageDirectory,
             spineNodeIndex,
             manifest,
+            manifestItemsById,
             rawSpineItems,
             indexedSpineItems);
     }

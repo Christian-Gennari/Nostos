@@ -15,7 +15,8 @@ public sealed record BookTextRange(int Start, int Length);
 /// </summary>
 public sealed record BookTextAnnotatedDocument(
     BookTextExtractedDocument Document,
-    IReadOnlyDictionary<int, IReadOnlyList<BookTextRange>> ReadingAids);
+    IReadOnlyDictionary<int, IReadOnlyList<BookTextRange>> ReadingAids,
+    IReadOnlyList<EpubMediaOverlayCue>? MediaOverlays = null);
 
 /// <summary>An extractor that can also report reading aids.</summary>
 public interface IBookTextReadingAidSource
@@ -38,7 +39,7 @@ public sealed class EpubBookTextExtractor : IBookTextExtractor, IBookTextReading
     {
         var readingAids = new Dictionary<int, IReadOnlyList<BookTextRange>>();
         var document = Extract(source, readingAids, ct);
-        return Task.FromResult(new BookTextAnnotatedDocument(document, readingAids));
+        return Task.FromResult(new BookTextAnnotatedDocument(document, readingAids, document.MediaOverlays));
     }
 
     private BookTextExtractedDocument Extract(
@@ -51,6 +52,9 @@ public sealed class EpubBookTextExtractor : IBookTextExtractor, IBookTextReading
 
         using var archive = new ZipArchive(source, ZipArchiveMode.Read, leaveOpen: true);
         var package = EpubPackage.Read(archive);
+        var hasMediaOverlays = package.IndexedSpineItems.Any(item =>
+            !string.IsNullOrWhiteSpace(item.MediaOverlayId));
+        var spineDocuments = new List<EpubSpineDocumentIndex>();
 
         var blocks = new List<BookTextArtifactBlock>();
         var order = 0;
@@ -64,8 +68,23 @@ public sealed class EpubBookTextExtractor : IBookTextExtractor, IBookTextReading
             if (entry is null) continue;
 
             var html = EpubContentHelper.CreateHtmlDocument();
-            using (var reader = new StreamReader(entry.Open(), detectEncodingFromByteOrderMarks: true))
-                html.Load(reader);
+            string? rawContent = null;
+            if (hasMediaOverlays)
+            {
+                using (var reader = new StreamReader(entry.Open(), detectEncodingFromByteOrderMarks: true))
+                    rawContent = reader.ReadToEnd();
+                html.Load(new StringReader(rawContent));
+                spineDocuments.Add(new EpubSpineDocumentIndex(
+                    spineIndex,
+                    item.ResourceHref,
+                    EpubContentHelper.ResolvePath(package.PackageDirectory, item.ResourceHref),
+                    EpubMediaOverlayTextMap.Build(rawContent)));
+            }
+            else
+            {
+                using (var reader = new StreamReader(entry.Open(), detectEncodingFromByteOrderMarks: true))
+                    html.Load(reader);
+            }
 
             var body = EpubContentHelper.FindBody(html);
             var headingPath = new string?[6];
@@ -104,7 +123,11 @@ public sealed class EpubBookTextExtractor : IBookTextExtractor, IBookTextReading
             }
         }
 
-        return new BookTextExtractedDocument(Format, blocks);
+        IReadOnlyList<EpubMediaOverlayCue>? mediaOverlays = null;
+        if (hasMediaOverlays)
+            mediaOverlays = EpubMediaOverlayParser.Read(archive, package, spineDocuments);
+
+        return new BookTextExtractedDocument(Format, blocks, mediaOverlays);
     }
 
     /// <summary>

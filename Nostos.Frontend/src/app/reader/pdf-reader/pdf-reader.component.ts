@@ -45,6 +45,7 @@ import {
   mapPdfOutline,
 } from './pdf-document-helpers';
 import { PdfReadAloudBridge } from './pdf-read-aloud-bridge';
+import { PdfReadAlongSync } from './pdf-read-along-sync';
 import {
   DEFAULT_PDF_SCROLL_MODE,
   DEFAULT_PDF_ZOOM,
@@ -359,6 +360,26 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
    */
   readonly readAloud = this.readAloudBridge.readAloud;
 
+  /**
+   * Dense audiobook-to-PDF read-along. Shares {@link PdfReadAloud}'s pdf.js
+   * page-text reader, rectangle painter, and page-turn suppression.
+   */
+  readonly readAlongSync = new PdfReadAlongSync({
+    pageCount: () => this.totalPages,
+    currentPage: () => this.currentPage,
+    loadPage: (pageNumber) => this.readAloudBridge.loadPage(pageNumber),
+    goToPage: (pageNumber) => this.readAloudBridge.goToPageForReadAlong(pageNumber),
+    showMark: (pageNumber, rects) => this.readAloudBridge.showReadAlongMark(pageNumber, rects),
+    clearMark: () => this.readAloudBridge.clearReadAlongMark(),
+  });
+
+  private notifyReaderMoved(): void {
+    this.readAloudBridge.notifyUserMoved();
+    if (!this.readAloudBridge.isMoveInFlight()) {
+      this.readAlongSync.notifyUserMoved();
+    }
+  }
+
   private pendingGroundedSourcePage: number | null = null;
   private pageLabels = signal<(string | null)[]>([]);
   private sourcePageLabels = new Map<number, string>();
@@ -520,6 +541,7 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
     this.textCapability.set('unknown');
     this.pdfDocRef = null;
 
+    this.readAlongSync.end();
     this.readAloudBridge.reset();
 
     this.initialLoadComplete = false;
@@ -607,7 +629,7 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
       // The pager and the contents list come through here, and set the page
       // before the viewer reports it, so `pageChange` would see no change.
       if (targetPage !== this.currentPage) {
-        this.readAloudBridge.notifyUserMoved();
+        this.notifyReaderMoved();
       }
       this.currentPage = targetPage;
       this.updateProgressState(targetPage);
@@ -826,7 +848,7 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
     if (newPage !== this.currentPage) {
       this.clearNativeSelection();
       this.highlightWarning.set(null);
-      this.readAloudBridge.notifyUserMoved();
+      this.notifyReaderMoved();
     }
     this.currentPage = newPage;
     this.updateProgressState(newPage);
@@ -1499,6 +1521,7 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
     if (this.destroyed) return;
     this.destroyed = true;
     this.timers.cancelAll();
+    this.readAlongSync.end();
     this.readAloudBridge.reset();
     this.searchController.reset();
     this.unregisterAssistantContext?.();

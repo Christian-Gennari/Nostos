@@ -95,7 +95,7 @@ export class ReadAlongController implements OnDestroy {
 
   /** Open ebook id bound by ReaderShell, if any. */
   readonly syncTextBookId = signal<string | null>(null);
-  /** True when the open ebook is an EPUB (dense sync target). */
+  /** True when the open ebook can be densely synced (EPUB or PDF). */
   readonly syncSupported = signal(false);
   /** Latest status returned by GET /sync/{audioBookId}/status. */
   readonly syncStatus = signal<BookSyncStatusDto | null>(null);
@@ -527,17 +527,18 @@ export class ReadAlongController implements OnDestroy {
 
   /**
    * Binds the open ebook context so Read-Along knows whether dense sentence
-   * sync is supported (EPUB) and which textBookId to pair with the active audio.
+   * sync is supported (EPUB or non-scanned PDF) and which textBookId to pair
+   * with the active audio.
    */
-  bindTextBook(textBookId: string | null, isEpub: boolean): void {
+  bindTextBook(textBookId: string | null, isSyncable: boolean): void {
     const prevId = this.syncTextBookId();
     const prevSupported = this.syncSupported();
-    if (prevId === textBookId && prevSupported === isEpub) return;
+    if (prevId === textBookId && prevSupported === isSyncable) return;
 
     this.syncTextBookId.set(textBookId);
-    this.syncSupported.set(isEpub);
+    this.syncSupported.set(isSyncable);
     this.resetSyncState();
-    if (this.active() && textBookId && isEpub) {
+    if (this.active() && textBookId && isSyncable) {
       this.refreshSyncStatus();
     }
   }
@@ -728,7 +729,7 @@ export class ReadAlongController implements OnDestroy {
         return 'Live text sync needs speech-to-text configured in Settings.';
       }
       if (code === 'sync_unsupported_format') {
-        return 'Live text sync is currently supported for EPUB editions.';
+        return 'Live text sync is supported for EPUB and PDF editions.';
       }
       if (body?.detail) {
         return body.detail;
