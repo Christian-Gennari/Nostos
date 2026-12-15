@@ -41,7 +41,7 @@
             [attr.aria-disabled]="row.current || busy() ? 'true' : null"
             [attr.aria-busy]="pendingKey() === row.key ? 'true' : null"
             [attr.aria-label]="row.current ? row.name + ', current location' : null"
-            [attr.cdkFocusInitial]="row.key === initialFocusKey() ? '' : null"
+            [attr.autofocus]="row.key === initialFocusKey() ? '' : null"
             (click)="chooseMove(row)"
             (keydown)="onMoveRowKeydown($event, row)"
           >

@@ -342,7 +342,10 @@ describe('BrainWritingHandoffComponent', () => {
     ).toBe(true);
 
     component.cancel();
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    const dialog = fixture.nativeElement.querySelector('.handoff-dialog') as HTMLDialogElement;
+    const event = new Event('cancel', { cancelable: true });
+    dialog.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
     expect(cancelled).not.toHaveBeenCalled();
     expect(fixture.nativeElement.querySelector('.handoff-dialog')).toBeTruthy();
 

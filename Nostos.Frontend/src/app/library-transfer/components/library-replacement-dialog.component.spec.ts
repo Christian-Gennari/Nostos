@@ -126,8 +126,9 @@ describe('LibraryReplacementDialogComponent', () => {
     await create();
 
     const card = fixture.nativeElement.querySelector('.replacement-dialog-card') as HTMLElement;
+    expect(card.tagName).toBe('DIALOG');
     expect(card.getAttribute('role')).toBe('alertdialog');
-    expect(card.getAttribute('aria-modal')).toBe('true');
+    expect(card.getAttribute('aria-modal')).toBeNull();
     expect(card.getAttribute('aria-labelledby')).toBe('replacement-dialog-title');
     expect(card.getAttribute('aria-describedby')).toBe('replacement-dialog-description');
     expect(card.querySelector('#replacement-dialog-title')?.textContent).toContain(
@@ -197,7 +198,7 @@ describe('LibraryReplacementDialogComponent', () => {
     expect(confirmed).toHaveBeenCalledTimes(1);
   });
 
-  it('is sealed while busy: confirm and cancel are disabled and Escape emits nothing', async () => {
+  it('is sealed while busy: confirm and cancel are disabled and a cancel request emits nothing', async () => {
     await create({ supportsSafeActivation: true, busy: true });
     fixture.componentRef.setInput('busyLabel', 'Replacing library…');
     fixture.detectChanges();
@@ -209,8 +210,11 @@ describe('LibraryReplacementDialogComponent', () => {
 
     confirmButton().click();
     (fixture.nativeElement.querySelector('.replacement-cancel') as HTMLButtonElement).click();
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const dialog = fixture.nativeElement.querySelector('.replacement-dialog-card') as HTMLDialogElement;
+    const event = new Event('cancel', { cancelable: true });
+    dialog.dispatchEvent(event);
 
+    expect(event.defaultPrevented).toBe(true);
     expect(confirmed).not.toHaveBeenCalled();
     expect(cancelled).not.toHaveBeenCalled();
     expect(element('replacement-sealed')).toBeTruthy();
@@ -242,7 +246,7 @@ describe('LibraryReplacementDialogComponent', () => {
     expect(confirmed).toHaveBeenCalledTimes(2);
   });
 
-  it('emits cancelled from the Cancel action and from Escape', async () => {
+  it('emits cancelled from the Cancel action and from a native cancel request', async () => {
     await create();
     const cancelled = vi.fn();
     component.cancelled.subscribe(cancelled);
@@ -250,7 +254,8 @@ describe('LibraryReplacementDialogComponent', () => {
     (fixture.nativeElement.querySelector('.replacement-cancel') as HTMLButtonElement).click();
     expect(cancelled).toHaveBeenCalledTimes(1);
 
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const dialog = fixture.nativeElement.querySelector('.replacement-dialog-card') as HTMLDialogElement;
+    dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
     expect(cancelled).toHaveBeenCalledTimes(2);
   });
 
@@ -273,15 +278,15 @@ describe('LibraryReplacementDialogComponent', () => {
     expect(focus).toHaveBeenCalledTimes(1);
   });
 
-  it('wires CDK focus trapping with initial focus on the non-destructive action', async () => {
+  it('opens as a native modal dialog with initial focus on the non-destructive action', async () => {
     await create();
 
     const cancel = fixture.nativeElement.querySelector('.replacement-cancel') as HTMLButtonElement;
-    // jsdom performs no layout, so CDK's visibility check cannot move focus in
-    // tests; the wiring is the assertable contract here. The browser focus
-    // behaviour is covered by the real-browser verdict in B10.
-    expect(cancel.hasAttribute('cdkfocusinitial')).toBe(true);
-    expect(document.querySelectorAll('.cdk-focus-trap-anchor').length).toBeGreaterThanOrEqual(2);
+    const dialog = fixture.nativeElement.querySelector('.replacement-dialog-card') as HTMLDialogElement;
+    expect(dialog.tagName).toBe('DIALOG');
+    expect(dialog.hasAttribute('open')).toBe(true);
+    expect(cancel.hasAttribute('autofocus')).toBe(true);
+    expect(document.querySelectorAll('.cdk-focus-trap-anchor').length).toBe(0);
   });
 
   it('locks both actions while a replacement is in flight', async () => {

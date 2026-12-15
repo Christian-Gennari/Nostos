@@ -38,7 +38,7 @@ describe('NoteCaptureDetailsComponent', () => {
     const fixture = render();
     expect(fixture.nativeElement.textContent).toContain('Light polish · Spoken thought');
     http.expectNone(() => true);
-    expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('dialog.modal-card')).toBeNull();
     expect(fixture.nativeElement.querySelector('[data-testid="note-original-text"]')).toBeNull();
     fixture.componentInstance.openOriginal();
     http.expectOne('/api/notes/captured-note/raw').flush({
@@ -49,11 +49,11 @@ describe('NoteCaptureDetailsComponent', () => {
     const original = fixture.nativeElement.querySelector('[data-testid="note-original-text"]');
     expect(original.textContent).toBe('so i think <b>this</b> matters\nmaybe');
     expect(original.querySelector('b')).toBeNull();
-    expect(original.closest('[role="dialog"]').getAttribute('aria-label')).toBe('Original wording');
+    expect(original.closest('dialog.modal-card')?.getAttribute('aria-label')).toBe('Original wording');
     expect(fixture.nativeElement.querySelector('[data-testid="note-capture-details"] [data-testid="note-original-text"]')).toBeNull();
     fixture.componentInstance.closeOriginal();
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('dialog.modal-card')).toBeNull();
     fixture.componentInstance.openOriginal();
     http.expectNone(() => true);
   });
@@ -110,7 +110,7 @@ describe('NoteCaptureDetailsComponent', () => {
     const pending = http.expectOne('/api/notes/captured-note/raw');
     fixture.componentInstance.closeOriginal();
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('dialog.modal-card')).toBeNull();
     fixture.componentInstance.openOriginal();
     http.expectNone(() => true);
     pending.flush({ id: note.id, rawContent: 'raw words' });

@@ -3224,9 +3224,10 @@ describe('WritingStudio export menu (issue #1164)', () => {
       openNestedTree();
       openMoveDialog();
 
-      const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+      const dialog = document.querySelector('dialog.modal-card') as HTMLElement;
       expect(dialog).toBeTruthy();
-      expect(dialog.getAttribute('aria-modal')).toBe('true');
+      expect(dialog.tagName).toBe('DIALOG');
+      expect(dialog.getAttribute('aria-modal')).toBeNull();
       expect(dialog.getAttribute('aria-labelledby')).toBe('move-sheet-title');
       expect(dialog.getAttribute('aria-describedby')).toBe('move-sheet-subtitle');
       expect(document.getElementById('move-sheet-title')?.textContent).toContain('Move to…');
@@ -3279,7 +3280,8 @@ describe('WritingStudio export menu (issue #1164)', () => {
       openMoveDialog();
       expect(component.moveOpen()).toBe(true);
 
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      const dialog = document.querySelector('dialog.modal-card') as HTMLDialogElement;
+      dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
       fixture.detectChanges();
       expect(component.moveOpen()).toBe(false);
     });

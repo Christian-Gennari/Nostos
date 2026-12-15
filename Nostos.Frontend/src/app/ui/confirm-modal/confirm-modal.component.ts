@@ -23,10 +23,10 @@ export type ConfirmTone = 'danger' | 'neutral';
  * the caller owns the wording (`heading`, `description`, `confirmLabel`) and
  * the pending state (`busy`), so nothing here knows what is being confirmed.
  *
- * The backdrop, the card and both dismissal paths (Escape, backdrop click)
- * come from `app-modal-shell`. It stays a `dialog` rather than a `sheet`: a
- * phone screen filled with one sentence and two buttons reads as an error
- * state, not a question.
+ * The backdrop, the card, focus containment and both dismissal paths (Escape,
+ * backdrop click) come from `app-modal-shell`'s native `<dialog>`. It stays a
+ * `dialog` rather than a `sheet`: a phone screen filled with one sentence and
+ * two buttons reads as an error state, not a question.
  */
 @Component({
   selector: 'app-confirm-modal',
@@ -59,12 +59,6 @@ export class ConfirmModal {
 
   /** Stack the action buttons vertically on narrow screens. */
   stackOnNarrow = input<boolean>(true);
-
-  /**
-   * Focus containment: Cancel takes focus on open (the safe answer to a
-   * destructive question) and the opener gets it back on close.
-   */
-  trapFocus = input<boolean>(true);
 
   tone = input<ConfirmTone>('danger');
 

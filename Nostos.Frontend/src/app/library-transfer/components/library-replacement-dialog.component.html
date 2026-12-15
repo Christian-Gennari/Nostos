@@ -4,7 +4,6 @@
       variant="dialog"
       cardClass="replacement-dialog-card"
       [maxWidth]="'560px'"
-      [layer]="120"
       [busy]="busy()"
       dialogRole="alertdialog"
       ariaLabelledBy="replacement-dialog-title"
@@ -97,7 +96,7 @@
           type="button"
           variant="secondary"
           class="replacement-cancel"
-          cdkFocusInitial
+          autofocus
           [disabled]="busy()"
           (click)="cancelled.emit()"
         >

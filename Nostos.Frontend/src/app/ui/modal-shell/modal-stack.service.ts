@@ -1,13 +1,14 @@
 import { Injectable } from '@angular/core';
 
 /**
- * The layers that answer Escape, in the order they opened.
+ * The open layers, in the order they opened.
  *
- * Every dialog, sheet and palette listens for Escape on the document, so with
- * two open at once a single press used to close both. A layer registers while
- * it is open; Escape belongs to the top one only. A layer that is not on top
- * leaves the key alone, and the top layer consumes it (preventDefault and
- * stopPropagation) so nothing behind it reacts either.
+ * Native modal `<dialog>` elements answer Escape themselves through their
+ * `cancel` event, but other layers (the command palette and phone drawers)
+ * still listen for Escape on the document and need to know whether a dialog is
+ * open above them. Every layer registers while it is open; the top one owns
+ * Escape, and layers behind it stand down. Dialog shells register too so
+ * surfaces like the reader's drawers do not close under an open modal.
  */
 @Injectable({ providedIn: 'root' })
 export class ModalStack {

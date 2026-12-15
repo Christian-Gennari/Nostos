@@ -211,7 +211,8 @@ describe('EditionsModal', () => {
     // what this pins.
     expect(close.classList.contains('icon-btn')).toBe(true);
     close.click();
-    (fixture.nativeElement.querySelector('.modal-backdrop') as HTMLElement).click();
+    const dialog = fixture.nativeElement.querySelector('.editions-modal-card') as HTMLDialogElement;
+    dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
 
     expect(closed).toBe(false);
     expect(close.disabled).toBe(true);

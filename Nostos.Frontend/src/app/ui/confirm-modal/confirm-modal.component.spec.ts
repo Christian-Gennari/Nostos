@@ -5,13 +5,22 @@ describe('ConfirmModal', () => {
   let component: ConfirmModal;
   let fixture: ComponentFixture<ConfirmModal>;
 
+  const card = () => fixture.nativeElement.querySelector('.confirm-modal-card') as HTMLDialogElement;
+  const dialog = () => fixture.nativeElement.querySelector('dialog.confirm-modal-card') as HTMLDialogElement;
+
   const pressBackdrop = () => {
-    const backdrop = fixture.nativeElement.querySelector('.modal-backdrop') as HTMLElement;
+    const backdrop = dialog();
     for (const type of ['pointerdown', 'pointerup'] as const) {
       const event = new Event(type, { bubbles: true }) as PointerEvent;
       Object.defineProperty(event, 'pointerId', { value: 1 });
       backdrop.dispatchEvent(event);
     }
+  };
+
+  const cancel = () => {
+    const event = new Event('cancel', { cancelable: true });
+    dialog().dispatchEvent(event);
+    return event;
   };
 
   beforeEach(async () => {
@@ -32,19 +41,7 @@ describe('ConfirmModal', () => {
     expect(fixture.nativeElement.querySelector('.confirm-modal-card')).toBeNull();
   });
 
-  it('traps focus by default, with Cancel focused first', async () => {
-    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
-    expect(component.trapFocus()).toBe(true);
-
-    fixture.componentRef.setInput('isOpen', true);
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    expect(document.activeElement).toBe(fixture.nativeElement.querySelector('.btn-cancel'));
-  });
-
-  it('gives focus back to the control that opened it', async () => {
-    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
+  it('opens as a native modal dialog with Cancel focused first and returns focus to the opener', async () => {
     const opener = document.createElement('button');
     document.body.appendChild(opener);
     opener.focus();
@@ -52,7 +49,10 @@ describe('ConfirmModal', () => {
     fixture.componentRef.setInput('isOpen', true);
     fixture.detectChanges();
     await fixture.whenStable();
-    expect(document.activeElement).not.toBe(opener);
+
+    expect(dialog().tagName).toBe('DIALOG');
+    expect(dialog().open).toBe(true);
+    expect(document.activeElement).toBe(fixture.nativeElement.querySelector('.btn-cancel'));
 
     fixture.componentRef.setInput('isOpen', false);
     fixture.detectChanges();
@@ -68,15 +68,15 @@ describe('ConfirmModal', () => {
     fixture.componentRef.setInput('description', 'This action cannot be undone.');
     fixture.detectChanges();
 
-    const card = fixture.nativeElement.querySelector('.confirm-modal-card');
-    expect(card).toBeTruthy();
-    expect(card.querySelector('.confirm-title').textContent).toContain('Delete “Meditations”?');
-    expect(card.querySelector('.confirm-description').textContent).toContain(
+    const dialogEl = card();
+    expect(dialogEl).toBeTruthy();
+    expect(dialogEl.querySelector('.confirm-title')?.textContent).toContain('Delete “Meditations”?');
+    expect(dialogEl.querySelector('.confirm-description')?.textContent).toContain(
       'This action cannot be undone.',
     );
-    const actions = card.querySelector('app-dialog-actions');
-    const confirmButton = card.querySelector('.btn-confirm') as HTMLButtonElement;
-    const cancelButton = card.querySelector('.btn-cancel') as HTMLButtonElement;
+    const actions = dialogEl.querySelector('app-dialog-actions') as HTMLElement;
+    const confirmButton = dialogEl.querySelector('.btn-confirm') as HTMLButtonElement;
+    const cancelButton = dialogEl.querySelector('.btn-cancel') as HTMLButtonElement;
 
     expect(actions).toBeTruthy();
     expect(actions.classList).toContain('nostos-dialog-actions--inset');
@@ -90,39 +90,39 @@ describe('ConfirmModal', () => {
     fixture.componentRef.setInput('isOpen', true);
     fixture.detectChanges();
 
-    const card = fixture.nativeElement.querySelector('.confirm-modal-card');
-    expect(card.querySelector('.confirm-description')).toBeNull();
-    expect(card.getAttribute('aria-describedby')).toBeNull();
+    const dialogEl = card();
+    expect(dialogEl.querySelector('.confirm-description')).toBeNull();
+    expect(dialogEl.getAttribute('aria-describedby')).toBeNull();
   });
 
-  it('exposes the alertdialog role and wires the heading as its label', () => {
+  it('exposes the alertdialog role and wires the heading as its label, without redundant ARIA', () => {
     fixture.componentRef.setInput('isOpen', true);
     fixture.detectChanges();
 
-    const card = fixture.nativeElement.querySelector('.confirm-modal-card');
-    expect(card.getAttribute('role')).toBe('alertdialog');
-    expect(card.getAttribute('aria-modal')).toBe('true');
-    expect(card.querySelector('#confirm-dialog-title').textContent).toContain('Delete book?');
-    expect(card.getAttribute('aria-labelledby')).toBe('confirm-dialog-title');
+    const dialogEl = card();
+    expect(dialogEl.getAttribute('role')).toBe('alertdialog');
+    expect(dialogEl.getAttribute('aria-modal')).toBeNull();
+    expect(dialogEl.querySelector('#confirm-dialog-title')?.textContent).toContain('Delete book?');
+    expect(dialogEl.getAttribute('aria-labelledby')).toBe('confirm-dialog-title');
   });
 
   it('uses the danger tone by default and the neutral tone on request', () => {
     fixture.componentRef.setInput('isOpen', true);
     fixture.detectChanges();
 
-    const card = fixture.nativeElement.querySelector('.confirm-modal-card');
-    const confirmButton = () => card.querySelector('.btn-confirm') as HTMLButtonElement;
+    const dialogEl = card();
+    const confirmButton = () => dialogEl.querySelector('.btn-confirm') as HTMLButtonElement;
 
     expect(confirmButton().classList).toContain('nostos-button--danger');
     expect(confirmButton().classList).not.toContain('nostos-button--primary');
-    expect(card.querySelector('.confirm-mark')).toBeTruthy();
+    expect(dialogEl.querySelector('.confirm-mark')).toBeTruthy();
 
     fixture.componentRef.setInput('tone', 'neutral');
     fixture.detectChanges();
 
     expect(confirmButton().classList).toContain('nostos-button--primary');
     expect(confirmButton().classList).not.toContain('nostos-button--danger');
-    expect(card.querySelector('.confirm-mark')).toBeNull();
+    expect(dialogEl.querySelector('.confirm-mark')).toBeNull();
   });
 
   it('emits cancel on Cancel button click', () => {
@@ -151,23 +151,16 @@ describe('ConfirmModal', () => {
     expect(confirmSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('emits cancel on Escape keydown while open', () => {
+  it('emits cancel on a native cancel request (Escape / back gesture) and prevents the native close', () => {
     const cancelSpy = vi.fn();
     component.cancel.subscribe(cancelSpy);
 
     fixture.componentRef.setInput('isOpen', true);
     fixture.detectChanges();
 
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const event = cancel();
     expect(cancelSpy).toHaveBeenCalledTimes(1);
-  });
-
-  it('ignores Escape while closed', () => {
-    const cancelSpy = vi.fn();
-    component.cancel.subscribe(cancelSpy);
-
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    expect(cancelSpy).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(true);
   });
 
   it('locks the dialog and shows the busy label while a destructive action is in flight', () => {
@@ -186,7 +179,7 @@ describe('ConfirmModal', () => {
     expect(confirmBtn.textContent).toContain('Deleting…');
   });
 
-  it('cannot be dismissed by backdrop press or Escape while busy', () => {
+  it('cannot be dismissed by backdrop press or cancel while busy', () => {
     const cancelSpy = vi.fn();
     component.cancel.subscribe(cancelSpy);
 
@@ -195,9 +188,10 @@ describe('ConfirmModal', () => {
     fixture.detectChanges();
 
     pressBackdrop();
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const event = cancel();
 
     expect(cancelSpy).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(true);
   });
 
   it('dismisses on backdrop press when idle', () => {

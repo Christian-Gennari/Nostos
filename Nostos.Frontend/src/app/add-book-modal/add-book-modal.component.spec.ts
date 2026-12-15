@@ -103,15 +103,16 @@ describe('AddBookModal', () => {
     }
   }
 
-  it('exposes the dialog role', () => {
+  it('is a native modal dialog labelled for assistive technology', () => {
     fixture.detectChanges();
 
-    // The role now comes from `app-modal-shell`, so this targets the role rather
-    // than a class the shell happens to use — and checks the label the shell was
-    // handed, which is what makes the migration more than a markup move.
-    const dialog = fixture.nativeElement.querySelector('[role="dialog"]');
+    // The native dialog supplies the dialog role and modal semantics; the shell
+    // forwards the label it was handed.
+    const dialog = fixture.nativeElement.querySelector('dialog.modal-card') as HTMLDialogElement;
     expect(dialog).toBeTruthy();
-    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(dialog.tagName).toBe('DIALOG');
+    expect(dialog.getAttribute('role')).toBeNull();
+    expect(dialog.getAttribute('aria-modal')).toBeNull();
     expect(dialog.getAttribute('aria-label')).toBe('Add a book');
   });
 
@@ -166,23 +167,25 @@ describe('AddBookModal', () => {
     expect(closeSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('emits closeModal on Escape while open', () => {
+  it('emits closeModal on a native cancel request (Escape) while open', () => {
     const closeSpy = vi.fn();
     component.closeModal.subscribe(closeSpy);
 
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const dialog = fixture.nativeElement.querySelector('dialog.modal-card') as HTMLDialogElement;
+    const event = new Event('cancel', { cancelable: true });
+    dialog.dispatchEvent(event);
 
     expect(closeSpy).toHaveBeenCalledTimes(1);
+    expect(event.defaultPrevented).toBe(true);
   });
 
-  it('does not emit closeModal on Escape while closed', () => {
+  it('does not render a dialog while closed', () => {
     const closeSpy = vi.fn();
     component.closeModal.subscribe(closeSpy);
     fixture.componentRef.setInput('isOpen', false);
     fixture.detectChanges();
 
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-
+    expect(fixture.nativeElement.querySelector('dialog.modal-card')).toBeNull();
     expect(closeSpy).not.toHaveBeenCalled();
   });
 
@@ -525,10 +528,15 @@ describe('AddBookModal', () => {
     expect(el.querySelector('input[name="author"]')).toBeNull();
   });
 
-  it('asks before close, Escape, backdrop and Stop upload, and Keep open keeps the run', () => {
+  it('asks before close, Escape, backdrop and Stop upload, and Keep open keeps the run', async () => {
     const { stopSpy, closed } = startResumableUpload();
     const el = fixture.nativeElement as HTMLElement;
     const question = () => el.querySelector('.confirm-modal-card') as HTMLElement | null;
+    const cancel = (dialog: Element) => {
+      const event = new Event('cancel', { cancelable: true });
+      dialog.dispatchEvent(event);
+      return event;
+    };
     const keepOpen = () => {
       (el.querySelector('.confirm-modal-card .btn-cancel') as HTMLButtonElement).click();
       fixture.detectChanges();
@@ -545,17 +553,20 @@ describe('AddBookModal', () => {
     expect(component.isUploading()).toBe(true);
     expect(stopSpy).not.toHaveBeenCalled();
 
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    cancel(el.querySelector('dialog.modal-card') as HTMLElement);
     fixture.detectChanges();
+    await fixture.whenStable();
     expectQuestion();
-    // Escape again answers the question, not the sheet underneath it.
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    // A second cancel request answers the question, not the sheet underneath it.
+    cancel(question()!);
     fixture.detectChanges();
+    await fixture.whenStable();
     expect(question()).toBeNull();
     expect(closed).not.toHaveBeenCalled();
 
-    pressBackdrop(el.querySelector('.modal-backdrop') as HTMLElement);
+    pressBackdrop(el.querySelector('dialog.modal-card') as HTMLElement);
     fixture.detectChanges();
+    await fixture.whenStable();
     expectQuestion();
     keepOpen();
     expect(closed).not.toHaveBeenCalled();

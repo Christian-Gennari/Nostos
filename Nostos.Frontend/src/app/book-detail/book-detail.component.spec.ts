@@ -514,7 +514,7 @@ describe('BookDetail reset progress', () => {
     openResetViaDropdown();
     expect(resetDialog()).toBeTruthy();
 
-    const backdrop = fixture.nativeElement.querySelector('.status-confirm .modal-backdrop') as HTMLElement;
+    const backdrop = fixture.nativeElement.querySelector('.status-confirm .confirm-modal-card') as HTMLElement;
     for (const type of ['pointerdown', 'pointerup'] as const) {
       const event = new Event(type, { bubbles: true }) as PointerEvent;
       Object.defineProperty(event, 'pointerId', { value: 1 });
@@ -808,9 +808,9 @@ describe('BookDetail reset progress', () => {
     fixture.detectChanges();
 
     // Edit Book still opens its own form, and the chooser closed behind it.
-    // The dialog element now belongs to `app-modal-shell`, so this asserts the
-    // role rather than the card class that moved into the shell.
-    expect(fixture.nativeElement.querySelector('app-add-book-modal [role="dialog"]')).toBeTruthy();
+    // The native dialog element belongs to `app-modal-shell`, so this asserts
+    // the dialog rather than the card class that moved into the shell.
+    expect(fixture.nativeElement.querySelector('app-add-book-modal dialog.modal-card')).toBeTruthy();
     expect(editMenuItem('Book details')).toBeNull();
   });
 

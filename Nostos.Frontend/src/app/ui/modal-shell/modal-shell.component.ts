@@ -1,16 +1,15 @@
 import {
+  ChangeDetectionStrategy,
   Component,
   DestroyRef,
-  HostListener,
+  ElementRef,
   effect,
   inject,
   input,
   output,
-  ChangeDetectionStrategy,
+  viewChild,
 } from '@angular/core';
-import { ScrollLockDirective } from '../scroll-lock/scroll-lock.service';
-import { CommonModule } from '@angular/common';
-import { CdkTrapFocus } from '@angular/cdk/a11y';
+import { DOCUMENT } from '@angular/common';
 import { ModalStack } from './modal-stack.service';
 import { IconButtonComponent } from '../icon-button/icon-button.component';
 
@@ -25,6 +24,15 @@ import { IconButtonComponent } from '../icon-button/icon-button.component';
  */
 export type ModalShellVariant = 'sheet' | 'dialog';
 
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled])',
+  'textarea:not([disabled])',
+  'select:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(', ');
+
 /**
  * The geometry of the dialogs in Nostos, in one place.
  *
@@ -32,6 +40,11 @@ export type ModalShellVariant = 'sheet' | 'dialog';
  * the pinned action row were copy-pasted into each dialog (`add-book-modal`,
  * `editions-modal`, `confirm-modal`), so "what a dialog looks like on a phone"
  * meant three edits and usually missed one. The shell owns that geometry.
+ *
+ * The shell is a native `<dialog>` opened with `showModal()`. The browser owns
+ * the top layer, the inert page, focus containment and return, Escape and the
+ * back gesture, and `::backdrop`. There is no manual backdrop element, role,
+ * focus trap, Escape listener or z-index stack here.
  *
  * Callers own their content. The close control is the shell's: a dialog names
  * it with `closeLabel` ("Close import dialog") and the shell draws the one
@@ -58,7 +71,7 @@ export type ModalShellVariant = 'sheet' | 'dialog';
 @Component({
   selector: 'app-modal-shell',
   standalone: true,
-  imports: [CommonModule, CdkTrapFocus, ScrollLockDirective, IconButtonComponent],
+  imports: [IconButtonComponent],
   templateUrl: './modal-shell.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './modal-shell.component.css',
@@ -76,22 +89,8 @@ export class ModalShell {
   maxWidth = input<string>('700px');
   maxHeight = input<string>('90dvh');
 
-  /**
-   * Stacking order. Kept per-caller because it encodes a real relationship: a
-   * confirmation guarding a destructive action inside another dialog has to sit
-   * above it (100 book form < 110 editions < 120 confirmation).
-   */
-  layer = input<number>(100);
-
   /** True while the caller is saving: locks every dismissal path. */
   busy = input<boolean>(false);
-
-  /**
-   * Trap focus inside the dialog, move it in on open and give it back to the
-   * opener on close. On by default: a dialog that leaves focus behind its own
-   * backdrop is a keyboard dead end.
-   */
-  trapFocus = input<boolean>(true);
 
   /**
    * Whether a backdrop tap closes. Left at the callers' existing behaviour —
@@ -124,13 +123,29 @@ export class ModalShell {
 
   closed = output<void>();
 
-  /** Pointer id when the current gesture began directly on the backdrop. */
+  private readonly dialogRef = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
+  private readonly stack = inject(ModalStack);
+  private readonly document = inject(DOCUMENT);
+
+  /** The live dialog element, kept for cleanup when the host is destroyed. */
+  private activeDialog: HTMLDialogElement | null = null;
+
+  /** Pointer id when the current gesture began outside the card. */
   private backdropPointerId: number | null = null;
 
-  private readonly stack = inject(ModalStack);
+  /**
+   * The control that had focus when the dialog opened. The browser returns
+   * focus there on `dialog.close()`; keeping it as well lets the shell restore
+   * focus when Angular destroys the dialog element instead of calling close.
+   */
+  private restoreOpener: HTMLElement | null = null;
+
+  private destroyed = false;
 
   constructor() {
-    // Open shells form a stack: only the top one answers Escape.
+    // Open shells form a stack so non-dialog surfaces (the command palette and
+    // phone drawers) know a dialog is above them. Escape itself belongs to the
+    // browser's top layer: `cancel` fires on the topmost modal dialog only.
     let release: (() => void) | null = null;
     effect(() => {
       const open = this.isOpen();
@@ -140,29 +155,62 @@ export class ModalShell {
         release = null;
       }
     });
-    inject(DestroyRef).onDestroy(() => release?.());
+
+    effect(() => {
+      const open = this.isOpen();
+      const dialog = this.dialogRef().nativeElement;
+      this.activeDialog = dialog;
+      if (open) this.openDialog(dialog);
+      else this.closeDialog(dialog);
+    });
+
+    inject(DestroyRef).onDestroy(() => {
+      this.destroyed = true;
+      release?.();
+      release = null;
+      const dialog = this.activeDialog;
+      this.activeDialog = null;
+      if (dialog) this.closeDialog(dialog);
+    });
   }
 
-  @HostListener('document:keydown.escape', ['$event'])
-  onEscape(event: Event): void {
-    if (!this.isOpen() || !this.stack.claimEscape(this, event)) return;
-    // Busy locks every dismissal, but the key is still spent here.
-    if (!this.busy()) this.closed.emit();
+  /**
+   * A close request from the browser (Escape or the back gesture). The shell
+   * keeps its Angular state as the source of truth: a close is always
+   * prevented here and reported through `closed`; a busy dialog simply stays
+   * open.
+   */
+  onCancel(event: Event): void {
+    if (!this.isOpen() || event.defaultPrevented) return;
+    event.preventDefault();
+    if (this.busy()) return;
+    this.closed.emit();
+  }
+
+  /**
+   * Fallback for a dialog the browser closed itself (for example a
+   * `<form method="dialog">` inside caller content): report it so the caller's
+   * `isOpen` binding can catch up.
+   */
+  onNativeClose(): void {
+    if (!this.destroyed && this.isOpen()) this.closed.emit();
   }
 
   onBackdropPointerDown(event: PointerEvent): void {
+    if (!this.isOpen()) return;
     // A drag that begins inside the card can finish over the backdrop. Remember
     // where the gesture began so that release is not mistaken for an outside click.
-    this.backdropPointerId = event.target === event.currentTarget ? event.pointerId : null;
+    this.backdropPointerId = this.isOutsideDialog(event) ? event.pointerId : null;
   }
 
   onBackdropPointerUp(event: PointerEvent): void {
-    const beganOnBackdrop = this.backdropPointerId === event.pointerId;
+    if (!this.isOpen()) return;
+    const beganOutside = this.backdropPointerId === event.pointerId;
     this.backdropPointerId = null;
 
     if (
-      beganOnBackdrop &&
-      event.target === event.currentTarget &&
+      beganOutside &&
+      this.isOutsideDialog(event) &&
       this.dismissOnBackdrop() &&
       !this.busy()
     ) {
@@ -174,5 +222,90 @@ export class ModalShell {
     if (this.backdropPointerId === event.pointerId) {
       this.backdropPointerId = null;
     }
+  }
+
+  private openDialog(dialog: HTMLDialogElement): void {
+    if (dialog.open) return;
+    const active = this.document.activeElement;
+    this.restoreOpener =
+      active instanceof HTMLElement && active !== this.document.body ? active : null;
+    if (typeof dialog.showModal === 'function') {
+      try {
+        dialog.showModal();
+        return;
+      } catch {
+        // Fall through to the attribute fallback below (e.g. a test double or
+        // a document where the dialog cannot enter the top layer).
+      }
+    }
+    this.openFallback(dialog);
+  }
+
+  private closeDialog(dialog: HTMLDialogElement): void {
+    const opener = this.restoreOpener;
+    this.restoreOpener = null;
+
+    if (dialog.open) {
+      if (typeof dialog.close === 'function') {
+        try {
+          dialog.close();
+        } catch {
+          // Fall through to removing the attribute below.
+        }
+      }
+      if (dialog.open) dialog.removeAttribute('open');
+    }
+    this.ensureFocusReturned(opener, dialog);
+  }
+
+  /**
+   * jsdom and old engines have no `showModal()`/`close()`. Keep the dialog
+   * visible through its `open` attribute and provide the focus and return the
+   * browser would otherwise provide, so component tests still exercise the
+   * same focus contract. Real browsers never take this path.
+   */
+  private openFallback(dialog: HTMLDialogElement): void {
+    dialog.setAttribute('open', '');
+    const target =
+      dialog.querySelector<HTMLElement>('[autofocus]') ??
+      dialog.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+    target?.focus({ preventScroll: true });
+  }
+
+  /**
+   * The browser returns focus on `dialog.close()`, but destroying the element
+   * (an `@if (isOpen())` wrapper) or the fallback path can leave focus on
+   * `<body>`. Restore it only when focus is not already somewhere useful.
+   */
+  private ensureFocusReturned(opener: HTMLElement | null, dialog: HTMLDialogElement): void {
+    if (!opener?.isConnected) return;
+    const active = this.document.activeElement;
+    if (
+      !active ||
+      active === this.document.body ||
+      active === dialog ||
+      dialog.contains(active)
+    ) {
+      opener.focus({ preventScroll: true });
+    }
+  }
+
+  /**
+   * Whether a pointer event lies outside the dialog box. Test the coordinates,
+   * not only `event.target`: the dialog is also the target for its own padding,
+   * and the browser reports a backdrop press as a press on the dialog. In a
+   * layout-less environment (jsdom returns a zero rect) fall back to the target.
+   */
+  private isOutsideDialog(event: PointerEvent): boolean {
+    const dialog = this.activeDialog;
+    if (!dialog) return false;
+    const rect = dialog.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return event.target === dialog;
+    return (
+      event.clientX < rect.left ||
+      event.clientX > rect.right ||
+      event.clientY < rect.top ||
+      event.clientY > rect.bottom
+    );
   }
 }
