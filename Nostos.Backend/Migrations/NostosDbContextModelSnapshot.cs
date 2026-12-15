@@ -1692,11 +1692,17 @@ namespace Nostos.Backend.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("AutoLinkSuppressed")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Isbn")
                         .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("LinkedBookId")
                         .HasColumnType("TEXT");
 
                     b.Property<int?>("NextPosition")
@@ -1722,6 +1728,8 @@ namespace Nostos.Backend.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedAt");
+
+                    b.HasIndex("LinkedBookId");
 
                     b.HasIndex("NextPosition");
 
@@ -2463,6 +2471,14 @@ namespace Nostos.Backend.Migrations
                     b.Navigation("Note");
 
                     b.Navigation("Topic");
+                });
+
+            modelBuilder.Entity("Nostos.Backend.Data.Models.ReadingListEntryModel", b =>
+                {
+                    b.HasOne("Nostos.Backend.Data.Models.BookModel", null)
+                        .WithMany()
+                        .HasForeignKey("LinkedBookId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("Nostos.Backend.Data.Models.TopicModel", b =>

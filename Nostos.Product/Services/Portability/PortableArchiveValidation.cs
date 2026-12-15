@@ -596,6 +596,19 @@ internal static class PortableArchiveValidation
 
         var workIds = data.Works.Select(x => x.Id).ToHashSet();
         var bookIds = data.Books.Select(x => x.Id).ToHashSet();
+        if (data.ReadingListEntries is not null)
+        {
+            foreach (var entry in data.ReadingListEntries)
+            {
+                if (entry.LinkedBookId is { } linkedBookId && !bookIds.Contains(linkedBookId))
+                {
+                    throw new PortableArchiveException(
+                        "malformed_relationship",
+                        $"Reading list entry {entry.Id} references unknown book {linkedBookId}.");
+                }
+            }
+        }
+
         var collectionIds = data.Collections.Select(x => x.Id).ToHashSet();
         var noteIds = data.Notes.Select(x => x.Id).ToHashSet();
         var topicIds = data.Topics.Select(x => x.Id).ToHashSet();

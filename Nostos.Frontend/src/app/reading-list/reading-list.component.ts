@@ -17,7 +17,11 @@ import { Observable, finalize, switchMap, takeWhile, timer } from 'rxjs';
 import { AddBookModal, AddBookPrefill } from '../add-book-modal/add-book-modal.component';
 import { Collection } from '../core/dtos/collection.dtos';
 import { ACQUISITION_FINISHED_STATES } from '../core/dtos/provider.dtos';
-import { ReadingListEntry, SaveReadingListEntry } from '../core/dtos/reading-list.dtos';
+import {
+  ReadingListEntry,
+  ReadingListSuggestedBook,
+  SaveReadingListEntry,
+} from '../core/dtos/reading-list.dtos';
 import { BookLookupError, BooksService } from '../core/services/books.service';
 import { CollectionsService } from '../core/services/collections.service';
 import { ProvidersService } from '../core/services/providers.service';
@@ -37,6 +41,10 @@ import { LoadingIndicatorComponent } from '../ui/loading-indicator/loading-indic
 import { ModalShell } from '../ui/modal-shell/modal-shell.component';
 import { BookCoverComponent } from '../ui/book-cover/book-cover.component';
 import { coverImageUrl } from '../core/cover-url';
+import {
+  ReadingListBookPicker,
+  ReadingListBookPick,
+} from './reading-list-book-picker.component';
 
 /** Muted cloth hues for the typeset covers: rust, ochre, olive, green, teal, blue, violet, plum. */
 /** Digits (and a trailing X) only, 10 or 13 long: what an ISBN looks like once its dashes are gone. */
@@ -85,6 +93,7 @@ function asIsbn(typed: string): string | null {
     TextareaDirective,
     EmptyStateComponent,
     LoadingIndicatorComponent,
+    ReadingListBookPicker,
   ],
   templateUrl: './reading-list.component.html',
   styleUrl: './reading-list.component.css',
@@ -131,7 +140,11 @@ export class ReadingList implements OnInit {
     return entry ? `Remove “${entry.title}” from your reading list?` : '';
   });
 
-  // --- I got it ---
+  // --- Link to a library book ---
+  readonly linkTarget = signal<ReadingListEntry | null>(null);
+  readonly dismissedSuggestions = signal<ReadonlySet<string>>(new Set());
+
+  // --- Add to library ---
   readonly acquireTarget = signal<ReadingListEntry | null>(null);
   readonly acquirePrefill = computed<AddBookPrefill | null>(() => {
     const entry = this.acquireTarget();
@@ -248,6 +261,71 @@ export class ReadingList implements OnInit {
     return this.busyIds().has(entry.id);
   }
 
+  // ---------------------------------------------------------------- linking
+
+  suggestionsFor(entry: ReadingListEntry): ReadingListSuggestedBook[] {
+    if (entry.ownedBookId) return [];
+    const dismissed = this.dismissedSuggestions();
+    return (entry.suggestedBooks ?? []).filter(
+      (book) => !dismissed.has(`${entry.id}:${book.id}`),
+    );
+  }
+
+  suggestionCoverUrl(book: ReadingListSuggestedBook, width: number): string | null {
+    return coverImageUrl(
+      { coverUrl: book.coverUrl ?? null, coverVersion: book.coverVersion ?? null },
+      width,
+    );
+  }
+
+  dismissSuggestion(entry: ReadingListEntry, bookId: string): void {
+    this.dismissedSuggestions.update((keys) => new Set(keys).add(`${entry.id}:${bookId}`));
+  }
+
+  openLinkPicker(entry: ReadingListEntry): void {
+    this.linkTarget.set(entry);
+  }
+
+  closeLinkPicker(): void {
+    this.linkTarget.set(null);
+  }
+
+  onBookPicked(pick: ReadingListBookPick): void {
+    const entry = this.linkTarget();
+    if (entry) this.linkBook(entry, pick.id, pick.title, { closePicker: true });
+  }
+
+  /** Links to a suggested book after the user confirms "Is this the one?". */
+  linkSuggested(entry: ReadingListEntry, book: ReadingListSuggestedBook): void {
+    this.linkBook(entry, book.id, book.title);
+  }
+
+  private linkBook(
+    entry: ReadingListEntry,
+    bookId: string,
+    title: string,
+    options?: { closePicker: boolean },
+  ): void {
+    if (this.isBusy(entry)) return;
+
+    this.track(entry.id, this.list.link(entry.id, bookId)).subscribe({
+      next: () => {
+        if (options?.closePicker) this.closeLinkPicker();
+        this.toast.success(`Linked to “${title}”`);
+      },
+      error: (error) => this.toast.error(this.describe(error, 'Could not link the library book')),
+    });
+  }
+
+  unlink(entry: ReadingListEntry): void {
+    if (this.isBusy(entry)) return;
+
+    this.track(entry.id, this.list.link(entry.id, null)).subscribe({
+      next: () => this.toast.success(`Unlinked “${entry.title}” from your library`),
+      error: (error) => this.toast.error(this.describe(error, 'Could not unlink the library book')),
+    });
+  }
+
   promote(entry: ReadingListEntry): void {
     this.setShelf(entry, [...this.next().map((e) => e.id), entry.id]);
   }
@@ -354,9 +432,9 @@ export class ReadingList implements OnInit {
       });
   }
 
-  // ---------------------------------------------------------------- I got it
+  // ---------------------------------------------------------------- add to library
 
-  gotIt(entry: ReadingListEntry): void {
+  addToLibrary(entry: ReadingListEntry): void {
     this.pendingAcquire = entry;
     this.acquireTarget.set(entry);
 
@@ -402,11 +480,6 @@ export class ReadingList implements OnInit {
         },
         error: () => undefined,
       });
-  }
-
-  /** The entry is already a library book (added some other way): finish the same move. */
-  finishOwned(entry: ReadingListEntry): void {
-    if (entry.ownedBookId) this.finish(entry, entry.ownedBookId);
   }
 
   private finish(entry: ReadingListEntry, bookId: string, options?: { quiet: boolean }): void {

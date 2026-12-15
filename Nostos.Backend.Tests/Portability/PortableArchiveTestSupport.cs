@@ -419,12 +419,14 @@ internal static class PortableArchiveTestSupport
                 RecommendedBy = "A friend",
                 NextPosition = 0,
                 CreatedAt = now.AddDays(1),
+                LinkedBookId = physical.Id,
             },
             new ReadingListEntryModel
             {
                 Id = Guid.NewGuid(),
                 Title = "Wanted Someday",
                 CreatedAt = now.AddDays(2),
+                AutoLinkSuppressed = true,
             });
 
         await db.SaveChangesAsync();

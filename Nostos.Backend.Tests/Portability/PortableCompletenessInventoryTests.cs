@@ -365,6 +365,8 @@ public sealed class PortableCompletenessInventoryTests
                     "RecommendedBy",
                     "NextPosition",
                     "CreatedAt",
+                    "LinkedBookId",
+                    "AutoLinkSuppressed",
                 ]),
 
             ["NoteImportBookLink"] = PortableEntity(

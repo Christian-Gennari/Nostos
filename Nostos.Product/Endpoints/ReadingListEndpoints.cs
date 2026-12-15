@@ -50,6 +50,16 @@ public static class ReadingListEndpoints
             }
         );
 
+        // Link this entry to a library book (or unlink it with bookId: null).
+        group.MapPut(
+            "/{id:guid}/link",
+            async (Guid id, LinkReadingListEntryDto dto, IReadingListService list, CancellationToken ct) =>
+            {
+                var result = await list.LinkAsync(id, dto.BookId, ct);
+                return MapError(result) ?? Results.Ok(result.Value);
+            }
+        );
+
         group.MapDelete(
             "/{id:guid}",
             async (Guid id, IReadingListService list, CancellationToken ct) =>

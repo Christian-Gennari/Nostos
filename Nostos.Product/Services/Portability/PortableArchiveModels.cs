@@ -287,7 +287,11 @@ internal sealed record PortableReadingListEntry(
     string? Why,
     string? RecommendedBy,
     int? NextPosition,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    // Appended and optional, with no data version bump (issue #1894): an
+    // archive written before them imports the entry unlinked.
+    Guid? LinkedBookId = null,
+    bool AutoLinkSuppressed = false);
 
 internal sealed record PortableBookAcquisition(
     Guid Id,

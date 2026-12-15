@@ -44,6 +44,14 @@ internal static class PortableReadingListComparisons
             nameof(PortableReadingListEntry.CreatedAt),
             Ef(("ReadingListEntryModel", nameof(ReadingListEntryModel.CreatedAt))),
             (context, failures) => CompareField(failures, "readingListEntry", context.Row.Id, nameof(PortableReadingListEntry.CreatedAt), context.Row.CreatedAt, context.Expected.CreatedAt)),
+        Entry<ReadingListContext>(
+            nameof(PortableReadingListEntry.LinkedBookId),
+            Ef(("ReadingListEntryModel", nameof(ReadingListEntryModel.LinkedBookId))),
+            (context, failures) => CompareField(failures, "readingListEntry", context.Row.Id, nameof(PortableReadingListEntry.LinkedBookId), context.Row.LinkedBookId, context.Expected.LinkedBookId)),
+        Entry<ReadingListContext>(
+            nameof(PortableReadingListEntry.AutoLinkSuppressed),
+            Ef(("ReadingListEntryModel", nameof(ReadingListEntryModel.AutoLinkSuppressed))),
+            (context, failures) => CompareField(failures, "readingListEntry", context.Row.Id, nameof(PortableReadingListEntry.AutoLinkSuppressed), context.Row.AutoLinkSuppressed, context.Expected.AutoLinkSuppressed)),
     ];
 
     internal static void CompareReadingListEntries(

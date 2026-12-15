@@ -218,7 +218,9 @@ internal static class PortableLibrarySnapshot
                 x.Why,
                 x.RecommendedBy,
                 x.NextPosition,
-                x.CreatedAt))
+                x.CreatedAt,
+                x.LinkedBookId,
+                x.AutoLinkSuppressed))
             .ToList();
 
         var assistant = await db.AssistantSettings

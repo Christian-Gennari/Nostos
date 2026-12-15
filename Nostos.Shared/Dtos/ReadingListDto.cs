@@ -7,8 +7,12 @@ namespace Nostos.Shared.Dtos;
 /// A book the user wants to read, whether or not they own it yet.
 /// <paramref name="NextPosition"/> is the slot on the ordered "Next up" shelf,
 /// or null for "Someday". <paramref name="OwnedBookId"/> names a library book
-/// that looks like the same title, so the list can say "you already have this"
-/// and show its cover (<paramref name="OwnedCoverUrl"/>, <paramref name="OwnedCoverVersion"/>).
+/// that this entry is linked to (explicitly, or by an exact ISBN/title match),
+/// so the list can open it and show its cover (<paramref name="OwnedCoverUrl"/>,
+/// <paramref name="OwnedCoverVersion"/>). <paramref name="LinkedBookId"/> is set
+/// only for an explicit link the user chose. <paramref name="SuggestedBooks"/>
+/// carries close library matches for an unowned entry; they are an offer, never
+/// a silent link.
 /// </summary>
 public sealed record ReadingListEntryDto(
     Guid Id,
@@ -22,7 +26,18 @@ public sealed record ReadingListEntryDto(
     DateTime CreatedAt,
     Guid? OwnedBookId = null,
     string? OwnedCoverUrl = null,
-    string? OwnedCoverVersion = null
+    string? OwnedCoverVersion = null,
+    Guid? LinkedBookId = null,
+    IReadOnlyList<ReadingListSuggestedBookDto>? SuggestedBooks = null
+);
+
+/// <summary>A close library match offered on an unowned entry.</summary>
+public sealed record ReadingListSuggestedBookDto(
+    Guid Id,
+    string Title,
+    string? Author = null,
+    string? CoverUrl = null,
+    string? CoverVersion = null
 );
 
 /// <summary>
@@ -48,3 +63,10 @@ public sealed record SetReadingListNextDto(IReadOnlyList<Guid>? Ids);
 
 /// <summary>The library book an entry turned into.</summary>
 public sealed record ReadingListAcquiredDto(Guid BookId);
+
+/// <summary>
+/// Links an entry to a library book, or unlinks it when <paramref name="BookId"/>
+/// is null. Unlinking also suppresses the automatic title/ISBN hint until the
+/// user links a book again.
+/// </summary>
+public sealed record LinkReadingListEntryDto(Guid? BookId);

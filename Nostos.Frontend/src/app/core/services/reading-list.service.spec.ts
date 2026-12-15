@@ -105,6 +105,32 @@ describe('ReadingListService', () => {
     expect(service.entries().map((e) => e.id)).toEqual(['c']);
   });
 
+  it('links an entry to a library book and unlinking replaces it in place', () => {
+    load([entry('a', 0), entry('b', null)]);
+
+    service.link('b', 'book-1').subscribe();
+    const linked = http.expectOne({ method: 'PUT', url: '/api/reading-list/b/link' });
+    expect(linked.request.body).toEqual({ bookId: 'book-1' });
+    linked.flush({
+      ...entry('b', null),
+      ownedBookId: 'book-1',
+      linkedBookId: 'book-1',
+      suggestedBooks: [],
+    });
+    expect(service.entries().find((e) => e.id === 'b')?.linkedBookId).toBe('book-1');
+
+    service.link('b', null).subscribe();
+    const unlinked = http.expectOne({ method: 'PUT', url: '/api/reading-list/b/link' });
+    expect(unlinked.request.body).toEqual({ bookId: null });
+    unlinked.flush({
+      ...entry('b', null),
+      ownedBookId: null,
+      linkedBookId: null,
+      suggestedBooks: [],
+    });
+    expect(service.entries().find((e) => e.id === 'b')?.ownedBookId).toBeNull();
+  });
+
   it('keeps the entry when the server refuses the change', () => {
     load([entry('a', 0)]);
 
