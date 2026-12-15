@@ -32,6 +32,8 @@ internal static class NostosLibraryServices
         // Cloud included, so it is registered here rather than per host (#1266).
         services.TryAddScoped<BookFileCommit>();
         services.TryAddScoped<BookTrackUpload>();
+        // Re-checks a book's note anchors against a replaced file (issue #1887).
+        services.TryAddScoped<BookAnchorMaintenanceService>();
 
         services.AddScoped<BookLookupService>();
         // LibraryService is the public facade; reads, book commands, progress,

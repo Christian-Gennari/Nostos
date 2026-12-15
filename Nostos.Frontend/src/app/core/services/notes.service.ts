@@ -3,7 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import {
   Note, CreateNoteDto, NoteBookFacet, NoteOrder, NoteSearchHit, NoteSearchPage, NoteRawTranscript, NoteSummary,
-  Passage, UpdateNoteDto,
+  Passage, RepinNoteDto, UpdateNoteDto,
 } from '../dtos/note.dtos';
 
 /** One place of the Brain: everything, unsorted, a kind, a topic, or what two topics share. */
@@ -81,6 +81,11 @@ export class NotesService {
   /** Records where a reader found a note's text; the first location is kept. */
   setLocation(id: string, cfiRange: string): Observable<Note> {
     return this.http.put<Note>(`/api/notes/${id}/location`, { cfiRange });
+  }
+
+  /** Re-pins a stale highlight or passage to a new place and verifies it (#1887). */
+  repin(id: string, dto: RepinNoteDto): Observable<Note> {
+    return this.http.put<Note>(`/api/notes/${id}/anchor`, dto);
   }
 
   delete(id: string): Observable<void> {

@@ -246,7 +246,8 @@ public static class MappingExtensions
             PassageEnd: model.PassageEnd,
             PassageWordCount: model.IsPassage() ? PassageText.WordCount(model.SelectedText) : null,
             BookAuthor: model.Book?.Author,
-            UpdatedAt: model.UpdatedAt ?? model.CreatedAt
+            UpdatedAt: model.UpdatedAt ?? model.CreatedAt,
+            AnchorNeedsRepin: NoteAnchors.NeedsRepin(model)
         );
 
     public static bool IsPassage(this NoteModel model) => model.Kind == NoteKinds.Passage;
@@ -274,7 +275,8 @@ public static class MappingExtensions
             PassageTitle: model.PassageTitle,
             PassageEnd: model.PassageEnd,
             PassageWordCount: model.IsPassage() ? PassageText.WordCount(model.SelectedText) : null,
-            BookAuthor: model.Book?.Author);
+            BookAuthor: model.Book?.Author,
+            AnchorNeedsRepin: NoteAnchors.NeedsRepin(model));
 
     public static PassageDto ToPassageDto(this NoteModel model) =>
         new(
@@ -484,6 +486,7 @@ public static class MappingExtensions
             PassageTitle: model.Note.PassageTitle,
             PassageEnd: model.Note.PassageEnd,
             PassageWordCount: model.Note.IsPassage() ? PassageText.WordCount(model.Note.SelectedText) : null,
-            BookAuthor: model.Note.Book?.Author
+            BookAuthor: model.Note.Book?.Author,
+            AnchorNeedsRepin: NoteAnchors.NeedsRepin(model.Note)
         );
 }

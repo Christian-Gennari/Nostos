@@ -65,11 +65,14 @@ export class ReaderSelectionSurface {
   readonly canMarkPassage = input(false);
   /** A passage end is already waiting for this one. */
   readonly passageMarkActive = input(false);
+  /** A stale highlight is waiting for this selection as its new anchor (#1887). */
+  readonly repinActive = input(false);
 
   readonly cancelled = output<void>();
   readonly copy = output<void>();
   readonly markPassage = output<void>();
   readonly highlight = output<void>();
+  readonly repin = output<void>();
   readonly addNote = output<void>();
   readonly saveNote = output<void>();
   readonly noteWordsChange = output<string>();

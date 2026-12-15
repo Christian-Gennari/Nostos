@@ -351,6 +351,21 @@ public static class NotesEndpoints
             }
         );
 
+        // RE-PIN a stale highlight or passage to a new selection, page or
+        // timestamp from the open reader (issue #1887).
+        group.MapPut(
+            "/notes/{id:guid}/anchor",
+            async (Guid id, RepinNoteDto dto, INoteService notes, CancellationToken ct) =>
+            {
+                var result = await notes.RepinAsync(id, dto, ct);
+                if (result.Success)
+                    return Results.Ok(result.Value);
+                return result.ErrorCode == NoteErrorCodes.NoteNotFound
+                    ? Results.NotFound()
+                    : ApiErrors.Error(result.ErrorMessage!);
+            }
+        );
+
         // DELETE note
         group.MapDelete(
             "/notes/{id}",

@@ -350,12 +350,46 @@
       }
       }
 
+      @if (repinNote(); as stale) {
+      <div class="passage-pill repin-pill" role="status" data-testid="repin-pill">
+        <span class="passage-pill-glyph" aria-hidden="true">
+          <nostos-icon name="bookmark-simple" [size]="14"></nostos-icon>
+        </span>
+        <span class="passage-pill-text">
+          <strong>{{ stale.kind === 'passage' ? 'Re-pin passage' : 'Re-pin highlight' }}</strong>
+          <span class="passage-pill-hint"> · {{ repinHint() }}</span>
+        </span>
+        @if (canRepinHere()) {
+        <button
+          appButton
+          variant="secondary"
+          size="sm"
+          type="button"
+          class="passage-pill-action"
+          data-testid="repin-use-place"
+          (click)="useCurrentPlaceForRepin()"
+        >{{ fileType() === 'audio' ? 'Use this time' : 'Use this page' }}</button>
+        }
+        <button
+          appIconButton
+          icon="x"
+          size="xxs"
+          type="button"
+          class="passage-pill-cancel"
+          aria-label="Cancel re-pin"
+          title="Cancel re-pin"
+          data-testid="repin-cancel"
+          (click)="cancelRepin()"
+        ></button>
+      </div>
+      }
+
       @if (pendingSelectionText() !== null) {
       <app-reader-selection-surface
         [placement]="selectionMenuPlacement()"
         [preview]="selectionPreview()"
         [highlightColour]="highlightColour()"
-        [saving]="highlightSaving()"
+        [saving]="highlightSaving() || repinSaving()"
         [fileType]="fileType()"
         [noteDraftOpen]="noteDraftOpen()"
         [noteDraft]="noteDraft()"
@@ -363,6 +397,8 @@
         [noteDraftReady]="noteDraftReady()"
         [canMarkPassage]="canMarkPassage()"
         [passageMarkActive]="!!passageMark()"
+        [repinActive]="!!repinNote()"
+        (repin)="saveRepinFromSelection()"
         (cancelled)="discardHighlight()"
         (copy)="copySelection()"
         (markPassage)="markPassage()"
@@ -443,6 +479,7 @@
       (edit)="onUpdateNote($event)"
       (delete)="onDeleteNote($event)"
       (jump)="onJumpToNote($event)"
+      (repin)="onRepinNote($event)"
     />
   </div>
 

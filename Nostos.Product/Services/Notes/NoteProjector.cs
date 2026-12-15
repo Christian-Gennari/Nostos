@@ -51,7 +51,8 @@ public sealed class NoteProjector
         FormatOf(n.Book),
         n.Book is not null && editions is not null && editions.TryGetValue(n.Book.WorkId, out var count) ? count : 1,
         n.Book?.WorkId,
-        n.UpdatedAt ?? n.CreatedAt);
+        n.UpdatedAt ?? n.CreatedAt,
+        NoteAnchors.NeedsRepin(n));
 
     /// <summary>The format glyph's name for an edition: audiobook, pdf, ebook or physical.</summary>
     public string? FormatOf(BookModel? book) => book switch

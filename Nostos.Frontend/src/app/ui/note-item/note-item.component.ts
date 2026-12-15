@@ -17,7 +17,7 @@ import { FormsModule } from '@angular/forms';
 import { NgTemplateOutlet } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
 
-import { formatAudioTime, isPassage, passageSizeLabel, type NoteSearchHit } from '../../core/dtos/note.dtos';
+import { formatAudioTime, isPassage, noteNeedsRepin, passageSizeLabel, type NoteSearchHit } from '../../core/dtos/note.dtos';
 import { noteSourceLink } from '../../core/note-source';
 import type { TopicDto } from '../../core/services/topics.service';
 import {
@@ -196,6 +196,8 @@ export class NoteItemComponent {
   readonly restored = output<Note>();
   /** With `inBook` or an `audioTime`: go to the note's place in the open book. */
   readonly jumpRequested = output<void>();
+  /** A stale reader anchor asks to be pinned to a new place (issue #1887). */
+  readonly repinRequested = output<void>();
 
   private readonly passageViewer = inject(PassageViewerService);
   private readonly router = inject(Router);
@@ -270,6 +272,8 @@ export class NoteItemComponent {
     this.readOnly() ? (this.note().content ?? '').trim() : thoughtForDisplay(this.note().content));
   readonly topicNames = computed(() => this.note().topicNames ?? []);
   readonly location = computed(() => noteLocationLabel(this.note()));
+  /** The anchor lost its verified place (usually after the file changed). */
+  readonly needsRepin = computed(() => noteNeedsRepin(this.note()));
   /** The edition's format, when `showFormat` is on and the note says it. */
   readonly editionFormat = computed(() => (this.showFormat() ? formatOfConcept(this.note().bookFormat) : null));
 

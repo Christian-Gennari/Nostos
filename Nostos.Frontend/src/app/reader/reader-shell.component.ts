@@ -21,7 +21,7 @@ import {
   noteHasText,
   noteNavigationTarget,
 } from '../core/dtos/note.dtos';
-import { IReader, ReaderSearchState, ReaderSourceTarget, TocItem } from './reader.interface';
+import { IReader, ReaderSearchState, ReaderSourceTarget, RepinAnchor, TocItem } from './reader.interface';
 import { ReaderTimers } from './reader-timers';
 import { ReaderOverlayFocus } from './reader-overlay-focus';
 import { isInteractiveTarget, isTypingTarget, pageActionForKey } from './reader-keyboard';
@@ -534,6 +534,24 @@ export class ReaderShell implements OnInit, OnDestroy {
   readonly highlightCardPlacement = computed<MenuPlacement | null>(() =>
     this.activeHighlight() ? this.menuPlacement(this.highlightCard()?.anchor ?? null) : null,
   );
+  /**
+   * A stale highlight or passage waiting for the reader to pick its new place
+   * (issue #1887). While set, a selection offers "Re-pin here" and PDF/audio
+   * also offer their current page/time.
+   */
+  readonly repinNote = signal<Note | null>(null);
+  readonly repinSaving = signal(false);
+  readonly repinHint = computed(() => {
+    switch (this.fileType()) {
+      case 'audio': return 'Play to the new moment, then use this time.';
+      case 'pdf': return 'Select the words again, or use this page.';
+      default: return 'Select the words again in the book.';
+    }
+  });
+  readonly canRepinHere = computed(
+    () => (this.fileType() === 'pdf' || this.fileType() === 'audio') && !this.repinSaving(),
+  );
+
   /** The note-list card just pointed at from the highlight card. */
   readonly flashedNoteId = signal<string | null>(null);
   private flashTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1514,6 +1532,8 @@ export class ReaderShell implements OnInit, OnDestroy {
     this.notesSession.reset();
     this.pendingSelectionText.set(null);
     this.closeHighlightCard();
+    this.repinNote.set(null);
+    this.repinSaving.set(false);
     this.highlightSaving.set(false);
     this.quickNoteSaving.set(false);
     this.quickNotePinnedLocation.set(null);
@@ -2358,6 +2378,97 @@ export class ReaderShell implements OnInit, OnDestroy {
       this.notesOpen.set(false);
       this.restoreOverlayFocus();
     }
+  }
+
+  /** A stale highlight asks to be pinned again: leave the list and show the reader. */
+  onRepinNote(note: Note): void {
+    if (this.repinSaving()) return;
+    this.closeHighlightCard();
+    if (this.notesOpen()) {
+      this.notesOpen.set(false);
+      this.restoreOverlayFocus();
+    }
+    if (this.pendingSelectionText() !== null) this.discardHighlight();
+    this.repinNote.set(note);
+    // Bring the words back on screen when the new file still has them, so the
+    // reader only has to select them again.
+    if (this.fileType() === 'epub' && note.selectedText?.trim()) {
+      const location = importedNoteLocation(note);
+      if (location) void this.activeReader()?.goToPassage?.(location);
+    }
+  }
+
+  cancelRepin(): void {
+    if (this.repinSaving()) return;
+    this.repinNote.set(null);
+    this.pendingSelectionText.set(null);
+    this.selectionAnchor.set(null);
+    this.highlightSaving.set(false);
+    this.activeReader()?.discardHighlight();
+    this.resetSelectionMenu();
+  }
+
+  saveRepinFromSelection(): void {
+    const note = this.repinNote();
+    if (!note || this.repinSaving()) return;
+    const anchor = this.activeReader()?.repinSelectionAnchor?.(note) ?? null;
+    if (!anchor) {
+      this.toast.error('Select the text again to re-pin this highlight');
+      return;
+    }
+    this.submitRepin(note, anchor);
+  }
+
+  useCurrentPlaceForRepin(): void {
+    const note = this.repinNote();
+    if (!note || this.repinSaving()) return;
+    const anchor = this.activeReader()?.repinPlaceAnchor?.(note) ?? null;
+    if (!anchor) {
+      this.toast.error(
+        this.fileType() === 'audio'
+          ? 'Play to the place where this note belongs first.'
+          : 'Open a page first.',
+      );
+      return;
+    }
+    this.submitRepin(note, anchor);
+  }
+
+  private submitRepin(note: Note, anchor: RepinAnchor): void {
+    this.repinSaving.set(true);
+    this.notesService
+      .repin(note.id, {
+        sourceAnchorKind: anchor.sourceAnchorKind,
+        sourceAnchorValue: anchor.sourceAnchorValue,
+        ...(anchor.cfiRange !== undefined ? { cfiRange: anchor.cfiRange } : {}),
+        ...(anchor.passageEnd !== undefined ? { passageEnd: anchor.passageEnd } : {}),
+        ...(anchor.selectedText !== undefined ? { selectedText: anchor.selectedText } : {}),
+      })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (updated) => {
+          this.repinSaving.set(false);
+          this.repinNote.set(null);
+          this.pendingSelectionText.set(null);
+          this.selectionAnchor.set(null);
+          this.highlightSaving.set(false);
+          this.resetSelectionMenu();
+          this.activeReader()?.discardHighlight();
+          this.notesSession.replace(updated);
+          if (note.cfiRange && note.cfiRange !== updated.cfiRange) {
+            this.activeReader()?.removeHighlight(
+              this.fileType() === 'pdf' ? note.id : note.cfiRange,
+            );
+          }
+          this.activeReader()?.refreshHighlight?.(updated);
+          this.showSaveFeedback('Highlight re-pinned');
+          this.loadTopics();
+        },
+        error: () => {
+          this.repinSaving.set(false);
+          this.toast.error('Could not re-pin this highlight');
+        },
+      });
   }
 
   private jumpToNote(reader: IReader, note: Note): boolean {

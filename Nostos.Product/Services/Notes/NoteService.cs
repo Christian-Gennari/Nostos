@@ -1,9 +1,11 @@
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Nostos.Backend.Data;
 using Nostos.Backend.Data.Interfaces;
 using Nostos.Backend.Data.Models;
 using Nostos.Backend.Mapping;
+using Nostos.Product.Alignment;
 using Nostos.Shared.Dtos;
 
 namespace Nostos.Backend.Services.Notes;
@@ -564,6 +566,176 @@ public sealed class NoteService : INoteService
 
         return NoteCommandResult<NoteDto>.Ok(await _reads.SavedNoteAsync(noteId, ct));
     }
+
+    public async Task<NoteCommandResult<NoteDto>> RepinAsync(
+        Guid noteId,
+        RepinNoteDto dto,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(dto);
+        var existing = await _notes.GetByIdWithTopicsAsync(noteId, ct);
+        if (existing is null)
+            return NoteCommandResult<NoteDto>.Fail(NoteErrorCodes.NoteNotFound, "Note not found.");
+
+        var kind = dto.SourceAnchorKind?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (!PassageAnchorKinds.Contains(kind))
+            return InvalidAnchor("The anchor kind must be epub_cfi, pdf_page or audio_timestamp.");
+
+        var start = dto.SourceAnchorValue?.Trim() ?? string.Empty;
+        var end = dto.PassageEnd?.Trim();
+        var passage = existing.IsPassage();
+        string? cfiRange;
+        string? passageEnd = null;
+
+        if (kind == NoteAnchors.PdfPage)
+        {
+            if (!int.TryParse(start, NumberStyles.None, CultureInfo.InvariantCulture, out var page)
+                || page < 1)
+            {
+                return InvalidAnchor("A PDF anchor is a page number from 1.");
+            }
+            if (passage)
+            {
+                if (!int.TryParse(end, NumberStyles.None, CultureInfo.InvariantCulture, out var last)
+                    || last < page)
+                {
+                    return InvalidAnchor("A PDF passage runs from an earlier page to a later one.");
+                }
+                cfiRange = null;
+                passageEnd = last.ToString(CultureInfo.InvariantCulture);
+            }
+            else
+            {
+                var location = string.IsNullOrWhiteSpace(dto.CfiRange)
+                    ? NoteAnchors.PdfLocation(page)
+                    : dto.CfiRange.Trim();
+                if (!IsPdfLocationForPage(location, page))
+                    return InvalidAnchor("A PDF highlight location must name its page and valid rectangles.");
+                cfiRange = location;
+            }
+        }
+        else if (kind == NoteAnchors.EpubCfi)
+        {
+            if (!IsEpubCfi(start))
+                return InvalidAnchor("An EPUB anchor is an epubcfi(...).");
+            if (passage)
+            {
+                if (!IsEpubCfi(end))
+                    return InvalidAnchor("An EPUB passage needs both endpoints as epubcfi(...).");
+                cfiRange = null;
+                passageEnd = end;
+            }
+            else
+            {
+                var range = string.IsNullOrWhiteSpace(dto.CfiRange) ? start : dto.CfiRange.Trim();
+                if (!IsEpubCfi(range))
+                    return InvalidAnchor("An EPUB highlight location is an epubcfi(...).");
+                cfiRange = range;
+            }
+        }
+        else
+        {
+            if (!double.TryParse(start, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds)
+                || !double.IsFinite(seconds) || seconds < 0)
+            {
+                return InvalidAnchor("An audio anchor is a timestamp in seconds.");
+            }
+            if (passage)
+            {
+                if (!double.TryParse(end, NumberStyles.Float, CultureInfo.InvariantCulture, out var until)
+                    || !double.IsFinite(until) || until <= seconds)
+                {
+                    return InvalidAnchor("An audio passage runs from an earlier time to a later one.");
+                }
+                if (await _books.GetByIdAsync(existing.BookId, ct) is AudioBookModel book)
+                {
+                    var duration = AlignmentAudioDuration.GetSeconds(book);
+                    if (duration is > 0 && until > duration.Value)
+                        return InvalidAnchor("The clip ends after the recording does.");
+                }
+                cfiRange = null;
+                passageEnd = until.ToString(CultureInfo.InvariantCulture);
+            }
+            else
+            {
+                if (await _books.GetByIdAsync(existing.BookId, ct) is AudioBookModel book)
+                {
+                    var duration = AlignmentAudioDuration.GetSeconds(book);
+                    if (duration is > 0 && seconds > duration.Value)
+                        return InvalidAnchor("The timestamp is after the recording ends.");
+                }
+                cfiRange = seconds.ToString(CultureInfo.InvariantCulture);
+            }
+            start = seconds.ToString(CultureInfo.InvariantCulture);
+        }
+
+        existing.CfiRange = cfiRange;
+        existing.SourceAnchorKind = kind;
+        existing.SourceAnchorValue = start;
+        existing.PassageEnd = passage ? passageEnd : null;
+        existing.AnchorVerified = true;
+        if (!passage && !string.IsNullOrWhiteSpace(dto.SelectedText))
+            existing.SelectedText = TextLigatures.Expand(dto.SelectedText.Trim());
+
+        await _notes.SaveChangesAsync(ct);
+        return NoteCommandResult<NoteDto>.Ok(await _reads.SavedNoteAsync(noteId, ct));
+    }
+
+    private static NoteCommandResult<NoteDto> InvalidAnchor(string message) =>
+        NoteCommandResult<NoteDto>.Fail(NoteErrorCodes.InvalidAnchor, message);
+
+    private static bool IsEpubCfi(string? value)
+    {
+        var text = value?.Trim();
+        if (string.IsNullOrEmpty(text) || text.Length > 1024)
+            return false;
+        if (!text.StartsWith("epubcfi(", StringComparison.Ordinal) || !text.EndsWith(')'))
+            return false;
+        return LocationAnchor.FromLocation(text) is ("epub_cfi", _);
+    }
+
+    private static bool IsPdfLocationForPage(string location, int page)
+    {
+        if (location.Length is 0 or > 32 * 1024 || location[0] != '{')
+            return false;
+        try
+        {
+            using var document = JsonDocument.Parse(location);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("pageNumber", out var number)
+                || number.ValueKind != JsonValueKind.Number
+                || !number.TryGetInt32(out var foundPage)
+                || foundPage != page
+                || !root.TryGetProperty("rects", out var rects)
+                || rects.ValueKind != JsonValueKind.Array
+                || rects.GetArrayLength() > 256)
+            {
+                return false;
+            }
+            foreach (var rect in rects.EnumerateArray())
+            {
+                if (rect.ValueKind != JsonValueKind.Object
+                    || !IsFraction(rect, "left")
+                    || !IsFraction(rect, "top")
+                    || !IsFraction(rect, "width")
+                    || !IsFraction(rect, "height"))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsFraction(JsonElement rect, string name) =>
+        rect.TryGetProperty(name, out var value)
+        && value.ValueKind == JsonValueKind.Number
+        && value.GetDouble() is >= 0 and <= 1;
 
     public async Task<NoteCommandResult<bool>> DeleteAsync(Guid noteId, CancellationToken ct = default)
     {

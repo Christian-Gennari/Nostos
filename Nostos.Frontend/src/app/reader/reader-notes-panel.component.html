@@ -100,6 +100,7 @@
       (deleteRequested)="delete.emit(row.note.id)"
       (restored)="noteActions.restored($event)"
       (jumpRequested)="jump.emit(row.note)"
+      (repinRequested)="repin.emit(row.note)"
     />
     } @empty {
     @if (notesFailed()) {

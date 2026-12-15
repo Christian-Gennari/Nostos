@@ -94,6 +94,16 @@ describe('NotesService', () => {
     expect(location.request.body).toEqual({ cfiRange: 'epubcfi(/6/4)' });
     location.flush({});
 
+    service.repin('n1', {
+      sourceAnchorKind: 'pdf_page',
+      sourceAnchorValue: '5',
+      cfiRange: '{"pageNumber":5,"rects":[]}',
+    }).subscribe();
+    const repin = http.expectOne('/api/notes/n1/anchor');
+    expect(repin.request.method).toBe('PUT');
+    expect(repin.request.body).toMatchObject({ sourceAnchorKind: 'pdf_page', sourceAnchorValue: '5' });
+    repin.flush({});
+
     service.delete('n1').subscribe();
     const removed = http.expectOne('/api/notes/n1');
     expect(removed.request.method).toBe('DELETE');

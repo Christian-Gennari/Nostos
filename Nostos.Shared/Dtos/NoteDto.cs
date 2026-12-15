@@ -35,7 +35,10 @@ public record NoteDto(
     string? BookAuthor = null,
     // APPENDED (issue #1404): the note's version — when it was last written, or
     // when it was made if it never was. A client echoes it as BaseUpdatedAt.
-    DateTime? UpdatedAt = null
+    DateTime? UpdatedAt = null,
+    // APPENDED (issue #1887): a reader anchor that lost its verified place after
+    // the book's file was replaced, and waits for the reader to pin it again.
+    bool AnchorNeedsRepin = false
 );
 
 public record CreateNoteDto(
@@ -88,6 +91,18 @@ public record UpdateNoteDto(
 public record NoteLocationDto(string? CfiRange);
 
 /// <summary>
+/// A new place for a stale highlight or passage (issue #1887), reported from
+/// the open reader: its selection range, page or timestamp, and for a passage
+/// its second end. Saving it sets AnchorVerified back to true.
+/// </summary>
+public record RepinNoteDto(
+    string SourceAnchorKind,
+    string SourceAnchorValue,
+    string? CfiRange = null,
+    string? PassageEnd = null,
+    string? SelectedText = null);
+
+/// <summary>
 /// A note found by searching note text, or listed because it belongs to no topic
 /// (issue #158). `Snippet` is the fragment around the match, so the index can show
 /// why a note matched without shipping the whole note to every row.
@@ -134,7 +149,10 @@ public record NoteSearchHitDto(
     Guid? WorkId = null,
     // APPENDED (issue #1404): the note's version, as NoteDto.UpdatedAt, to send
     // back as BaseUpdatedAt when the note is edited from a list.
-    DateTime? UpdatedAt = null
+    DateTime? UpdatedAt = null,
+    // APPENDED (issue #1887): the highlight lost its place after the book's file
+    // was replaced and waits for the reader to pin it again.
+    bool AnchorNeedsRepin = false
 );
 
 /// <summary>

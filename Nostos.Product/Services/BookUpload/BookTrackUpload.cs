@@ -28,7 +28,8 @@ public sealed class BookTrackUpload(
     IBookAssetStorage assets,
     IAudioDurationProbe durationProbe,
     IBookTrackStorage? trackStorage = null,
-    IProductScratchStorage? scratchStorage = null)
+    IProductScratchStorage? scratchStorage = null,
+    Nostos.Backend.Services.Notes.BookAnchorMaintenanceService? anchorMaintenance = null)
 {
     // A host that names no scratch root (Nostos-Cloud today) keeps the process
     // temp path this upload used before the seam existed (issue #1596).
@@ -138,6 +139,8 @@ public sealed class BookTrackUpload(
             }
 
             await repo.UpdateAsync(book);
+            if (anchorMaintenance is not null)
+                await anchorMaintenance.RepairAfterFileReplaceAsync(book, ct);
             return new(null, list.Count);
         }
         finally

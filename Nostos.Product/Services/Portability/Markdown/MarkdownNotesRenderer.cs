@@ -237,7 +237,7 @@ public static partial class MarkdownNotesRenderer
             return new(words);
         }
 
-        var cfi = Cfi(note, kind, value);
+        var cfi = verified ? Cfi(note, kind, value) : null;
         if (cfi is not null)
         {
             var section = EpubSection(cfi);
@@ -318,8 +318,8 @@ public static partial class MarkdownNotesRenderer
 
     private static (int Rank, IReadOnlyList<double> Steps) OrderKey(MarkdownNote note)
     {
-        var (kind, value, _) = Anchor(note);
-        var cfi = Cfi(note, kind, value);
+        var (kind, value, verified) = Anchor(note);
+        var cfi = verified ? Cfi(note, kind, value) : null;
         if (cfi is not null) return (0, CfiSteps(cfi));
         if (kind is "pdf_page" or "physical_page" or "koreader_page" && PositivePage(value) is { } page) return (1, [page]);
         if (kind is "audio_timestamp" or "external_audio_timestamp" && Seconds(value) is { } seconds) return (2, [seconds]);

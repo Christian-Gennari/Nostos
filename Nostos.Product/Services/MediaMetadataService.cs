@@ -111,10 +111,11 @@ public class MediaMetadataService
 
         if (
             book is AudioBookModel audioBook
-            && string.IsNullOrEmpty(audioBook.Duration)
             && track.Duration > 0
         )
         {
+            // A replacement file's duration is the new file's, not the old
+            // file's: timestamp anchors are checked against it (issue #1887).
             audioBook.Duration = AlignmentAudioDuration.FormatSeconds(track.Duration);
         }
 

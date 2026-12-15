@@ -339,3 +339,33 @@
   }
 }
 
+
+
+/* A reader anchor that lost its place after the book file changed (#1887):
+   a quiet notice the card can carry, with the way to pin it again. */
+.note-item-repin {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.5rem;
+  width: fit-content;
+  max-width: 100%;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-alt);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+}
+.note-item-repin nostos-icon {
+  flex: none;
+  color: var(--color-text-light);
+}
+.note-item-repin-text {
+  min-width: 0;
+}
+.note-item-repin-action {
+  flex: none;
+  margin-left: auto;
+}
