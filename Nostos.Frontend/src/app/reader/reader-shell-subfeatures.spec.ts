@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { Component, input, output, signal, type Type } from '@angular/core';
 import { BreakpointObserver } from '@angular/cdk/layout';
 import { ReaderSelectionSurface } from './reader-selection-surface.component';
@@ -80,6 +81,7 @@ class NoteItemStub {
   readonly deleteRequested = output<void>();
   readonly restored = output<unknown>();
   readonly jumpRequested = output<void>();
+  readonly repinRequested = output<void>();
 }
 
 function note(overrides: Partial<Note> = {}): Note {
@@ -161,6 +163,25 @@ describe('ReaderSelectionSurface (#1607)', () => {
     expect(menu.querySelector('.selection-utility-rail [data-testid="selection-copy"]')).not.toBeNull();
     expect(menu.querySelector('.selection-utility-rail [data-testid="selection-mark-passage"]')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('[data-testid="selection-scrim"]')).not.toBeNull();
+  });
+
+  it('offers Re-pin here and hides the normal actions while re-pinning a stale highlight', () => {
+    fixture.componentRef.setInput('placement', null);
+    fixture.componentRef.setInput('preview', 'A stale passage');
+    fixture.componentRef.setInput('canMarkPassage', true);
+    fixture.componentRef.setInput('repinActive', true);
+    fixture.detectChanges();
+
+    const bar = fixture.nativeElement.querySelector('[data-testid="selection-bar"]') as HTMLElement;
+    expect(bar.querySelector('[data-testid="selection-repin"]')).not.toBeNull();
+    expect(bar.querySelector('[data-testid="selection-highlight"]')).toBeNull();
+    expect(bar.querySelector('[data-testid="selection-add-note"]')).toBeNull();
+    expect(bar.querySelector('[data-testid="selection-copy"]')).toBeNull();
+
+    const repinned = vi.fn();
+    component.repin.subscribe(repinned);
+    (bar.querySelector('[data-testid="selection-repin"]') as HTMLButtonElement).click();
+    expect(repinned).toHaveBeenCalledTimes(1);
   });
 
   it('shows Save note only once the draft can be saved and hides utilities while writing', () => {
@@ -485,6 +506,26 @@ describe('ReaderNotesPanel (#1607)', () => {
     (panel.querySelector('.quick-actions button') as HTMLButtonElement).click();
     expect(closed).toHaveBeenCalledTimes(1);
     expect(saved).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a stale highlight asking to be re-pinned', () => {
+    fixture.componentRef.setInput('open', true);
+    fixture.componentRef.setInput('fileType', 'epub');
+    fixture.componentRef.setInput('rows', [{
+      note: note({ anchorVerified: false, sourceAnchorKind: 'pdf_page', sourceAnchorValue: '12' }),
+      item: {
+        ...note({ anchorVerified: false, sourceAnchorKind: 'pdf_page', sourceAnchorValue: '12' }),
+        bookTitle: null, bookAuthor: null, selectedText: null, snippet: null, topicNames: [],
+      } as never,
+    }]);
+    fixture.detectChanges();
+
+    const repinned: Note[] = [];
+    component.repin.subscribe((value) => repinned.push(value));
+    const item = fixture.debugElement.query(By.directive(NoteItemStub)).componentInstance as NoteItemStub;
+    item.repinRequested.emit();
+    expect(repinned).toHaveLength(1);
+    expect(repinned[0].id).toBe('n-1');
   });
 
   it('keeps audio timestamps and hides the pens for an audiobook', () => {

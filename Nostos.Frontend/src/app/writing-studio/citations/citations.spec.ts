@@ -350,5 +350,12 @@ describe('locators in citations (issue #1382)', () => {
     expect(await service.locator(source('c2'))).toBeNull();
     expect(await service.cite(source('c1'), citationStyle('chicago-notes'), false, 'quote')).toContain('“The Storm.”');
     expect(titles).toHaveBeenCalledTimes(2);
+
+    // A stale or unverified EPUB anchor falls back to author and title and
+    // never names a chapter from the replaced file (issue #1887).
+    expect(await service.locator({ ...source('c1'), anchorVerified: false })).toBeNull();
+    expect(await service.locator({ ...source('c1'), anchorVerified: false, anchorNeedsRepin: true })).toBeNull();
+    expect(await service.cite({ ...source('c1'), anchorVerified: false }, citationStyle('chicago-notes'), false, 'quote'))
+      .toContain('Voltaire');
   });
 });

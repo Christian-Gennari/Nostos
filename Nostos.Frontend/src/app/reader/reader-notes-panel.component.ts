@@ -83,6 +83,8 @@ export class ReaderNotesPanel {
   readonly edit = output<NoteItemEdit>();
   readonly delete = output<string>();
   readonly jump = output<Note>();
+  /** A stale highlight asks the reader to pin it again (issue #1887). */
+  readonly repin = output<Note>();
 
   /**
    * The quick note opens on demand. On a phone the always-open box (pens,

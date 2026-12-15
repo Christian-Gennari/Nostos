@@ -28,5 +28,7 @@ public record WritingSourceDto(
     string? PassageEnd = null,
     int? PassageWordCount = null,
     // APPENDED (issue #1038): the book's author, so a quote can name who said it.
-    string? BookAuthor = null
+    string? BookAuthor = null,
+    // APPENDED (issue #1887): the anchor lost its place after a file replace.
+    bool AnchorNeedsRepin = false
 );

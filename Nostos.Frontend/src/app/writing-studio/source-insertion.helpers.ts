@@ -7,6 +7,7 @@ export interface SourceInsertionSource {
   sourceAnchorKind?: string | null;
   sourceAnchorValue?: string | null;
   anchorVerified?: boolean | null;
+  anchorNeedsRepin?: boolean | null;
   /** A passage's title (issue #1014): the passage is the locator. */
   passageTitle?: string | null;
 }

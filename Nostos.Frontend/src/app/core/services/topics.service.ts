@@ -94,6 +94,8 @@ export interface NoteContextDto {
   sourceAnchorKind?: string;
   sourceAnchorValue?: string | null;
   anchorVerified?: boolean;
+  /** The anchor lost its place after a file replace (issue #1887). */
+  anchorNeedsRepin?: boolean;
   /** The note's highlighter pen, by name; absent when none was recorded. */
   highlightColour?: string | null;
   /** A passage (issue #1014); `selectedText` is then only its opening. */

@@ -43,6 +43,15 @@ export interface ReaderSourceTarget {
   markSentence?: boolean;
 }
 
+/** A new reader anchor for re-pinning a stale highlight or passage (#1887). */
+export interface RepinAnchor {
+  cfiRange?: string;
+  sourceAnchorKind: 'epub_cfi' | 'pdf_page' | 'audio_timestamp';
+  sourceAnchorValue: string;
+  passageEnd?: string;
+  selectedText?: string;
+}
+
 export type ReaderSearchStatus = 'idle' | 'searching' | 'ready' | 'not-found';
 
 export interface ReaderSearchState {
@@ -61,6 +70,12 @@ export interface IReader {
   goToSource?(target: ReaderSourceTarget): void | Promise<void>;
   /** Opens an imported highlight by its text and its e-reader's position. */
   goToPassage?(location: ImportedNoteLocation): void | Promise<void>;
+  /** The current selection as the new anchor of a stale highlight (#1887). */
+  repinSelectionAnchor?(note: Note): RepinAnchor | null;
+  /** The current page or playing time as the new anchor of a stale highlight. */
+  repinPlaceAnchor?(note: Note): RepinAnchor | null;
+  /** Redraw a saved highlight after its anchor was re-pinned. */
+  refreshHighlight?(note: Note): void;
 
   // Data Extraction
   getCurrentLocation(): string | null; // For saving notes

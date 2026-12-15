@@ -14,7 +14,7 @@
   <div class="selection-popover-head">
     <blockquote appQuote size="sm" [lines]="3" [pen]="highlightColour()" class="selection-quote selected-text"
       [title]="preview()">{{ preview() }}</blockquote>
-    @if (!noteDraftOpen()) {
+    @if (!noteDraftOpen() && !repinActive()) {
       <div class="selection-utility-rail">
         <button
           appIconButton
@@ -61,7 +61,7 @@
   <div class="confirmation-content">
     <div class="selection-quote-row">
       <blockquote appQuote size="sm" [pen]="highlightColour()" class="selected-text">{{ preview() }}</blockquote>
-      @if (!noteDraftOpen()) {
+      @if (!noteDraftOpen() && !repinActive()) {
         <div class="selection-utilities">
           <!-- Words, not bare glyphs: the phone bar has no hover, so a word
                label tells what each utility does. -->
@@ -116,7 +116,7 @@
       <ng-container [ngTemplateOutlet]="selectionNoteField"></ng-container>
     }
     <div class="confirmation-actions selection-decisions">
-      @if (!noteDraftOpen()) {
+      @if (!noteDraftOpen() && !repinActive()) {
         <app-pen-picker
           class="selection-pen-picker"
           [value]="highlightColour()"
@@ -164,7 +164,21 @@
   >
     Cancel
   </button>
-  @if (noteDraftOpen()) {
+  @if (repinActive()) {
+    <button
+      appButton
+      type="button"
+      variant="primary"
+      class="reader-confirm-action selection-primary"
+      (click)="repin.emit()"
+      [disabled]="saving()"
+      [busy]="saving()"
+      data-testid="selection-repin"
+    >
+      <nostos-icon name="bookmark-simple" [size]="16"></nostos-icon>
+      {{ saving() ? 'Saving…' : 'Re-pin here' }}
+    </button>
+  } @else if (noteDraftOpen()) {
     <button
       appButton
       type="button"

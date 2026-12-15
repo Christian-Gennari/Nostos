@@ -71,6 +71,18 @@ describe('NoteItemComponent', () => {
     expect(element.querySelector('[data-testid="topic-row-add"]')).toBeNull();
   });
 
+  it('marks a stale reader anchor as needing a re-pin and offers the action in the reader', () => {
+    fixture.componentRef.setInput('inBook', true);
+    render({ anchorVerified: false, sourceAnchorKind: 'pdf_page', sourceAnchorValue: '30' });
+
+    expect(element.querySelector('[data-testid="note-needs-repin"]')?.textContent).toContain('Needs re-pin');
+    expect(element.querySelector('[data-testid="note-citation"]')).toBeNull();
+    const repinned = vi.fn();
+    fixture.componentInstance.repinRequested.subscribe(repinned);
+    (element.querySelector('[data-testid="note-repin"]') as HTMLButtonElement).click();
+    expect(repinned).toHaveBeenCalledTimes(1);
+  });
+
   it('says how many writings cite the note as a quiet button whose menu opens each (issue #1162)', () => {
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     render();

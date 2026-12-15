@@ -8,7 +8,7 @@ import {
   noteHighlightColour,
   resolveHighlightFill,
 } from '../highlight-colours';
-import { Note, noteHasText } from '../../core/dtos/note.dtos';
+import { Note, noteHasText, noteNeedsRepin } from '../../core/dtos/note.dtos';
 import type { ThemeMode as Theme } from '../../core/services/theme.service';
 import { EpubTextMarks, TextMark, sectionOf, textMarksSupported } from './epub-text-marks';
 import { commitNote } from '../shared/note-save';
@@ -724,6 +724,7 @@ export class EpubAnnotationManager {
   /** Draws saved highlights. One already on the page stays as it is. */
   public restoreHighlights(notes: Note[]) {
     notes.forEach((note) => {
+      if (noteNeedsRepin(note)) return;
       if (note.cfiRange && !this.highlights().includes(note.cfiRange)) {
         this.addPersistedHighlight(note.cfiRange, noteHighlightColour(note), noteHasText(note));
         this.highlights.update((current) => [...current, note.cfiRange!]);

@@ -1,6 +1,7 @@
 import {
   importedNoteLocation,
   isImportedAnchor,
+  noteNeedsRepin,
   type NoteSearchHit,
 } from './dtos/note.dtos';
 import type { NoteContextDto } from './services/topics.service';
@@ -14,6 +15,7 @@ export type NoteSourceParams =
 
 /** Where in its book a note points, or null when it has no usable location. */
 export function noteSourceParams(note: NoteSearchHit | NoteContextDto): NoteSourceParams | null {
+  if (noteNeedsRepin(note)) return null;
   const anchor = note.anchorVerified ? note.sourceAnchorValue?.trim() : null;
   const kind = note.sourceAnchorKind?.toLowerCase();
   // A quote's anchor may be only the page the reader was on; its own location

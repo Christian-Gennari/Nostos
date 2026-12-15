@@ -138,9 +138,13 @@ export class CitationService {
    * does not know; a raw position is never cited.
    */
   async locator(source: CitableSource): Promise<CitationLocator | null> {
+    if (source.anchorNeedsRepin === true) return null;
     const known = citationLocator(source);
     if (known || !source.bookId) return known;
     if (source.sourceAnchorKind?.trim().toLowerCase() !== 'epub_cfi') return null;
+    // An EPUB anchor is only a known chapter while it is verified against the
+    // current file; a stale one must fall back to author and title (#1887).
+    if (source.anchorVerified !== true) return null;
     const section = epubSectionOf(source.sourceAnchorValue);
     const title = section ? (await this.sections(source.bookId))[section - 1]?.trim() : null;
     return title ? { chapter: title } : null;

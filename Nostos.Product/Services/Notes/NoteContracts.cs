@@ -59,6 +59,10 @@ public static class NoteErrorCodes
     // The save was made from a copy older than the stored note (issue #1404).
     // The result's Value carries the current note.
     public const string EditConflict = "edit_conflict";
+
+    // A re-pin must name a real reader anchor in its book's own terms
+    // (issue #1887).
+    public const string InvalidAnchor = "invalid_anchor";
 }
 
 /// <summary>

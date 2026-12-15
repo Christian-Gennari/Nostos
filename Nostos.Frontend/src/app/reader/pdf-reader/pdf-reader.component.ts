@@ -77,11 +77,11 @@ import {
   noteHighlightColour,
 } from '../highlight-colours';
 import { NotesService } from '../../core/services/notes.service';
-import { Note, noteHasText, pdfQuotePageToLocate } from '../../core/dtos/note.dtos';
+import { Note, noteHasText, noteNeedsRepin, pdfQuotePageToLocate } from '../../core/dtos/note.dtos';
 import type { HighlightHit } from '../highlight-hit';
 import { BooksService } from '../../core/services/books.service';
 import { ThemeService, themeOption } from '../../core/services/theme.service';
-import { IReader, ReaderProgress, ReaderSourceTarget, TocItem } from '../reader.interface';
+import { IReader, ReaderProgress, ReaderSourceTarget, RepinAnchor, TocItem } from '../reader.interface';
 import { AssistantContextService } from '../../ui/assistant/assistant-context.service';
 import {
   shouldSuppressTouchClick,
@@ -1155,7 +1155,7 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
   private applyNotes(notes: Note[]): void {
     const held = new Set(this.savedHighlights.map((highlight) => highlight.id));
     const added = notes
-      .filter((note) => note.cfiRange && !held.has(note.id))
+      .filter((note) => note.cfiRange && !noteNeedsRepin(note) && !held.has(note.id))
       .map((note) => this.savedHighlightOf(note))
       .filter((highlight) => highlight !== null);
     this.savedHighlights.push(...added);
@@ -1258,6 +1258,38 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
       this.savedHighlights.splice(index, 1);
       this.repaintPage(pageNumber);
     }
+  }
+
+  repinSelectionAnchor(note: Note): RepinAnchor | null {
+    const pending = this.pendingHighlight;
+    if (!pending) return null;
+    return {
+      cfiRange: JSON.stringify({ pageNumber: pending.pageNumber, rects: pending.rects }),
+      sourceAnchorKind: 'pdf_page',
+      sourceAnchorValue: String(pending.pageNumber),
+      ...(note.kind === 'passage' ? { passageEnd: String(pending.pageNumber) } : {}),
+      selectedText: pending.selectedText,
+    };
+  }
+
+  repinPlaceAnchor(note: Note): RepinAnchor | null {
+    if (this.totalPages <= 0) return null;
+    const page = this.currentPage;
+    return {
+      cfiRange: JSON.stringify({ pageNumber: page, yPercent: 0, rects: [] }),
+      sourceAnchorKind: 'pdf_page',
+      sourceAnchorValue: String(page),
+      ...(note.kind === 'passage' ? { passageEnd: String(page) } : {}),
+    };
+  }
+
+  refreshHighlight(note: Note): void {
+    this.savedHighlights = this.savedHighlights.filter((highlight) => highlight.id !== note.id);
+    if (!note.cfiRange) return;
+    const highlight = this.savedHighlightOf(note);
+    if (!highlight) return;
+    this.savedHighlights.push(highlight);
+    this.repaintPage(highlight.pageNumber);
   }
 
   commitHighlight(content = '', pen?: HighlightColour, topics: readonly string[] = []): void {

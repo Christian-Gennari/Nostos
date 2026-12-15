@@ -2113,7 +2113,7 @@ export class WritingStudio implements OnInit, AfterViewInit {
       return;
     }
 
-    const legacyCfi = source.cfiRange?.trim();
+    const legacyCfi = source.anchorNeedsRepin === true ? undefined : source.cfiRange?.trim();
     if (legacyCfi?.startsWith('epubcfi(')) {
       await this.navigateFromStudio(['/read', source.bookId], {
         queryParams: { sourceCfi: legacyCfi },

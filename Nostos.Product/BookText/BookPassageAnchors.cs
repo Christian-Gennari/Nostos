@@ -332,7 +332,10 @@ internal sealed class EpubCfiWriter
     /// its parent's elements, (i + 1) * 2, with its id; a text node is its
     /// index among its parent's text nodes, 1 + 2i. The root element is left out.
     /// </summary>
-    internal static string Path(XText node)
+    internal static string Path(XText node) => "/" + string.Join('/', PathSteps(node));
+
+    /// <summary>The path steps of a text node, root side first.</summary>
+    internal static IReadOnlyList<string> PathSteps(XText node)
     {
         var steps = new List<string>();
         var parent = node.Parent!;
@@ -346,10 +349,14 @@ internal sealed class EpubCfiWriter
         }
 
         steps.Reverse();
-        return "/" + string.Join('/', steps);
+        return steps;
     }
 
+    /// <summary>The CFI base path of one raw spine item, before the "!".</summary>
+    internal static string SpineStep(int spineNodeIndex, EpubSpineItem item) =>
+        $"/{(spineNodeIndex + 1) * 2}/{(item.RawIndex + 1) * 2}{Assertion(item.ItemId)}";
+
     /// <summary>An id assertion, left out when the id would need escaping.</summary>
-    private static string Assertion(string? id) =>
+    internal static string Assertion(string? id) =>
         string.IsNullOrEmpty(id) || id.IndexOfAny(['[', ']', '(', ')', ',', ';', '^', '=', ' ']) >= 0 ? string.Empty : $"[{id}]";
 }

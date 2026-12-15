@@ -4,6 +4,7 @@ import { of } from 'rxjs';
 import { AudioReader, PLAYING_SAVE_INTERVAL_MS, parseTimeString } from './audio-reader.component';
 import { BooksService } from '../../core/services/books.service';
 import { Book } from '../../core/dtos/book.dtos';
+import type { Note } from '../../core/dtos/note.dtos';
 import { AUDIO_PLAYER_FACTORY, PlaylistCallbacks, PlaylistTrack } from '../../core/media/track-playlist-player';
 
 // A fake player so specs can drive the player lifecycle (onload / onloaderror)
@@ -127,6 +128,30 @@ describe('AudioReader jump-to-timestamp (issue #6)', () => {
     expect(component.duration()).toBe(0);
     component.startEditingTime();
     expect(component.isEditingTime()).toBe(false);
+  });
+
+  it('turns the current moment into a re-pin anchor and keeps a clip length', () => {
+    fixture.detectChanges();
+    component.duration.set(600);
+    component.currentTime.set(125.26);
+    const base = { id: 'n-1', bookId: 'book-1', content: '', createdAt: '2026-01-01T00:00:00Z' } as Note;
+
+    expect(component.repinPlaceAnchor(base)).toEqual({
+      cfiRange: '125.3',
+      sourceAnchorKind: 'audio_timestamp',
+      sourceAnchorValue: '125.3',
+    });
+    expect(component.repinPlaceAnchor({
+      ...base,
+      kind: 'passage',
+      sourceAnchorKind: 'audio_timestamp',
+      sourceAnchorValue: '30',
+      passageEnd: '45',
+    })).toEqual({
+      sourceAnchorKind: 'audio_timestamp',
+      sourceAnchorValue: '125.3',
+      passageEnd: '140.3',
+    });
   });
 
   it('cancels cleanly without seeking', () => {

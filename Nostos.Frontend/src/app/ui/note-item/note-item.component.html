@@ -95,7 +95,25 @@
   >{{ quote() }}</blockquote>
   }
 
-  @if (quote() && showMeta() && citation()) {
+  @if (needsRepin()) {
+  <div class="note-item-repin" data-testid="note-needs-repin" role="note">
+    <nostos-icon name="bookmark-simple" [size]="14" aria-hidden="true" />
+    <span class="note-item-repin-text">Needs re-pin · this highlight lost its place.</span>
+    @if (inBook() && !readOnly()) {
+    <button
+      appButton
+      variant="secondary"
+      size="sm"
+      type="button"
+      class="note-item-repin-action"
+      data-testid="note-repin"
+      (click)="repinRequested.emit()"
+    >Re-pin</button>
+    }
+  </div>
+  }
+
+  @if (quote() && showMeta() && citation() && !(needsRepin() && inBook())) {
   @if (inBook()) {
   <button type="button" class="note-item-citation" data-testid="note-citation"
     [attr.aria-label]="citationLabel()" [attr.title]="citationLabel()" (click)="jumpRequested.emit()">
@@ -121,7 +139,7 @@
   ></div>
   }
 
-  @if (!quote() && showMeta() && citation()) {
+  @if (!quote() && showMeta() && citation() && !(needsRepin() && inBook())) {
   <footer class="note-item-citation-line">
     @if (inBook()) {
     <button type="button" class="note-item-citation" data-testid="note-citation"

@@ -38,6 +38,11 @@ export interface Note {
    * `baseUpdatedAt` so a save from an older copy is refused with 409.
    */
   updatedAt?: string;
+  /**
+   * A reader anchor that lost its verified place after the book's file was
+   * replaced (issue #1887). The reader offers to pin it again.
+   */
+  anchorNeedsRepin?: boolean;
 }
 
 export type NoteKind = 'note' | 'passage';
@@ -84,9 +89,16 @@ export function passageReadingMinutes(words: number): number {
 
 /** "6,800 words · 27 min", or the page range of a PDF passage, or a clip's length. */
 export function passageSizeLabel(
-  note: PassageFields & { sourceAnchorKind?: string; sourceAnchorValue?: string | null },
+  note: PassageFields & {
+    sourceAnchorKind?: string;
+    sourceAnchorValue?: string | null;
+    anchorVerified?: boolean;
+  },
 ): string {
   const kind = note.sourceAnchorKind?.toLowerCase();
+  if (note.anchorVerified === false && (kind === 'pdf_page' || kind === 'audio_timestamp')) {
+    return 'Needs re-pin';
+  }
   if (kind === 'pdf_page') {
     const first = Number(note.sourceAnchorValue);
     const last = Number(note.passageEnd);
@@ -144,6 +156,24 @@ export function noteNavigationTarget(note: Note): string | number | null {
     default:
       return null;
   }
+}
+
+/**
+ * True when a highlight, note or passage lost the place it was verified at
+ * (issue #1887), usually after the book's file was replaced. Imported and
+ * paper-book anchors are not reader anchors and never wait here.
+ */
+export function noteNeedsRepin(note: {
+  anchorVerified?: boolean;
+  sourceAnchorKind?: string;
+  anchorNeedsRepin?: boolean;
+}): boolean {
+  if (note.anchorNeedsRepin === true) return true;
+  const kind = note.sourceAnchorKind?.toLowerCase();
+  return (
+    note.anchorVerified === false &&
+    (kind === 'epub_cfi' || kind === 'pdf_page' || kind === 'audio_timestamp')
+  );
 }
 
 export function parseAudioSeconds(value: string | null | undefined): number | null {
@@ -233,6 +263,7 @@ export function isAskNostosQuote(note: Note): boolean {
  * to draw there: a known page, and either no location or one with no rects.
  */
 export function pdfQuotePageToLocate(note: Note): number | null {
+  if (noteNeedsRepin(note)) return null;
   if (!isAskNostosQuote(note) || note.sourceAnchorKind !== 'pdf_page') return null;
   const page = Number(note.sourceAnchorValue);
   if (!Number.isInteger(page) || page < 1) return null;
@@ -288,6 +319,15 @@ export interface UpdateNoteDto {
   baseUpdatedAt?: string;
 }
 
+/** A new place for a stale highlight or passage (issue #1887). */
+export interface RepinNoteDto {
+  sourceAnchorKind: 'epub_cfi' | 'pdf_page' | 'audio_timestamp' | string;
+  sourceAnchorValue: string;
+  cfiRange?: string;
+  passageEnd?: string;
+  selectedText?: string;
+}
+
 /**
  * A note found by searching note text, or listed in the unlinked-note review
  * queue (issues #158, #256). `snippet` is the fragment around the match, so a row
@@ -325,6 +365,8 @@ export interface NoteSearchHit {
   workId?: string | null;
   /** The note's version (issue #1404); see `Note.updatedAt`. */
   updatedAt?: string;
+  /** The anchor lost its place after a file replace (issue #1887). */
+  anchorNeedsRepin?: boolean;
 }
 
 export interface NoteRawTranscript {

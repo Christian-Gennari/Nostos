@@ -68,6 +68,12 @@ public interface INoteService
     Task<NoteCommandResult<bool>> DeleteAsync(Guid noteId, CancellationToken ct = default);
 
     /// <summary>
+    /// Gives a stale highlight or passage a new selection, page or timestamp
+    /// from the open reader and marks its anchor verified again (issue #1887).
+    /// </summary>
+    Task<NoteCommandResult<NoteDto>> RepinAsync(Guid noteId, RepinNoteDto dto, CancellationToken ct = default);
+
+    /// <summary>
     /// Records where the reader found an imported highlight in the book, so it
     /// is drawn and opened like one made in Nostos. An import carries the
     /// e-reader's position, which this reader cannot open; the first location

@@ -31,7 +31,7 @@ import { EpubLazyResources } from './epub-lazy-resources';
 import { EpubSearchController } from './epub-search';
 import { EpubTypographyController } from './epub-typography-controller';
 import type { SelectionAnchor } from '../selection-anchor';
-import { DEFAULT_HIGHLIGHT_COLOUR, HighlightColour } from '../highlight-colours';
+import { DEFAULT_HIGHLIGHT_COLOUR, HighlightColour, noteHighlightColour } from '../highlight-colours';
 import { NotesService } from '../../core/services/notes.service';
 import { BooksService } from '../../core/services/books.service';
 import { ThemeService } from '../../core/services/theme.service';
@@ -51,6 +51,7 @@ import {
   IReader,
   ReaderProgress,
   ReaderSourceTarget,
+  RepinAnchor,
   TocItem,
 } from '../reader.interface';
 import { applyDocumentDirection, epubReadingDirection, type EpubDirection } from './epub-direction';
@@ -1475,6 +1476,30 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
     if (note.cfiRange) {
       this.annotationManager?.recolourHighlight(note.cfiRange, colour, noteHasText(note));
     }
+  }
+
+  repinSelectionAnchor(note: Note): RepinAnchor | null {
+    const pending = this.annotationManager?.pendingSelection();
+    if (!pending) return null;
+    const ends = cfiRangeEnds(pending.cfiRange);
+    if (!ends) return null;
+    return {
+      cfiRange: pending.cfiRange,
+      sourceAnchorKind: 'epub_cfi',
+      sourceAnchorValue: ends.start,
+      ...(note.kind === 'passage' ? { passageEnd: ends.end } : {}),
+      selectedText: pending.selectedText,
+    };
+  }
+
+  refreshHighlight(note: Note): void {
+    if (!note.cfiRange || !this.annotationManager) return;
+    this.annotationManager.restoreHighlights([note]);
+    this.annotationManager.recolourHighlight(
+      note.cfiRange,
+      noteHighlightColour(note),
+      noteHasText(note),
+    );
   }
 
   commitHighlight(content = '', colour?: HighlightColour, topics: readonly string[] = []): void {

@@ -19,7 +19,8 @@ public sealed class BookFileCommit(
     IBookAssetStorage storage,
     MediaMetadataService metadataService,
     IBookTextIngestionScheduler textScheduler,
-    IBookTrackStorage? trackStorage = null)
+    IBookTrackStorage? trackStorage = null,
+    Nostos.Backend.Services.Notes.BookAnchorMaintenanceService? anchorMaintenance = null)
 {
     /// <summary>Legacy path: enrich from one read of the request stream, then save a fresh read.</summary>
     public async Task CommitStreamAsync(
@@ -134,6 +135,11 @@ public sealed class BookFileCommit(
         book.FileDetails.LocationsJson = null;
 
         await repo.UpdateAsync(book);
+
+        // A replacement re-checks every reader anchor against the new file
+        // before anything can cite an old place (issue #1887).
+        if (anchorMaintenance is not null)
+            await anchorMaintenance.RepairAfterFileReplaceAsync(book, ct);
 
         // Upload/replacement is a source-revision event. Scheduling
         // invalidates any old searchable revision immediately; the scheduler

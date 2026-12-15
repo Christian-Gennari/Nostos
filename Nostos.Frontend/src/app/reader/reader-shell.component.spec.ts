@@ -211,6 +211,7 @@ class NoteItemStub {
   deleteRequested = output<void>();
   restored = output<unknown>();
   jumpRequested = output<void>();
+  repinRequested = output<void>();
 }
 
 /** The Brain's shared topics, as the notes panel reads them. */
@@ -354,6 +355,7 @@ async function configureReaderShell(
           create: vi.fn(),
           update: vi.fn(),
           delete: vi.fn(),
+          repin: vi.fn(),
         },
       },
       { provide: TopicsService, useValue: { list: vi.fn(() => of([])) } },
@@ -4009,5 +4011,110 @@ describe('ReaderShell leaves nothing running behind (#1607)', () => {
 
     vi.advanceTimersByTime(1000);
     expect(stub.search).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Issue #1887: a stale highlight is shown in the notes list and re-pinned from
+ * the open reader to a new selection/page/time.
+ */
+describe('ReaderShell stale anchor re-pin (#1887)', () => {
+  let fixture: ComponentFixture<ReaderShell>;
+  const epubBook = { ...audiobook, id: 'book-repin', type: 'ebook', fileName: 'iliad.epub' } as Book;
+
+  beforeEach(() => {
+    booksGetSpy.mockReset();
+    booksGetSpy.mockReturnValue(of(epubBook));
+    localStorage.clear();
+    mockMatchMedia();
+  });
+
+  afterEach(() => {
+    fixture?.destroy();
+    TestBed.resetTestingModule();
+  });
+
+  function render(): void {
+    fixture.detectChanges();
+    fixture.detectChanges();
+  }
+
+  async function open(): Promise<{ component: ReaderShell; notes: { repin: ReturnType<typeof vi.fn> }; stub: EpubReaderStub }> {
+    fixture = await configureReaderShell({}, 'book-repin');
+    render();
+    await mountReader(fixture);
+    await new Promise((resolve) => setTimeout(resolve, 130));
+    render();
+    fixture.componentInstance.dbNotes.set([{
+      id: 'n-stale',
+      bookId: 'book-repin',
+      content: 'A thought',
+      selectedText: 'A passage that moved',
+      createdAt: '2026-01-01T00:00:00Z',
+      sourceAnchorKind: 'epub_cfi',
+      sourceAnchorValue: 'epubcfi(/6/2!/4/2/1:0)',
+      anchorVerified: false,
+      anchorNeedsRepin: true,
+    }]);
+    render();
+    const notes = TestBed.inject(NotesService) as unknown as { repin: ReturnType<typeof vi.fn> };
+    const stub = fixture.debugElement.query(By.directive(EpubReaderStub))
+      .componentInstance as EpubReaderStub;
+    return { component: fixture.componentInstance, notes, stub };
+  }
+
+  it('enters re-pin mode from the notes panel and saves a new selection', async () => {
+    const { component, notes, stub } = await open();
+    const freshened = {
+      ...component.dbNotes()[0],
+      cfiRange: 'epubcfi(/6/2!/4/6,/1:0,/1:22)',
+      sourceAnchorValue: 'epubcfi(/6/2!/4/6/1:0)',
+      anchorVerified: true,
+      anchorNeedsRepin: false,
+    };
+    notes.repin.mockReturnValue(of(freshened));
+    const anchor = {
+      cfiRange: 'epubcfi(/6/2!/4/6,/1:0,/1:22)',
+      sourceAnchorKind: 'epub_cfi',
+      sourceAnchorValue: 'epubcfi(/6/2!/4/6/1:0)',
+      selectedText: 'A passage that moved',
+    };
+    (stub as unknown as { repinSelectionAnchor: ReturnType<typeof vi.fn> }).repinSelectionAnchor =
+      vi.fn(() => anchor);
+    (stub as unknown as { refreshHighlight: ReturnType<typeof vi.fn> }).refreshHighlight = vi.fn();
+
+    component.onRepinNote(component.dbNotes()[0]);
+    render();
+    expect(fixture.nativeElement.querySelector('[data-testid="repin-pill"]')?.textContent)
+      .toContain('Re-pin highlight');
+
+    component.handleSelectionCaptured('A passage that moved');
+    render();
+    const repinButton = fixture.nativeElement.querySelector('[data-testid="selection-repin"]') as HTMLButtonElement;
+    expect(repinButton).not.toBeNull();
+    repinButton.click();
+    render();
+
+    expect(notes.repin).toHaveBeenCalledWith('n-stale', {
+      sourceAnchorKind: 'epub_cfi',
+      sourceAnchorValue: 'epubcfi(/6/2!/4/6/1:0)',
+      cfiRange: 'epubcfi(/6/2!/4/6,/1:0,/1:22)',
+      selectedText: 'A passage that moved',
+    });
+    expect(component.repinNote()).toBeNull();
+    expect(component.dbNotes()[0].anchorVerified).toBe(true);
+    expect((stub as unknown as { refreshHighlight: ReturnType<typeof vi.fn> }).refreshHighlight)
+      .toHaveBeenCalledWith(expect.objectContaining({ id: 'n-stale', anchorVerified: true }));
+  });
+
+  it('cancels re-pin mode without saving', async () => {
+    const { component, notes } = await open();
+    component.onRepinNote(component.dbNotes()[0]);
+    render();
+    (fixture.nativeElement.querySelector('[data-testid="repin-cancel"]') as HTMLButtonElement).click();
+    render();
+
+    expect(component.repinNote()).toBeNull();
+    expect(notes.repin).not.toHaveBeenCalled();
   });
 });

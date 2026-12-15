@@ -163,6 +163,7 @@ export function noteAsItem(note: Note, topicNames: readonly string[] = []): Note
     sourceAnchorKind: note.sourceAnchorKind,
     sourceAnchorValue: note.sourceAnchorValue,
     anchorVerified: note.anchorVerified,
+    anchorNeedsRepin: note.anchorNeedsRepin,
     captureSource: note.captureSource,
     processingMode: note.processingMode,
     hasRawContent: !!note.rawContent,

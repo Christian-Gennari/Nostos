@@ -22,7 +22,7 @@ import { sampleTime, filter } from 'rxjs/operators';
 import { isImeComposing } from '../../core/ime';
 import { BooksService } from '../../core/services/books.service';
 import { AssistantContextService } from '../../ui/assistant/assistant-context.service';
-import { IReader, ReaderProgress, ReaderSourceTarget, TocItem } from '../reader.interface';
+import { IReader, ReaderProgress, ReaderSourceTarget, RepinAnchor, TocItem } from '../reader.interface';
 import { Book } from '../../core/dtos/book.dtos';
 import { AUDIO_PLAYER_FACTORY, AudioPlayer, PlaylistTrack } from '../../core/media/track-playlist-player';
 import { bookFileUrl, bookTrackUrl } from '../../core/book-url';
@@ -36,7 +36,7 @@ import { NOSTOS_MENU } from '../../ui/menu/menu.component';
 import { COMMON_PLAYBACK_RATES, PlaybackSpeedMenuComponent } from '../../ui/playback-speed-menu/playback-speed-menu.component';
 import { RangeDirective } from '../../ui/range/range.directive';
 import { PassageDraft, PassageMark } from '../passage/passage-mark';
-import { formatAudioTime } from '../../core/dtos/note.dtos';
+import { formatAudioTime, type Note } from '../../core/dtos/note.dtos';
 import { PASSAGE_CLIP_PLAY_EVENT } from '../../ui/passage-viewer/clip-player';
 import { coverImageUrl } from '../../core/cover-url';
 
@@ -890,6 +890,29 @@ export class AudioReader implements OnDestroy, IReader {
 
   commitHighlight(): void {
     // No-op: Audio reader does not support highlights
+  }
+
+  repinPlaceAnchor(note: Note): RepinAnchor | null {
+    const total = this.duration();
+    const now = Math.max(0, Math.min(this.currentTime(), total > 0 ? total : Number.POSITIVE_INFINITY));
+    const time = Math.round(now * 10) / 10;
+    if (note.kind === 'passage') {
+      const oldStart = Number(note.sourceAnchorValue);
+      const oldEnd = Number(note.passageEnd);
+      const length = Number.isFinite(oldEnd - oldStart) && oldEnd > oldStart ? oldEnd - oldStart : 60;
+      const end = total > 0 ? Math.min(total, time + length) : time + length;
+      if (end <= time) return null;
+      return {
+        sourceAnchorKind: 'audio_timestamp',
+        sourceAnchorValue: String(time),
+        passageEnd: String(Math.round(end * 10) / 10),
+      };
+    }
+    return {
+      cfiRange: String(time),
+      sourceAnchorKind: 'audio_timestamp',
+      sourceAnchorValue: String(time),
+    };
   }
 
   // --- Passages (issue #1019): a clip between two times ---
