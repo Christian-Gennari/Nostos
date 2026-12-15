@@ -23,7 +23,7 @@ async function hitAtCenter(locator: Locator) {
     return {
       insideTarget: !!hit && el.contains(hit),
       insideSelectionBar: !!hit?.closest('nostos-selection-bar'),
-      insideModalBackdrop: !!hit?.closest('.modal-backdrop'),
+      insideModalDialog: !!hit?.closest('dialog.modal-card'),
       hitTag: hit?.tagName ?? null,
     };
   });
@@ -112,9 +112,9 @@ test.describe('Selection bar stacking order (#1773)', () => {
       expect(closeHit.insideTarget).toBe(true);
 
       await page.getByRole('button', { name: 'Keep in a document…' }).click();
-      const handoffDialog = page.locator('[role="dialog"]');
+      const handoffDialog = page.locator('dialog.modal-card');
       await expect(handoffDialog).toBeVisible();
-      await waitForLayoutSettled(page, '[role="dialog"]');
+      await waitForLayoutSettled(page, 'dialog.modal-card');
 
       const keepButton = handoffDialog.getByRole('button', { name: 'Keep in a document' });
       const keepHit = await hitAtCenter(keepButton);
@@ -123,7 +123,7 @@ test.describe('Selection bar stacking order (#1773)', () => {
 
       const barUnderDialog = await hitAtCenter(bar);
       expect(barUnderDialog.insideSelectionBar).toBe(false);
-      expect(barUnderDialog.insideModalBackdrop).toBe(true);
+      expect(barUnderDialog.insideModalDialog).toBe(true);
 
       // 2. Library: Add to collection… and bulk Delete confirm
       await page.goto(`${baseUrl}/library?q=${encodeURIComponent(run)}`, { waitUntil: 'domcontentloaded' });
@@ -158,7 +158,7 @@ test.describe('Selection bar stacking order (#1773)', () => {
 
       const barUnderConfirm = await hitAtCenter(page.locator('nostos-selection-bar'));
       expect(barUnderConfirm.insideSelectionBar).toBe(false);
-      expect(barUnderConfirm.insideModalBackdrop).toBe(true);
+      expect(barUnderConfirm.insideModalDialog).toBe(true);
     });
   }
 });

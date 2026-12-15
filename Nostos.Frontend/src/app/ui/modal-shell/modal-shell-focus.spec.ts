@@ -8,24 +8,36 @@ import { ModalShell } from './modal-shell.component';
   standalone: true,
   imports: [ModalShell],
   template: `
-    <app-modal-shell [isOpen]="open()" [trapFocus]="trap()" (closed)="open.set(false)">
+    <app-modal-shell [isOpen]="open()" (closed)="open.set(false)">
       <input class="field" />
     </app-modal-shell>
   `,
 })
 class FocusHost {
   open = signal(false);
-  trap = signal(true);
+}
+
+@Component({
+  standalone: true,
+  imports: [ModalShell],
+  template: `
+    @if (open()) {
+      <app-modal-shell [isOpen]="true" (closed)="open.set(false)">
+        <input class="field" />
+      </app-modal-shell>
+    }
+  `,
+})
+class ConditionalFocusHost {
+  open = signal(false);
 }
 
 describe('ModalShell focus', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  async function setup() {
-    // The CDK only focuses elements it can see; jsdom has no layout.
-    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
-    await TestBed.configureTestingModule({ imports: [FocusHost] }).compileComponents();
-    const fixture = TestBed.createComponent(FocusHost);
+  async function setup<T>(type: new () => T) {
+    await TestBed.configureTestingModule({ imports: [type] }).compileComponents();
+    const fixture = TestBed.createComponent(type);
     await fixture.whenStable();
     const opener = document.createElement('button');
     document.body.appendChild(opener);
@@ -33,14 +45,16 @@ describe('ModalShell focus', () => {
     return { fixture, opener };
   }
 
-  it('traps focus by default: moves it in on open and back to the opener on close', async () => {
-    const { fixture, opener } = await setup();
+  it('moves focus in on open, traps it through the native dialog and returns it to the opener on close', async () => {
+    const { fixture, opener } = await setup(FocusHost);
 
     fixture.componentInstance.open.set(true);
     await fixture.whenStable();
-    const card = fixture.nativeElement.querySelector('.modal-card') as HTMLElement;
-    expect(card.contains(document.activeElement)).toBe(true);
-    expect(fixture.nativeElement.querySelectorAll('.cdk-focus-trap-anchor').length).toBeGreaterThanOrEqual(2);
+    const dialog = fixture.nativeElement.querySelector('dialog.modal-card') as HTMLDialogElement;
+    expect(dialog.open).toBe(true);
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(dialog.querySelector('.field'));
+    expect(fixture.nativeElement.querySelectorAll('.cdk-focus-trap-anchor').length).toBe(0);
 
     fixture.componentInstance.open.set(false);
     await fixture.whenStable();
@@ -48,13 +62,17 @@ describe('ModalShell focus', () => {
     opener.remove();
   });
 
-  it('can still opt out of the trap', async () => {
-    const { fixture, opener } = await setup();
-    fixture.componentInstance.trap.set(false);
+  it('returns focus when the dialog host is destroyed by a parent @if', async () => {
+    const { fixture, opener } = await setup(ConditionalFocusHost);
 
     fixture.componentInstance.open.set(true);
     await fixture.whenStable();
+    expect(document.activeElement).toBe(
+      fixture.nativeElement.querySelector('dialog.modal-card .field'),
+    );
 
+    fixture.componentInstance.open.set(false);
+    await fixture.whenStable();
     expect(document.activeElement).toBe(opener);
     opener.remove();
   });

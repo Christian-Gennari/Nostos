@@ -6,8 +6,6 @@
   [cardClass]="isAudio() ? 'passage-viewer-card is-clip' : 'passage-viewer-card'"
   [maxWidth]="isAudio() ? '560px' : '720px'"
   [maxHeight]="'min(940px, calc(100dvh - 2.5rem))'"
-  [layer]="130"
-  [trapFocus]="true"
   ariaLabelledBy="passage-viewer-title"
   [style.--modal-head-padding]="'1.1rem 1.25rem 0.85rem'"
   (closed)="close()"

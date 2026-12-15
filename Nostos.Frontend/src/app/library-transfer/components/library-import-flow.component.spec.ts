@@ -609,12 +609,14 @@ describe('LibraryImportFlowComponent', () => {
     expect(testId(harness, 'replacement-sealed')).toBeTruthy();
     expect(cancelButton().disabled).toBe(true);
 
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    const backdrop = harness.fixture.nativeElement.querySelector('.modal-backdrop') as HTMLElement;
+    const dialog = harness.fixture.nativeElement.querySelector(
+      '.replacement-dialog-card',
+    ) as HTMLDialogElement;
+    dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
     for (const type of ['pointerdown', 'pointerup'] as const) {
       const event = new Event(type, { bubbles: true }) as PointerEvent;
       Object.defineProperty(event, 'pointerId', { value: 1 });
-      backdrop.dispatchEvent(event);
+      dialog.dispatchEvent(event);
     }
     cancelButton().click();
     confirmButton().click();
@@ -655,7 +657,10 @@ describe('LibraryImportFlowComponent', () => {
     confirmButton().click();
     expect(confirmed).toHaveBeenCalledTimes(2);
 
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const dialog = harness.fixture.nativeElement.querySelector(
+      '.replacement-dialog-card',
+    ) as HTMLDialogElement;
+    dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
     await waitForKind(harness, 'cancelled');
   });
 
@@ -1273,7 +1278,10 @@ describe('LibraryImportFlowComponent', () => {
       '.replacement-cancel',
     ) as HTMLButtonElement;
     expect(cancel.disabled).toBe(true);
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const dialog = harness.fixture.nativeElement.querySelector(
+      '.replacement-dialog-card',
+    ) as HTMLDialogElement;
+    dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
     cancel.click();
     harness.fixture.detectChanges();
 

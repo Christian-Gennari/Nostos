@@ -4,9 +4,7 @@
     variant="dialog"
     cardClass="confirm-modal-card"
     [maxWidth]="'420px'"
-    [layer]="120"
     [busy]="busy()"
-    [trapFocus]="trapFocus()"
     dialogRole="alertdialog"
     ariaLabelledBy="confirm-dialog-title"
     [ariaDescribedBy]="description() ? 'confirm-dialog-description' : null"
@@ -42,7 +40,7 @@
         type="button"
         variant="secondary"
         class="btn-cancel"
-        cdkFocusInitial
+        autofocus
         (click)="cancel.emit()"
         [disabled]="busy()"
       >

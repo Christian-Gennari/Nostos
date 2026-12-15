@@ -6,7 +6,7 @@
  * destructive intent. ConfirmModal cannot render the structured current vs
  * incoming counts and the recovery explanation, so this is a dedicated dialog
  * built from the same modal primitives (`app-modal-shell`, `app-dialog-actions`,
- * `button[appButton]`) with CDK focus trapping.
+ * `button[appButton]`) as a native modal `<dialog>`.
  *
  * Server-derived prepared-import counts are preferred whenever the host
  * reports them; manifest-derived preflight counts stay labelled as estimates
@@ -87,11 +87,11 @@ export class LibraryReplacementDialogComponent {
       if (!this.isOpen() || this.errorMessage() || this.conflict()) this.confirmedOnce = false;
     });
 
-    // CDK's autoCapture runs once, and when the dialog first renders the cancel
-    // action can still be disabled while the unconfirmed activation probe is in
-    // flight: the trap finds no focusable initial element and focus stays on
-    // the page behind the modal. Apply the documented initial focus after the
-    // dialog actually renders, as soon as it is interactive, once per opening.
+    // When the dialog first renders the cancel action can still be disabled
+    // while the unconfirmed activation probe is in flight, so the native
+    // dialog's initial focus has nothing usable to land on. Apply the
+    // documented initial focus once the action becomes interactive, once per
+    // opening.
     afterRenderEffect(() => {
       if (!this.isOpen()) {
         this.initialFocusApplied = false;

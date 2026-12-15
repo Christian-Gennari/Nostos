@@ -1180,11 +1180,14 @@ test('scenario f: replacement dialog traps focus and Escape cancels before activ
     const dialog = page.locator('.replacement-dialog-card');
     await expect(dialog).toBeVisible();
     await expect(dialog).toHaveAttribute('role', 'alertdialog');
-    await expect(dialog).toHaveAttribute('aria-modal', 'true');
+    await expect(dialog).toHaveJSProperty('tagName', 'DIALOG');
+    await expect(dialog).not.toHaveAttribute('aria-modal');
     await expect(dialog).toHaveAttribute('aria-labelledby', 'replacement-dialog-title');
     await expect(dialog).toHaveAttribute('aria-describedby', 'replacement-dialog-description');
 
-    // Focus enters the modal and stays trapped through a full Tab cycle.
+    // Focus enters the modal; the native modal dialog makes the rest of the
+    // page inert. Tab may visit browser chrome (activeElement is BODY) and
+    // cycle back, but no page control outside the dialog can take focus.
     await expect
       .poll(
         () =>
@@ -1201,14 +1204,30 @@ test('scenario f: replacement dialog traps focus and Escape cancels before activ
       .toMatchObject({ inside: true });
     for (let press = 0; press < 6; press += 1) {
       await page.keyboard.press('Tab');
-      const inside = await page.evaluate(
-        () => document.activeElement?.closest('[role="alertdialog"]') !== null,
+      const state = await page.evaluate(() => {
+        const active = document.activeElement as HTMLElement | null;
+        return {
+          inside: active?.closest('[role="alertdialog"]') !== null,
+          inPageOutside:
+            active !== null &&
+            active !== document.body &&
+            active?.closest('[role="alertdialog"]') === null,
+          tag: active?.tagName ?? null,
+        };
+      });
+      expect(state.inPageOutside, `focus stayed in the modal or chrome after Tab ${press + 1}`).toBe(
+        false,
       );
-      expect(inside, `focus stayed inside the dialog after Tab ${press + 1}`).toBe(true);
+      expect(
+        state.inside || state.tag === 'BODY',
+        `focus did not land outside the modal in-page after Tab ${press + 1}`,
+      ).toBe(true);
     }
 
     // Escape before activation dismisses the decision and cancels the transfer
-    // without mutating the destination.
+    // without mutating the destination. Put focus back in the dialog if the Tab
+    // cycle visited the browser chrome.
+    await dialog.getByRole('button', { name: 'Cancel' }).focus();
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('import-cancelled')).toBeVisible({ timeout: 60_000 });
     await expect(dialog).toHaveCount(0);

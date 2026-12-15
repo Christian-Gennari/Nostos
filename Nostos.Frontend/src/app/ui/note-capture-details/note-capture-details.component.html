@@ -7,7 +7,7 @@
     </div>
   </section>
   @if (originalOpen()) {
-    <app-modal-shell [isOpen]="true" maxWidth="640px" [layer]="120" [busy]="restoring()"
+    <app-modal-shell [isOpen]="true" maxWidth="640px" [busy]="restoring()"
       closeLabel="Close original wording" [closeFocusInitial]="true"
       ariaLabel="Original wording" (closed)="closeOriginal()">
       <div class="original-header" shellHeader>

@@ -1,7 +1,9 @@
 /* The geometry of the dialogs in Nostos.
    ==============================================================
-   Callers own their content; this file owns where it sits, how it scrolls, and
-   what a dialog becomes on a phone. Two shapes:
+   Every modal is a native <dialog> opened with showModal(): the browser owns
+   the top layer, the inert page, focus containment and return, Escape and the
+   scrim (`::backdrop`). This file owns where the card sits, how it scrolls,
+   and what a dialog becomes on a phone. Two shapes:
 
    - `sheet`  — a form dialog. Centred on a wide viewport; the whole screen on a
                 phone. The padding a centred dialog spends on its backdrop is
@@ -31,17 +33,49 @@
   --modal-card-padding-narrow: var(--modal-card-padding);
 }
 
-.modal-backdrop {
+/* The dialog element is the card. Its box is centred by the UA's fixed
+   `inset: 0; margin: auto`; the scrim is painted by ::backdrop. */
+.modal-card {
   position: fixed;
   inset: 0;
-  z-index: 100;
+  box-sizing: border-box;
+  margin: auto;
+  width: calc(100% - 2rem);
+  max-width: var(--modal-max-width, 700px);
+  max-height: var(--modal-max-height, 90dvh);
+  padding: var(--modal-card-padding);
+  background: var(--bg-surface);
+  color: var(--color-text-main);
+  /* The dialog role, not a literal: issue #160 moved this into the token graph. */
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-dialog, 14px);
+  overflow: clip;
+  /* The app's large elevation token, not a hand-written rgba pair: it carries a
+     light and a dark value, so the card follows the theme. */
+  box-shadow: var(--shadow-glass-lg);
+  /* Scroll gestures in the dialog do not chain to the page behind it. */
+  overscroll-behavior: contain;
+}
+
+/* Scope the flex layout to the open dialog: an unconditional `display` would
+   override the UA's `dialog:not([open]) { display: none }`. */
+.modal-card[open] {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1rem;
+  flex-direction: column;
+  transform: scale(0.95);
+  opacity: 0;
+  animation: modalEnter var(--motion-base) var(--ease-out) forwards;
+}
+
+.modal-card:modal {
+  overscroll-behavior: contain;
+}
+
+.modal-card::backdrop {
   background: var(--modal-scrim);
   backdrop-filter: blur(var(--modal-scrim-blur));
   -webkit-backdrop-filter: blur(var(--modal-scrim-blur));
+  overflow: hidden;
   overscroll-behavior: contain;
   animation: backdropFade var(--motion-base) ease-out both;
 }
@@ -53,27 +87,6 @@
   to {
     opacity: 1;
   }
-}
-
-.modal-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  max-width: var(--modal-max-width, 700px);
-  max-height: var(--modal-max-height, 90dvh);
-  padding: var(--modal-card-padding);
-  background: var(--bg-surface);
-  /* The dialog role, not a literal: issue #160 moved this into the token graph. */
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-dialog, 14px);
-  overflow: clip;
-  /* The app's large elevation token, not a hand-written rgba pair: it carries a
-     light and a dark value, so the card follows the theme. */
-  box-shadow: var(--shadow-glass-lg);
-  transform: scale(0.95);
-  opacity: 0;
-  animation: modalEnter var(--motion-base) var(--ease-out) forwards;
 }
 
 @keyframes modalEnter {
@@ -89,11 +102,11 @@
    killing the animation alone would leave it invisible — pin the settled state
    explicitly. */
 @media (prefers-reduced-motion: reduce) {
-  .modal-backdrop {
+  .modal-card::backdrop {
     animation: none;
   }
 
-  .modal-card {
+  .modal-card[open] {
     animation: none;
     opacity: 1;
     transform: none;
@@ -155,12 +168,9 @@
    insets keep the header clear of the notch and the action row clear of the
    home indicator. */
 @media (max-width: 768px) {
-  .modal-backdrop.is-sheet {
-    padding: 0;
-    align-items: stretch;
-  }
-
   .modal-card.is-sheet {
+    inset: 0;
+    margin: 0;
     width: 100%;
     max-width: none;
     height: 100vh;

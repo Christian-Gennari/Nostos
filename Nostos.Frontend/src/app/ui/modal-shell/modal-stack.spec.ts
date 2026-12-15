@@ -13,7 +13,7 @@ import { ModalStack } from './modal-stack.service';
       <input class="outer-field" />
       <button class="outer-close">Close</button>
     </app-modal-shell>
-    <app-modal-shell [isOpen]="innerOpen()" [layer]="120" (closed)="innerClosed()">
+    <app-modal-shell [isOpen]="innerOpen()" (closed)="innerClosed()">
       <input class="inner-field" />
     </app-modal-shell>
   `,
@@ -25,13 +25,13 @@ class StackHost {
   innerClosed = vi.fn(() => this.innerOpen.set(false));
 }
 
-const escape = (target: EventTarget = document) => {
-  const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
-  target.dispatchEvent(event);
+const cancel = (dialog: Element) => {
+  const event = new Event('cancel', { cancelable: true });
+  dialog.dispatchEvent(event);
   return event;
 };
 
-describe('Escape across stacked layers', () => {
+describe('Escape across stacked dialogs', () => {
   async function setup() {
     await TestBed.configureTestingModule({ imports: [StackHost] }).compileComponents();
     const fixture = TestBed.createComponent(StackHost);
@@ -39,42 +39,34 @@ describe('Escape across stacked layers', () => {
     return fixture;
   }
 
+  const dialogs = (fixture: ReturnType<typeof TestBed.createComponent<StackHost>>) =>
+    Array.from(fixture.nativeElement.querySelectorAll('dialog.modal-card')) as HTMLDialogElement[];
+
   it('closes only the top shell when two are open', async () => {
     const fixture = await setup();
     const host = fixture.componentInstance;
     host.innerOpen.set(true);
     await fixture.whenStable();
+    const [outer, inner] = dialogs(fixture);
 
-    escape();
+    cancel(inner);
     await fixture.whenStable();
     expect(host.innerClosed).toHaveBeenCalledTimes(1);
     expect(host.outerClosed).not.toHaveBeenCalled();
 
-    escape();
+    cancel(outer);
     await fixture.whenStable();
     expect(host.outerClosed).toHaveBeenCalledTimes(1);
   });
 
-  it('consumes the key: preventDefault and stopPropagation', async () => {
-    await setup();
-    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
-    const stop = vi.spyOn(event, 'stopPropagation');
+  it('prevents the browser close and emits closed once', async () => {
+    const fixture = await setup();
+    const host = fixture.componentInstance;
 
-    document.dispatchEvent(event);
+    const event = cancel(dialogs(fixture)[0]);
 
     expect(event.defaultPrevented).toBe(true);
-    expect(stop).toHaveBeenCalled();
-  });
-
-  it('leaves a key a focused control already used (a dropdown closing) alone', async () => {
-    const fixture = await setup();
-    const field = fixture.nativeElement.querySelector('.outer-field') as HTMLElement;
-    field.addEventListener('keydown', (e) => e.preventDefault());
-
-    escape(field);
-    await fixture.whenStable();
-
-    expect(fixture.componentInstance.outerClosed).not.toHaveBeenCalled();
+    expect(host.outerClosed).toHaveBeenCalledTimes(1);
   });
 
   it('reports whether any layer is open, so surfaces behind can stand down', async () => {

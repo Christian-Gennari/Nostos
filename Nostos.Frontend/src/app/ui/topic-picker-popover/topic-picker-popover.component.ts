@@ -143,8 +143,6 @@ let nextPickerId = 0;
         class="picker-sheet"
         [maxWidth]="'460px'"
         [maxHeight]="'min(560px, calc(100dvh - 2.5rem))'"
-        [layer]="130"
-        [trapFocus]="true"
         [ariaLabel]="label()"
         (closed)="closed.emit()"
       >
