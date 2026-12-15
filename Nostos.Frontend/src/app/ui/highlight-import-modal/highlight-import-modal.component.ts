@@ -555,7 +555,7 @@ export class HighlightImportModal {
             row.target!.kind === 'create'
               ? { sourceKey: row.book.sourceKey, create: true }
               : { sourceKey: row.book.sourceKey, bookId: row.target!.bookId };
-          if (row.excluded.size > 0) decision.excludedHighlights = [...row.excluded].sort((a, b) => a - b);
+          if (row.excluded.size > 0) decision.excludedHighlights = [...row.excluded].toSorted((a, b) => a - b);
           return decision;
         });
       if (decisions.length === 0) continue;

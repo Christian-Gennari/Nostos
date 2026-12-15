@@ -481,11 +481,9 @@ export class EpubGroundedNavigator {
     if (loading.length === 0) return;
 
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let resolveCancel: (() => void) | null = null;
-    const cancelPromise = new Promise<void>((resolve) => {
-      resolveCancel = resolve;
-    });
-    const cancel = () => resolveCancel?.();
+    const cancelled = Promise.withResolvers<void>();
+    const cancelPromise = cancelled.promise;
+    const cancel = () => cancelled.resolve();
     this.cancelFontWait = cancel;
 
     const deadline = new Promise<void>((resolve) => {

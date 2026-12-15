@@ -21,7 +21,7 @@ export interface MapCamera {
 
 /** The topics the map draws: the most referenced, up to the cap. */
 export function drawnTopics<T extends TopicDto>(topics: readonly T[]): T[] {
-  return [...topics].sort(compareTopics).slice(0, MAX_MAP_TOPICS);
+  return topics.toSorted(compareTopics).slice(0, MAX_MAP_TOPICS);
 }
 
 /** Result of scoping the topic graph around one root topic. */
@@ -834,7 +834,7 @@ export function placeLabels(
   labelSize: number,
   discs: DiscObstacle[] = []
 ): PlacedLabel[] {
-  const ordered = [...candidates].sort(
+  const ordered = candidates.toSorted(
     (a, b) =>
       b.priority - a.priority ||
       b.size - a.size ||
@@ -919,8 +919,8 @@ export function drawPlacedLabels(
 export function pickHubs(nodes: Array<{ id: string; usageCount: number }>): Set<string> {
   const count = Math.min(HUB_MAX, Math.max(HUB_MIN, Math.round(nodes.length * HUB_FRACTION)));
   return new Set(
-    [...nodes]
-      .sort((a, b) => b.usageCount - a.usageCount || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    nodes
+      .toSorted((a, b) => b.usageCount - a.usageCount || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
       .slice(0, count)
       .map((n) => n.id)
   );
@@ -953,7 +953,7 @@ export function detectCommunities(
   }
 
   const label = new Map(ids.map((id) => [id, id]));
-  const order = [...ids].sort((a, b) => hashSeed(a) - hashSeed(b));
+  const order = ids.toSorted((a, b) => hashSeed(a) - hashSeed(b));
 
   for (let round = 0; round < 30; round += 1) {
     let changed = false;

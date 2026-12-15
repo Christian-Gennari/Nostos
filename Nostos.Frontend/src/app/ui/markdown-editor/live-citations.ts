@@ -306,7 +306,7 @@ function rewriteBibliographies(tr: Transaction, renderer: CitationRenderer): voi
   });
   renderer.bibliographyBooks.forEach(add);
 
-  for (const each of [...runs].reverse()) {
+  for (const each of runs.toReversed()) {
     const own = [...books];
     for (const entry of each.entries) if (!own.includes(canonical(entry.book))) own.push(canonical(entry.book));
     const entries = renderer.bibliography(own);

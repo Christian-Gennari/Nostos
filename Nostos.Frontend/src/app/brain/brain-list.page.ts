@@ -725,7 +725,7 @@ export class BrainListPage {
     this.topicsService.getRelated(topicId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (related) => {
         if (this.topicId() !== topicId) return;
-        this.related.set([...related].sort((a, b) => b.sharedNotes - a.sharedNotes || a.name.localeCompare(b.name)));
+        this.related.set(related.toSorted((a, b) => b.sharedNotes - a.sharedNotes || a.name.localeCompare(b.name)));
       },
       error: () => undefined,
     });

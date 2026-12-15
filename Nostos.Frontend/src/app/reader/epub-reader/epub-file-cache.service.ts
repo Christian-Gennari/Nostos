@@ -219,7 +219,7 @@ function fileResponse(bytes: ArrayBuffer): Response {
 }
 
 function oldestFirst(entries: CachedFile[]): CachedFile[] {
-  return [...entries].sort((a, b) => a.usedAt - b.usedAt);
+  return entries.toSorted((a, b) => a.usedAt - b.usedAt);
 }
 
 async function readIndex(cache: Cache): Promise<CachedFile[]> {

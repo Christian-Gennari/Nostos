@@ -118,9 +118,7 @@ export class ChunkUploadRun {
   private cancelled = false;
   private fatal: unknown = null;
   private settled = false;
-  private readonly settledPromise: Promise<ChunkUploadOutcome>;
-  private resolveDone!: (outcome: ChunkUploadOutcome) => void;
-  private rejectDone!: (error: unknown) => void;
+  private readonly settledDeferred: PromiseWithResolvers<ChunkUploadOutcome>;
 
   private durableBytes: number;
   private lastProgress: TransferProgress;
@@ -157,15 +155,12 @@ export class ChunkUploadRun {
 
     this.estimator = new TransferRateEstimator({ now });
     this.lastProgress = this.snapshotProgress();
-    this.settledPromise = new Promise<ChunkUploadOutcome>((resolve, reject) => {
-      this.resolveDone = resolve;
-      this.rejectDone = reject;
-    });
+    this.settledDeferred = Promise.withResolvers<ChunkUploadOutcome>();
 
     if (request.signal) {
       if (request.signal.aborted) {
         this.cancelled = true;
-        this.resolveDone({ kind: 'cancelled' });
+        this.settledDeferred.resolve({ kind: 'cancelled' });
       } else {
         request.signal.addEventListener('abort', this.onExternalAbort, { once: true });
       }
@@ -178,7 +173,7 @@ export class ChunkUploadRun {
   }
 
   get done(): Promise<ChunkUploadOutcome> {
-    return this.settledPromise;
+    return this.settledDeferred.promise;
   }
 
   get progress(): TransferProgress {
@@ -195,11 +190,11 @@ export class ChunkUploadRun {
 
   /** Continues a paused run; returns the same completion promise. */
   resume(): Promise<ChunkUploadOutcome> {
-    if (this.fatal || this.cancelled || !this.paused) return this.settledPromise;
+    if (this.fatal || this.cancelled || !this.paused) return this.settledDeferred.promise;
     this.paused = false;
     this.emit();
     this.pump();
-    return this.settledPromise;
+    return this.settledDeferred.promise;
   }
 
   /** Aborts in-flight chunk requests and settles as cancelled. */
@@ -377,7 +372,7 @@ export class ChunkUploadRun {
     this.abort.abort();
     this.request.signal?.removeEventListener('abort', this.onExternalAbort);
     this.settled = true;
-    this.rejectDone(error);
+    this.settledDeferred.reject(error);
   }
 
   private settle(outcome: ChunkUploadOutcome): void {
@@ -385,7 +380,7 @@ export class ChunkUploadRun {
     this.settled = true;
     this.abort.abort();
     this.request.signal?.removeEventListener('abort', this.onExternalAbort);
-    this.resolveDone(outcome);
+    this.settledDeferred.resolve(outcome);
   }
 }
 

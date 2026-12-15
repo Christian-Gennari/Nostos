@@ -275,7 +275,7 @@ function joinDropCaps(lines: Line[], page: PdfPageGeometry): Line[] {
 /** The lower median: with few lines on a page, a paragraph gap must not pass for the usual spacing. */
 function median(values: number[]): number {
   if (values.length === 0) return 0;
-  const sorted = [...values].sort((x, y) => x - y);
+  const sorted = values.toSorted((x, y) => x - y);
   return sorted[(sorted.length - 1) >> 1];
 }
 

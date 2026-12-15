@@ -690,7 +690,7 @@ export class AudioReader implements OnDestroy, IReader {
     const starts = this.sortedChapterStarts();
     if (starts.length === 0) return;
     const now = this.currentTime();
-    const prev = [...starts].reverse().find((start) => start < now - 2);
+    const prev = starts.findLast((start) => start < now - 2);
     this.goToTime(prev ?? starts[0]);
   }
 
