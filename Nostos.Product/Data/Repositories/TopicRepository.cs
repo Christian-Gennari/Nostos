@@ -4,6 +4,7 @@ using Nostos.Backend.Data.Models;
 using Nostos.Backend.Search;
 using Nostos.Backend.Services;
 using Nostos.Backend.Services.Portability.Migration;
+using Nostos.Backend.Services.Ruelle;
 using Nostos.Shared.Dtos;
 
 namespace Nostos.Backend.Data.Repositories;
@@ -560,6 +561,8 @@ public class TopicRepository : ITopicRepository
         TopicModel target,
         CancellationToken cancellationToken = default)
     {
+        await RuelleTombstones.RecordTopicDeletedAsync(
+            _db, source.Id, source.Topic, DateTime.UtcNow, cancellationToken);
         ApplyMerge(source, target);
         await _db.SaveChangesAsync(cancellationToken);
         return target;
@@ -591,6 +594,8 @@ public class TopicRepository : ITopicRepository
             return false;
 
         RewriteReferences(topic, content => TopicReferences.Remove(content, topic.Topic));
+        await RuelleTombstones.RecordTopicDeletedAsync(
+            _db, topic.Id, topic.Topic, DateTime.UtcNow, cancellationToken);
         _db.NoteTopics.RemoveRange(topic.NoteTopics);
         _db.Topics.Remove(topic);
         await _db.SaveChangesAsync(cancellationToken);
@@ -737,6 +742,7 @@ public class TopicRepository : ITopicRepository
 
         var merged = 0;
         var deletedKeys = new HashSet<string>(StringComparer.Ordinal);
+        var mergedSources = new List<(Guid Id, string? Name)>();
         var pendingSurvivorKeys = new List<(TopicModel Survivor, string Key, string OriginalKey)>();
 
         foreach (var group in staleGroups)
@@ -753,6 +759,7 @@ public class TopicRepository : ITopicRepository
             {
                 var source = topicsById[variant.Id];
                 ApplyMerge(source, survivor);
+                mergedSources.Add((source.Id, source.Topic));
                 deletedKeys.Add(source.NormalizedName);
                 merged++;
             }
@@ -773,6 +780,12 @@ public class TopicRepository : ITopicRepository
                 colliding.Add(item);
             else
                 item.Survivor.NormalizedName = item.Key;
+        }
+
+        if (mergedSources.Count > 0)
+        {
+            await RuelleTombstones.RecordTopicsDeletedAsync(
+                _db, mergedSources, DateTime.UtcNow, ct);
         }
 
         if (colliding.Count == 0)
@@ -869,9 +882,21 @@ public class TopicRepository : ITopicRepository
         await using var transaction = await _db.Database.BeginTransactionAsync(ct);
         await LibraryRevision.AdvanceAndGetAsync(_db, ct);
         // A topic the reader described is kept: its words are theirs to delete.
-        var deleted = await _db.Topics
-            .Where(c => !c.NoteTopics.Any() && (c.Description == null || c.Description.Trim() == ""))
-            .ExecuteDeleteAsync(ct);
+        var orphanQuery = _db.Topics
+            .Where(c => !c.NoteTopics.Any() && (c.Description == null || c.Description.Trim() == ""));
+        var doomed = await orphanQuery.AsNoTracking()
+            .Select(c => new { c.Id, c.Topic })
+            .ToListAsync(ct);
+        var deleted = await orphanQuery.ExecuteDeleteAsync(ct);
+        if (doomed.Count > 0)
+        {
+            await RuelleTombstones.RecordTopicsDeletedAsync(
+                _db,
+                doomed.Select(topic => (topic.Id, (string?)topic.Topic)),
+                DateTime.UtcNow,
+                ct);
+            await _db.SaveChangesAsync(ct);
+        }
         await transaction.CommitAsync(ct);
         return deleted;
     }

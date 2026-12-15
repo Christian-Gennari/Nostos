@@ -174,3 +174,15 @@ internal sealed class RuelleBookFileHashModelConfiguration : IEntityTypeConfigur
         builder.Property(h => h.BookId).ValueGeneratedNever();
     }
 }
+
+internal sealed class RuelleTombstoneModelConfiguration : IEntityTypeConfiguration<RuelleTombstoneModel>
+{
+    public void Configure(EntityTypeBuilder<RuelleTombstoneModel> builder)
+    {
+        builder.HasKey(t => new { t.OwnerKey, t.EntityKind, t.EntityId });
+        builder.Property(t => t.OwnerKey).IsRequired().HasMaxLength(200);
+        builder.Property(t => t.EntityKind).IsRequired().HasMaxLength(RuelleTombstoneModel.KindMaxLength);
+        builder.Property(t => t.Label).HasMaxLength(RuelleTombstoneModel.LabelMaxLength);
+        builder.HasIndex(t => new { t.OwnerKey, t.DeletedAtUtc });
+    }
+}

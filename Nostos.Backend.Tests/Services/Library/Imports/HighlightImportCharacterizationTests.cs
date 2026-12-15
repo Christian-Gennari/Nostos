@@ -5,6 +5,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Nostos.Backend.Data;
 using Nostos.Backend.Services.Notes.Imports;
+using Nostos.Backend.Services.Ruelle;
 using Nostos.Backend.Tests.Support;
 using Nostos.Shared.Dtos;
 using Xunit;
@@ -70,6 +71,35 @@ public sealed class HighlightImportCharacterizationTests
             (await verify.Notes.CountAsync()).Should().Be(0);
             (await verify.NoteImportBatches.CountAsync()).Should().Be(0);
         }
+    }
+
+    [Fact]
+    public async Task Undo_records_ruelle_tombstones_for_the_removed_book_and_its_notes()
+    {
+        using var client = _factory.CreateClient();
+        var clippings = ImportFixtures.KindleEnglish;
+        var preview = await PreviewAsync(client, clippings);
+        var meditations = preview.Books.Single(book => book.Title == "Meditations (Penguin Classics)");
+        var result = await CommitAsync(client,
+            clippings,
+            new HighlightImportDecision(meditations.SourceKey, Create: true));
+        var bookId = result.Books.Single(book => book.SourceKey == meditations.SourceKey).BookId!.Value;
+        Guid noteId;
+        await using (var committed = CreateContext(_factory.DatabasePath))
+        {
+            noteId = (await committed.Notes.AsNoTracking().SingleAsync(note => note.BookId == bookId)).Id;
+        }
+
+        (await client.DeleteAsync($"/api/notes/imports/batches/{result.BatchId}"))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await using var db = CreateContext(_factory.DatabasePath);
+        (await db.RuelleTombstones.AsNoTracking().CountAsync(t =>
+                t.EntityKind == RuelleTombstoneKinds.Book && t.EntityId == bookId))
+            .Should().Be(1);
+        var noteTombstone = await db.RuelleTombstones.AsNoTracking().SingleAsync(t =>
+            t.EntityKind == RuelleTombstoneKinds.Note && t.EntityId == noteId);
+        noteTombstone.BookId.Should().Be(bookId);
     }
 
     [Fact]

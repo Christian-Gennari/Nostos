@@ -1785,6 +1785,36 @@ namespace Nostos.Backend.Migrations
                     b.ToTable("RuelleBookFileHashes");
                 });
 
+            modelBuilder.Entity("Nostos.Backend.Data.Models.RuelleTombstoneModel", b =>
+                {
+                    b.Property<string>("OwnerKey")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EntityKind")
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("EntityId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("BookId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("DeletedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Label")
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("OwnerKey", "EntityKind", "EntityId");
+
+                    b.HasIndex("OwnerKey", "DeletedAtUtc");
+
+                    b.ToTable("RuelleTombstones");
+                });
+
             modelBuilder.Entity("Nostos.Backend.Data.Models.TopicKindModel", b =>
                 {
                     b.Property<Guid>("Id")

@@ -135,6 +135,10 @@ public class NostosDbContext : DbContext
     // storage identity it was computed from. Derived; never portable.
     public DbSet<RuelleBookFileHashModel> RuelleBookFileHashes => Set<RuelleBookFileHashModel>();
 
+    // Ruelle library feed: deletions of books, notes and topics that a paired
+    // device may still hold, scoped by owner. Operational; never portable.
+    public DbSet<RuelleTombstoneModel> RuelleTombstones => Set<RuelleTombstoneModel>();
+
     public override int SaveChanges(bool acceptAllChangesOnSuccess) =>
         _savePipeline.SaveChanges(this, acceptAllChangesOnSuccess, base.SaveChanges);
 
