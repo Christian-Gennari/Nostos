@@ -269,6 +269,9 @@ public sealed partial class NoteHighlightContextResolver(IBookTextIndex index)
         if (normalized.Length == 0)
             return [];
 
+        var checkLeftBoundary = char.IsLetterOrDigit(needle[0]);
+        var checkRightBoundary = char.IsLetterOrDigit(needle[^1]);
+
         var results = new List<(int Start, int End, bool Exact)>();
         var cursor = 0;
         while (cursor < normalized.Length)
@@ -277,9 +280,15 @@ public sealed partial class NoteHighlightContextResolver(IBookTextIndex index)
             if (at < 0)
                 break;
 
-            var rawStart = indexMap[at];
-            var rawEnd = indexMap[at + needle.Length - 1] + 1;
-            results.Add((rawStart, rawEnd, true));
+            var end = at + needle.Length;
+            var leftOk = !checkLeftBoundary || at == 0 || !char.IsLetterOrDigit(normalized[at - 1]);
+            var rightOk = !checkRightBoundary || end == normalized.Length || !char.IsLetterOrDigit(normalized[end]);
+            if (leftOk && rightOk)
+            {
+                var rawStart = indexMap[at];
+                var rawEnd = indexMap[end - 1] + 1;
+                results.Add((rawStart, rawEnd, true));
+            }
             cursor = at + 1;
         }
 

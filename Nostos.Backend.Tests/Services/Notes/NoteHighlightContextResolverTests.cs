@@ -168,6 +168,26 @@ public sealed class NoteHighlightContextResolverTests
         contexts.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Does_not_match_highlight_inside_a_longer_word()
+    {
+        var bookId = Guid.NewGuid();
+        var chunk = Chunk(bookId, 0, "Starting early helps. True art endures. Finish well.");
+        var index = new FakeBookTextIndex(bookId, [chunk]);
+        var resolver = new NoteHighlightContextResolver(index);
+        var note = Highlight(bookId, "art");
+
+        var contexts = await resolver.ResolveAsync([note]);
+
+        contexts.Should().ContainKey(note.Id);
+        contexts[note.Id].Before.Should().Be("True");
+        contexts[note.Id].After.Should().Be("endures.");
+
+        var onlySubstringChunk = Chunk(bookId, 0, "Starting early helps.");
+        var substringResolver = new NoteHighlightContextResolver(new FakeBookTextIndex(bookId, [onlySubstringChunk]));
+        (await substringResolver.ResolveAsync([note])).Should().BeEmpty();
+    }
+
     private static NoteModel Highlight(
         Guid bookId,
         string selectedText,
