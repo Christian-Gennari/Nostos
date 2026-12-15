@@ -32,7 +32,7 @@ export function renderer(placement: CitationRenderer['placement'], options: { ye
     },
     bibliography: (books) => {
       if (books.some((book) => !NAMES[book])) return null;
-      return [...books].sort((a, b) => NAMES[a].localeCompare(NAMES[b])).map((book) => ({ book, text: `${NAMES[book]}. *Book*. ${year}.` }));
+      return books.toSorted((a, b) => NAMES[a].localeCompare(NAMES[b])).map((book) => ({ book, text: `${NAMES[book]}. *Book*. ${year}.` }));
     },
   };
 }

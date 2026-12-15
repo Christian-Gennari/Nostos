@@ -211,8 +211,8 @@ export class TopicMapSimulation {
         extent,
         OBSIDIAN_FORCES.collideRadius * 3.6
       );
-      [...isolates]
-        .sort((a, b) => compareTopics(a, b))
+      isolates
+        .toSorted((a, b) => compareTopics(a, b))
         .forEach((node, index) => {
           graph.setNodeAttribute(node.id, 'x', shelf[index].x);
           graph.setNodeAttribute(node.id, 'y', shelf[index].y);

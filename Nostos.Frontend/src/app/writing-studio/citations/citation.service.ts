@@ -359,8 +359,8 @@ function houseBibliography(books: readonly Book[]): { book: string; text: string
     const person = bookToCslItem(book).author?.[0] ?? bookToCslItem(book).editor?.[0];
     return `${(person?.family ?? person?.literal ?? '').toLowerCase()}|${clean(book.title).toLowerCase()}`;
   };
-  return [...books]
-    .sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0))
+  return books
+    .toSorted((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0))
     .map((book) => {
       const author = clean(book.author) || clean(book.editor);
       return { book: book.id, text: [author && escape(author), `*${escape(clean(book.title))}*`].filter(Boolean).join(', ') };

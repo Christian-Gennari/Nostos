@@ -306,8 +306,8 @@ export class WritingStudio implements OnInit, AfterViewInit {
    * in addedAt ascending order (chronological accretion).
    */
   keptNotes = computed<Note[]>(() =>
-    [...this.keptSources()]
-      .sort((a, b) => new Date(a.addedAt).getTime() - new Date(b.addedAt).getTime())
+    this.keptSources()
+      .toSorted((a, b) => new Date(a.addedAt).getTime() - new Date(b.addedAt).getTime())
       .map(writingSourceToNote),
   );
 

@@ -142,7 +142,7 @@ export interface TextSegment {
 /** Splits `text` so the words of the query can be emphasised where they occur. */
 export function highlightSegments(text: string, words: readonly string[]): TextSegment[] {
   if (!text || words.length === 0) return [{ text, match: false }];
-  const escaped = [...words].sort((a, b) => b.length - a.length).map(escapeRegExp);
+  const escaped = words.toSorted((a, b) => b.length - a.length).map(escapeRegExp);
   const re = new RegExp(`(${escaped.join('|')})`, 'giu');
   const segments: TextSegment[] = [];
   let last = 0;

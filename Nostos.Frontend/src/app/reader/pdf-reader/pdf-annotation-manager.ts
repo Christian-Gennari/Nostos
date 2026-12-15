@@ -133,7 +133,7 @@ export class PdfAnnotationManager {
       highlightLayer.className = 'custom-highlight-layer';
       textLayerDiv.appendChild(highlightLayer);
     } else {
-      highlightLayer.innerHTML = '';
+      highlightLayer.replaceChildren();
     }
 
     highlights.forEach((h) => {
@@ -229,7 +229,7 @@ export class PdfAnnotationManager {
       layer.className = 'read-aloud-mark-layer';
       textLayerDiv.appendChild(layer);
     } else {
-      layer.innerHTML = '';
+      layer.replaceChildren();
     }
 
     for (const rect of rects) {

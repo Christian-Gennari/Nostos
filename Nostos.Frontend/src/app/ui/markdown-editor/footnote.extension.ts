@@ -157,7 +157,7 @@ export function tidyFootnotesIn(tr: Transaction): boolean {
   for (const definition of kept) if (!renumber.has(definition.number)) renumber.set(definition.number, renumber.size + 1);
   const next = (n: number) => renumber.get(n) ?? n;
 
-  const sorted = [...kept].sort((a, b) => next(a.number) - next(b.number) || a.index - b.index);
+  const sorted = kept.toSorted((a, b) => next(a.number) - next(b.number) || a.index - b.index);
   const together = kept.every((d, i) => i === 0 || d.index === kept[i - 1].index + 1);
   const inOrder = sorted.every((d, i) => d === kept[i]);
   const regroup = !together || !inOrder;
@@ -175,7 +175,7 @@ export function tidyFootnotesIn(tr: Transaction): boolean {
 
   if (regroup) {
     const at = kept[0].pos;
-    for (const definition of [...definitions].reverse()) {
+    for (const definition of definitions.toReversed()) {
       tr.delete(map(definition.pos), map(definition.pos + definition.node.nodeSize));
     }
     tr.insert(map(at, -1), sorted.map(renumbered));
@@ -183,7 +183,7 @@ export function tidyFootnotesIn(tr: Transaction): boolean {
     for (const definition of kept) {
       if (next(definition.number) !== definition.number) tr.setNodeMarkup(map(definition.pos) + 1, undefined, { number: next(definition.number) });
     }
-    for (const definition of [...dropped].reverse()) {
+    for (const definition of dropped.toReversed()) {
       tr.delete(map(definition.pos), map(definition.pos + definition.node.nodeSize));
     }
   }
