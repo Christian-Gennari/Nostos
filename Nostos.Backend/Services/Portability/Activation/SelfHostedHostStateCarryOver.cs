@@ -167,6 +167,10 @@ internal static class SelfHostedHostStateCarryOver
             typeof(RuelleBookFileHashModel),
             HostStateCarryOverKind.Clear,
             "The Ruelle file-hash cache describes the replaced generation's stored book files. It is derived, so it is cleared and rebuilt from the imported files on the next library request."),
+        new(
+            typeof(RuelleTombstoneModel),
+            HostStateCarryOverKind.Clear,
+            "Ruelle deletion tombstones name books, notes and topics of the replaced generation. The imported generation has its own rows, so old tombstones must not delete anything the paired device downloads from it."),
     ];
 
     internal static IReadOnlyList<HostStateCarryOverDecision> CarryDecisions { get; } =

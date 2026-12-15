@@ -4,6 +4,7 @@ using Nostos.Backend.Data.Interfaces;
 using Nostos.Backend.Data.Models;
 using Nostos.Backend.Services.Library;
 using Nostos.Backend.Services.Notes;
+using Nostos.Backend.Services.Ruelle;
 using Nostos.Shared.Dtos;
 
 namespace Nostos.Backend.Data.Repositories;
@@ -164,6 +165,8 @@ public class NoteRepository : INoteRepository
 
     public async Task DeleteAsync(NoteModel note, CancellationToken cancellationToken = default)
     {
+        await RuelleTombstones.RecordNoteDeletedAsync(
+            _db, note.Id, note.BookId, DateTime.UtcNow, cancellationToken);
         _db.Notes.Remove(note);
         await _db.SaveChangesAsync(cancellationToken);
     }

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Nostos.Backend.Data;
 using Nostos.Backend.Data.Models;
 using Nostos.Backend.Mapping;
+using Nostos.Backend.Services.Ruelle;
 using Nostos.Shared.Dtos;
 using Nostos.Shared.Enums;
 
@@ -74,7 +75,13 @@ public sealed class LibraryBookCommandService
                     LibraryCommandResults.Failure("book_not_found", LibraryReplyFormatter.BookNotFound,
                         state.StateVersion));
 
+            var noteIds = await db.Notes.AsNoTracking()
+                .Where(n => n.BookId == bookId)
+                .Select(n => n.Id)
+                .ToListAsync(token);
             var version = await LibraryRevision.AdvanceAndGetAsync(db, token);
+            await RuelleTombstones.RecordBookDeletedAsync(
+                db, bookId, book.Title, noteIds, Now, token);
             db.Books.Remove(book);
             try
             {

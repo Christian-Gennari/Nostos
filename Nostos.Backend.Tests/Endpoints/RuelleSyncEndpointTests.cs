@@ -392,6 +392,480 @@ public sealed class RuelleSyncEndpointTests : IClassFixture<LibraryEndpointFacto
     }
 
     [Fact]
+    public async Task Deleting_a_book_in_nostos_reports_the_book_and_its_notes_as_tombstones()
+    {
+        var token = await PairRuelleDeviceAsync("Kobo Book Deletion");
+        var authed = AuthedClient(token);
+        var book = await CreateBookAsync($"Book deletion {Guid.NewGuid():N}", "Deletion Author");
+        var noteId = Guid.NewGuid().ToString("D");
+        var now = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
+
+        var push = await authed.PostAsJsonAsync("/ruelle/v1/annotations/sync", new
+        {
+            since = (string?)null,
+            annotations = new object[]
+            {
+                new
+                {
+                    note_id = noteId,
+                    book_id = book.Id.ToString("D"),
+                    kind = "note",
+                    selected_text = "A highlighted line.",
+                    content = "A note that should be tombstoned with its book.",
+                    highlight_colour = "sage",
+                    source_anchor_kind = "unknown",
+                    topic_ids = Array.Empty<string>(),
+                    created_at = now,
+                    updated_at = now,
+                },
+            },
+        });
+        push.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var libraryBefore = await authed.GetFromJsonAsync<JsonElement>("/ruelle/v1/library");
+        var libraryCursor = libraryBefore.GetProperty("cursor").GetString()!;
+        var annotationsBefore = await PostAnnotationsSyncAsync(authed, since: null);
+        var annotationsCursor = annotationsBefore.GetProperty("cursor").GetString()!;
+
+        var delete = await Client.DeleteAsync($"/api/books/{book.Id:D}");
+        delete.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        // Incremental and full library syncs both carry the book tombstone.
+        var incrementalLibrary = await authed.GetFromJsonAsync<JsonElement>(
+            $"/ruelle/v1/library?since={Uri.EscapeDataString(libraryCursor)}");
+        AssertBookTombstone(incrementalLibrary, book.Id);
+        var fullLibrary = await authed.GetFromJsonAsync<JsonElement>("/ruelle/v1/library");
+        AssertBookTombstone(fullLibrary, book.Id);
+
+        // The book's cascade-deleted note is reported as an annotation tombstone too.
+        var incrementalAnnotations = await PostAnnotationsSyncAsync(authed, annotationsCursor);
+        AssertAnnotationTombstone(incrementalAnnotations, noteId, book.Id);
+        var fullAnnotations = await PostAnnotationsSyncAsync(authed, since: null);
+        AssertAnnotationTombstone(fullAnnotations, noteId, book.Id);
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+        (await db.Notes.AnyAsync(n => n.Id == Guid.Parse(noteId))).Should().BeFalse();
+        (await db.RuelleTombstones.CountAsync(t =>
+                t.EntityKind == RuelleTombstoneKinds.Book && t.EntityId == book.Id))
+            .Should().Be(1);
+        (await db.RuelleTombstones.CountAsync(t =>
+                t.EntityKind == RuelleTombstoneKinds.Note && t.EntityId == Guid.Parse(noteId)))
+            .Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Deleting_a_note_in_nostos_reports_a_deleted_at_tombstone_in_incremental_and_full_syncs()
+    {
+        var token = await PairRuelleDeviceAsync("Kobo Note Deletion");
+        var authed = AuthedClient(token);
+        var book = await CreateBookAsync($"Note deletion {Guid.NewGuid():N}", "Deletion Author");
+        var noteId = Guid.NewGuid().ToString("D");
+        var now = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
+
+        var push = await authed.PostAsJsonAsync("/ruelle/v1/annotations/sync", new
+        {
+            since = (string?)null,
+            annotations = new object[]
+            {
+                new
+                {
+                    note_id = noteId,
+                    book_id = book.Id.ToString("D"),
+                    kind = "note",
+                    selected_text = "Highlight to delete.",
+                    content = "Note to delete.",
+                    highlight_colour = "amber",
+                    source_anchor_kind = "unknown",
+                    topic_ids = Array.Empty<string>(),
+                    created_at = now,
+                    updated_at = now,
+                },
+            },
+        });
+        push.StatusCode.Should().Be(HttpStatusCode.OK);
+        var before = await PostAnnotationsSyncAsync(authed, since: null);
+        var cursor = before.GetProperty("cursor").GetString()!;
+
+        var delete = await Client.DeleteAsync($"/api/notes/{noteId}");
+        delete.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var incremental = await PostAnnotationsSyncAsync(authed, cursor);
+        var tombstone = AssertAnnotationTombstone(incremental, noteId, book.Id);
+        tombstone.GetProperty("updated_at").GetString().Should().NotBeNullOrWhiteSpace();
+
+        var full = await PostAnnotationsSyncAsync(authed, since: null);
+        AssertAnnotationTombstone(full, noteId, book.Id);
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+        (await db.Notes.AnyAsync(n => n.Id == Guid.Parse(noteId))).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Deleting_a_topic_in_nostos_reports_deleted_true_in_incremental_and_full_syncs()
+    {
+        var token = await PairRuelleDeviceAsync("Kobo Topic Deletion");
+        var authed = AuthedClient(token);
+        var topicId = Guid.NewGuid().ToString("D");
+        var topicName = $"Deleted topic {Guid.NewGuid():N}"[..24];
+
+        var push = await authed.PostAsJsonAsync("/ruelle/v1/topics/sync", new
+        {
+            since = (string?)null,
+            kinds_cursor = (string?)null,
+            topics_upserted = new object[]
+            {
+                new
+                {
+                    topic_id = topicId,
+                    name = topicName,
+                    normalized_name = TopicModel.NormalizeName(topicName),
+                    updated_at = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"),
+                    deleted = false,
+                },
+            },
+        });
+        push.StatusCode.Should().Be(HttpStatusCode.OK);
+        var cursor = (await push.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("cursor").GetString()!;
+
+        var delete = await Client.DeleteAsync($"/api/topics/{topicId}");
+        delete.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var incremental = await PostTopicsSyncAsync(authed, cursor);
+        AssertTopicTombstone(incremental, topicId, topicName);
+        var full = await PostTopicsSyncAsync(authed, since: null);
+        AssertTopicTombstone(full, topicId, topicName);
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+        (await db.Topics.AnyAsync(t => t.Id == Guid.Parse(topicId))).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Deleting_a_topic_on_a_device_persists_a_tombstone_for_repeat_syncs()
+    {
+        var token = await PairRuelleDeviceAsync("Kobo Topic Deleter");
+        var authed = AuthedClient(token);
+        var topicId = Guid.NewGuid().ToString("D");
+        var topicName = $"Device deleted topic {Guid.NewGuid():N}"[..28];
+        var now = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
+
+        var create = await authed.PostAsJsonAsync("/ruelle/v1/topics/sync", new
+        {
+            since = (string?)null,
+            kinds_cursor = (string?)null,
+            topics_upserted = new object[]
+            {
+                new
+                {
+                    topic_id = topicId,
+                    name = topicName,
+                    normalized_name = TopicModel.NormalizeName(topicName),
+                    updated_at = now,
+                    deleted = false,
+                },
+            },
+        });
+        create.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var delete = await authed.PostAsJsonAsync("/ruelle/v1/topics/sync", new
+        {
+            since = (string?)null,
+            kinds_cursor = (string?)null,
+            topics_upserted = new object[]
+            {
+                new
+                {
+                    topic_id = topicId,
+                    name = topicName,
+                    normalized_name = TopicModel.NormalizeName(topicName),
+                    updated_at = DateTime.UtcNow.AddSeconds(1).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"),
+                    deleted = true,
+                },
+            },
+        });
+        delete.StatusCode.Should().Be(HttpStatusCode.OK);
+        var deletedBody = await delete.Content.ReadFromJsonAsync<JsonElement>();
+        AssertTopicTombstone(deletedBody, topicId, topicName);
+        var cursor = deletedBody.GetProperty("cursor").GetString()!;
+
+        var repeat = await PostTopicsSyncAsync(authed, cursor);
+        AssertTopicTombstone(repeat, topicId, topicName);
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+        (await db.Topics.AnyAsync(t => t.Id == Guid.Parse(topicId))).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Editing_a_nostos_deleted_highlight_on_the_kobo_does_not_recreate_it_and_returns_a_tombstone()
+    {
+        var token = await PairRuelleDeviceAsync("Kobo Deleted Edit");
+        var authed = AuthedClient(token);
+        var book = await CreateBookAsync($"Deleted edit {Guid.NewGuid():N}", "Deletion Author");
+        var noteId = Guid.NewGuid().ToString("D");
+        var now = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
+
+        var push = await authed.PostAsJsonAsync("/ruelle/v1/annotations/sync", new
+        {
+            since = (string?)null,
+            annotations = new object[]
+            {
+                new
+                {
+                    note_id = noteId,
+                    book_id = book.Id.ToString("D"),
+                    kind = "note",
+                    selected_text = "Original highlight.",
+                    content = "Original reflection.",
+                    highlight_colour = "sage",
+                    source_anchor_kind = "unknown",
+                    topic_ids = Array.Empty<string>(),
+                    created_at = now,
+                    updated_at = now,
+                },
+            },
+        });
+        push.StatusCode.Should().Be(HttpStatusCode.OK);
+        var pushed = (await push.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("annotations").EnumerateArray()
+            .Single(a => a.GetProperty("note_id").GetString() == noteId);
+        var baseUpdatedAt = pushed.GetProperty("updated_at").GetString()!;
+
+        var delete = await Client.DeleteAsync($"/api/notes/{noteId}");
+        delete.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var edit = await authed.PostAsJsonAsync("/ruelle/v1/annotations/sync", new
+        {
+            since = (string?)null,
+            annotations = new object[]
+            {
+                new
+                {
+                    note_id = noteId,
+                    book_id = book.Id.ToString("D"),
+                    kind = "note",
+                    selected_text = "Original highlight.",
+                    content = "Edited on the Kobo after Nostos deleted it.",
+                    highlight_colour = "rose",
+                    source_anchor_kind = "unknown",
+                    topic_ids = Array.Empty<string>(),
+                    created_at = now,
+                    updated_at = DateTime.UtcNow.AddSeconds(1).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"),
+                    base_updated_at = baseUpdatedAt,
+                },
+            },
+        });
+        edit.StatusCode.Should().Be(HttpStatusCode.OK);
+        var editBody = await edit.Content.ReadFromJsonAsync<JsonElement>();
+        AssertAnnotationTombstone(editBody, noteId, book.Id);
+
+        // A push naming a missing note with base_updated_at but no tombstone
+        // row yet is still refused and answered with a tombstone.
+        var unseenDeletedId = Guid.NewGuid().ToString("D");
+        var unseenPush = await authed.PostAsJsonAsync("/ruelle/v1/annotations/sync", new
+        {
+            since = (string?)null,
+            annotations = new object[]
+            {
+                new
+                {
+                    note_id = unseenDeletedId,
+                    book_id = book.Id.ToString("D"),
+                    kind = "note",
+                    content = "Edit for a deleted note.",
+                    source_anchor_kind = "unknown",
+                    topic_ids = Array.Empty<string>(),
+                    created_at = now,
+                    updated_at = now,
+                    base_updated_at = now,
+                },
+            },
+        });
+        unseenPush.StatusCode.Should().Be(HttpStatusCode.OK);
+        var unseenBody = await unseenPush.Content.ReadFromJsonAsync<JsonElement>();
+        AssertAnnotationTombstone(unseenBody, unseenDeletedId, book.Id);
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+        (await db.Notes.AnyAsync(n => n.Id == Guid.Parse(noteId))).Should().BeFalse();
+        (await db.Notes.AnyAsync(n => n.Id == Guid.Parse(unseenDeletedId))).Should().BeFalse();
+
+        // A repeat edit push is still refused and the tombstone still answers.
+        var repeat = await authed.PostAsJsonAsync("/ruelle/v1/annotations/sync", new
+        {
+            since = (string?)null,
+            annotations = new object[]
+            {
+                new
+                {
+                    note_id = noteId,
+                    book_id = book.Id.ToString("D"),
+                    kind = "note",
+                    content = "Repeat edit after delete.",
+                    source_anchor_kind = "unknown",
+                    topic_ids = Array.Empty<string>(),
+                    created_at = now,
+                    updated_at = DateTime.UtcNow.AddSeconds(2).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"),
+                    base_updated_at = baseUpdatedAt,
+                },
+            },
+        });
+        repeat.StatusCode.Should().Be(HttpStatusCode.OK);
+        AssertAnnotationTombstone(await repeat.Content.ReadFromJsonAsync<JsonElement>(), noteId, book.Id);
+        using var verifyScope = _factory.Services.CreateScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<NostosDbContext>();
+        (await verifyDb.Notes.AnyAsync(n => n.Id == Guid.Parse(noteId))).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_deletion_initiated_by_a_device_persists_as_a_tombstone_for_repeat_and_other_device_syncs()
+    {
+        var tokenA = await PairRuelleDeviceAsync("Kobo Deleter");
+        var tokenB = await PairRuelleDeviceAsync("Kobo Observer");
+        var authedA = AuthedClient(tokenA);
+        var authedB = AuthedClient(tokenB);
+        var book = await CreateBookAsync($"Device deletion {Guid.NewGuid():N}", "Deletion Author");
+        var noteId = Guid.NewGuid().ToString("D");
+        var now = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
+
+        var create = await authedA.PostAsJsonAsync("/ruelle/v1/annotations/sync", new
+        {
+            since = (string?)null,
+            annotations = new object[]
+            {
+                new
+                {
+                    note_id = noteId,
+                    book_id = book.Id.ToString("D"),
+                    kind = "note",
+                    selected_text = "Device ellipsis.",
+                    content = "A note deleted on the Kobo.",
+                    highlight_colour = "blue",
+                    source_anchor_kind = "unknown",
+                    topic_ids = Array.Empty<string>(),
+                    created_at = now,
+                    updated_at = now,
+                },
+            },
+        });
+        create.StatusCode.Should().Be(HttpStatusCode.OK);
+        var cursor = (await create.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("cursor").GetString()!;
+
+        var delete = await authedA.PostAsJsonAsync("/ruelle/v1/annotations/sync", new
+        {
+            since = cursor,
+            annotations = new object[]
+            {
+                new
+                {
+                    note_id = noteId,
+                    book_id = book.Id.ToString("D"),
+                    deleted_at = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"),
+                },
+            },
+        });
+        delete.StatusCode.Should().Be(HttpStatusCode.OK);
+        var deleteBody = await delete.Content.ReadFromJsonAsync<JsonElement>();
+        AssertAnnotationTombstone(deleteBody, noteId, book.Id);
+        var nextCursor = deleteBody.GetProperty("cursor").GetString()!;
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+            (await db.Notes.AnyAsync(n => n.Id == Guid.Parse(noteId))).Should().BeFalse();
+        }
+
+        // Repeat sync from the deleting device and a sync from another paired
+        // device both see the tombstone rather than a missing row.
+        var repeat = await PostAnnotationsSyncAsync(authedA, nextCursor);
+        AssertAnnotationTombstone(repeat, noteId, book.Id);
+        var observer = await PostAnnotationsSyncAsync(authedB, since: null);
+        AssertAnnotationTombstone(observer, noteId, book.Id);
+
+        // A stale edit after the device deletion must not bring the note back.
+        var staleEdit = await authedA.PostAsJsonAsync("/ruelle/v1/annotations/sync", new
+        {
+            since = nextCursor,
+            annotations = new object[]
+            {
+                new
+                {
+                    note_id = noteId,
+                    book_id = book.Id.ToString("D"),
+                    kind = "note",
+                    content = "Edited after deletion.",
+                    source_anchor_kind = "unknown",
+                    topic_ids = Array.Empty<string>(),
+                    created_at = now,
+                    updated_at = DateTime.UtcNow.AddSeconds(1).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"),
+                    base_updated_at = now,
+                },
+            },
+        });
+        staleEdit.StatusCode.Should().Be(HttpStatusCode.OK);
+        var staleBody = await staleEdit.Content.ReadFromJsonAsync<JsonElement>();
+        AssertAnnotationTombstone(staleBody, noteId, book.Id);
+
+        using var verifyScope = _factory.Services.CreateScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<NostosDbContext>();
+        (await verifyDb.Notes.AnyAsync(n => n.Id == Guid.Parse(noteId))).Should().BeFalse();
+    }
+
+    private static async Task<JsonElement> PostAnnotationsSyncAsync(HttpClient authed, string? since)
+    {
+        var response = await authed.PostAsJsonAsync("/ruelle/v1/annotations/sync", new
+        {
+            since,
+            annotations = Array.Empty<object>(),
+        });
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private static async Task<JsonElement> PostTopicsSyncAsync(HttpClient authed, string? since)
+    {
+        var response = await authed.PostAsJsonAsync("/ruelle/v1/topics/sync", new
+        {
+            since,
+            kinds_cursor = (string?)null,
+            topics_upserted = Array.Empty<object>(),
+        });
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private static JsonElement AssertAnnotationTombstone(JsonElement body, string noteId, Guid bookId)
+    {
+        var tombstone = body.GetProperty("annotations").EnumerateArray()
+            .Single(a => a.GetProperty("note_id").GetString() == noteId);
+        tombstone.GetProperty("deleted_at").GetString().Should().NotBeNullOrWhiteSpace();
+        tombstone.GetProperty("book_id").GetString().Should().Be(bookId.ToString("D"));
+        return tombstone;
+    }
+
+    private static void AssertBookTombstone(JsonElement body, Guid bookId)
+    {
+        var entry = body.GetProperty("books").EnumerateArray()
+            .Single(b => b.GetProperty("book_id").GetString() == bookId.ToString("D"));
+        entry.GetProperty("deleted").GetBoolean().Should().BeTrue();
+        entry.GetProperty("updated_at").GetString().Should().NotBeNullOrWhiteSpace();
+    }
+
+    private static void AssertTopicTombstone(JsonElement body, string topicId, string topicName)
+    {
+        var matches = body.GetProperty("topics").EnumerateArray()
+            .Where(t => t.GetProperty("topic_id").GetString() == topicId)
+            .ToList();
+        matches.Should().ContainSingle();
+        matches[0].GetProperty("deleted").GetBoolean().Should().BeTrue();
+        matches[0].GetProperty("name").GetString().Should().Be(topicName);
+    }
+
+    [Fact]
     public async Task Progress_sync_updates_nostos_reading_position_and_pulls_newer_web_progress()
     {
         var token = await PairRuelleDeviceAsync("Kobo Progress Reader");

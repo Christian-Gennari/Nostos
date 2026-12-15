@@ -62,6 +62,10 @@ public sealed class RuelleSyncService(
 
         var now = DateTime.UtcNow;
         var result = new List<RuelleLibraryBookDto>(books.Count);
+        var liveBookIds = books
+            .Where(book => book is not AudioBookModel)
+            .Select(book => book.Id)
+            .ToHashSet();
 
         foreach (var book in books)
         {
@@ -110,6 +114,27 @@ public sealed class RuelleSyncService(
                 Deleted: false));
         }
 
+        var bookTombstones = await RuelleTombstones
+            .VisibleToOwner(db.RuelleTombstones.AsNoTracking(), ownerKey)
+            .Where(t => t.EntityKind == RuelleTombstoneKinds.Book)
+            .ToListAsync(ct);
+        foreach (var tombstone in DistinctTombstones(bookTombstones, ownerKey, liveBookIds)
+            .Where(t => sinceUtc is null || t.DeletedAtUtc >= sinceUtc.Value))
+        {
+            result.Add(new RuelleLibraryBookDto(
+                BookId: tombstone.EntityId.ToString("D"),
+                Title: tombstone.Label ?? string.Empty,
+                Author: string.Empty,
+                Format: "epub",
+                FileSha256: string.Empty,
+                FileSize: 0,
+                CoverSha256: null,
+                ShelfTags: Array.Empty<string>(),
+                ReadingStatus: "unread",
+                UpdatedAt: FormatUtc(tombstone.DeletedAtUtc),
+                Deleted: true));
+        }
+
         await db.SaveChangesAsync(ct);
         return new RuelleLibrarySyncResponse(result, FormatUtc(now));
     }
@@ -153,23 +178,68 @@ public sealed class RuelleSyncService(
             byId[t.Id] = t;
         }
 
+        var existingTopicTombstones = await RuelleTombstones
+            .VisibleToOwner(db.RuelleTombstones.AsNoTracking(), ownerKey)
+            .Where(t => t.EntityKind == RuelleTombstoneKinds.Topic)
+            .Select(t => t.EntityId)
+            .ToListAsync(ct);
+        var tombstonedTopicIds = existingTopicTombstones.ToHashSet();
+
         var remappedIds = new Dictionary<string, string>(StringComparer.Ordinal);
 
         if (request.TopicsUpserted is { Count: > 0 })
         {
             foreach (var incoming in request.TopicsUpserted)
             {
+                var incomingGuid = Guid.TryParse(incoming.TopicId, out var parsed) && parsed != Guid.Empty
+                    ? parsed
+                    : (Guid?)null;
+
                 if (incoming.Deleted)
+                {
+                    TopicModel? deletedMatch = null;
+                    if (incomingGuid is not null && byId.TryGetValue(incomingGuid.Value, out var byIdMatch))
+                        deletedMatch = byIdMatch;
+                    if (deletedMatch is null)
+                    {
+                        var deletedName = incoming.Name?.Trim() ?? string.Empty;
+                        if (deletedName.Length > 0
+                            && byNormalized.TryGetValue(TopicModel.NormalizeName(deletedName), out var byNameMatch))
+                        {
+                            deletedMatch = byNameMatch;
+                        }
+                    }
+
+                    var deletedTopicId = deletedMatch?.Id ?? incomingGuid;
+                    if (deletedTopicId is not null)
+                    {
+                        var deletedName = deletedMatch?.Topic
+                            ?? (string.IsNullOrWhiteSpace(incoming.Name) ? null : incoming.Name.Trim());
+                        if (deletedMatch is not null)
+                        {
+                            await DeleteTopicForRuelleAsync(db, deletedMatch, ct);
+                            byId.Remove(deletedMatch.Id);
+                            var matchNorm = string.IsNullOrEmpty(deletedMatch.NormalizedName)
+                                ? TopicModel.NormalizeName(deletedMatch.Topic)
+                                : deletedMatch.NormalizedName;
+                            byNormalized.Remove(matchNorm);
+                        }
+
+                        await RuelleTombstones.RecordTopicDeletedAsync(
+                            db, deletedTopicId.Value, deletedName, now, ct, ownerKey);
+                        tombstonedTopicIds.Add(deletedTopicId.Value);
+                    }
                     continue;
+                }
 
                 var trimmedName = incoming.Name?.Trim() ?? string.Empty;
                 if (!TopicReferences.IsValidName(trimmedName))
                     continue;
 
+                if (incomingGuid is not null && tombstonedTopicIds.Contains(incomingGuid.Value))
+                    continue;
+
                 var normalized = TopicModel.NormalizeName(trimmedName);
-                var incomingGuid = Guid.TryParse(incoming.TopicId, out var parsed) && parsed != Guid.Empty
-                    ? parsed
-                    : (Guid?)null;
 
                 Guid? validatedKindId = null;
                 if (!string.IsNullOrWhiteSpace(incoming.KindId)
@@ -269,6 +339,24 @@ public sealed class RuelleSyncService(
                 Deleted: false))
             .ToList();
 
+        var liveTopicIds = allTopics.Select(t => t.Id).ToHashSet();
+        var topicTombstones = await RuelleTombstones
+            .VisibleToOwner(db.RuelleTombstones.AsNoTracking(), ownerKey)
+            .Where(t => t.EntityKind == RuelleTombstoneKinds.Topic)
+            .ToListAsync(ct);
+        foreach (var tombstone in DistinctTombstones(topicTombstones, ownerKey, liveTopicIds))
+        {
+            topicDtos.Add(new RuelleTopicDto(
+                TopicId: tombstone.EntityId.ToString("D"),
+                Name: tombstone.Label ?? string.Empty,
+                NormalizedName: TopicModel.NormalizeName(tombstone.Label),
+                Description: null,
+                KindId: null,
+                KindSource: null,
+                UpdatedAt: FormatUtc(tombstone.DeletedAtUtc),
+                Deleted: true));
+        }
+
         var cursor = FormatUtc(now);
         return new RuelleTopicsSyncResponse(
             TopicKinds: kindDtos,
@@ -286,6 +374,7 @@ public sealed class RuelleSyncService(
         var sinceUtc = ParseOptionalIsoUtc(request.Since);
         await using var db = await directory.OpenOwnerAsync(ownerKey, ct);
         var now = DateTime.UtcNow;
+        var rejectedNoteIds = new HashSet<Guid>();
 
         if (request.Annotations is { Count: > 0 })
         {
@@ -302,6 +391,12 @@ public sealed class RuelleSyncService(
                 topicsByNorm.TryAdd(norm, t);
             }
 
+            var existingTombstones = await RuelleTombstones.VisibleToOwner(db.RuelleTombstones.AsNoTracking(), ownerKey)
+                .Where(t => t.EntityKind == RuelleTombstoneKinds.Note)
+                .Select(t => t.EntityId)
+                .ToListAsync(ct);
+            var tombstonedNoteIds = existingTombstones.ToHashSet();
+
             foreach (var incoming in request.Annotations)
             {
                 var noteGuid = ParseOrDeterministicGuid(incoming.NoteId);
@@ -311,10 +406,45 @@ public sealed class RuelleSyncService(
 
                 if (!string.IsNullOrWhiteSpace(incoming.DeletedAt))
                 {
+                    Guid? deletedBookId = existing?.BookId;
+                    if (deletedBookId is null
+                        && Guid.TryParse(incoming.BookId, out var deletedBookGuid)
+                        && deletedBookGuid != Guid.Empty)
+                    {
+                        deletedBookId = deletedBookGuid;
+                    }
+
+                    // Remember the deletion even when this device's push is the
+                    // first one to tell us: another Kobo, or a later sync, must
+                    // not see the note come back.
+                    await RuelleTombstones.RecordNoteDeletedAsync(
+                        db, noteGuid, deletedBookId, now, ct, ownerKey);
+                    tombstonedNoteIds.Add(noteGuid);
                     if (existing is not null)
                     {
                         db.Notes.Remove(existing);
                     }
+                    continue;
+                }
+
+                // Delete wins on a deleted note. A push that names a tombstoned
+                // id, or that carries base_updated_at for a row that is gone
+                // (the server had it once), never recreates the note: answer
+                // with the tombstone so the device removes its stale copy.
+                var carriesBaseVersion = !string.IsNullOrWhiteSpace(incoming.BaseUpdatedAt);
+                if (existing is null && (tombstonedNoteIds.Contains(noteGuid) || carriesBaseVersion))
+                {
+                    if (!tombstonedNoteIds.Contains(noteGuid))
+                    {
+                        Guid? bookId = Guid.TryParse(incoming.BookId, out var pushedBookGuid)
+                            && pushedBookGuid != Guid.Empty
+                            ? pushedBookGuid
+                            : null;
+                        await RuelleTombstones.RecordNoteDeletedAsync(
+                            db, noteGuid, bookId, now, ct, ownerKey);
+                        tombstonedNoteIds.Add(noteGuid);
+                    }
+                    rejectedNoteIds.Add(noteGuid);
                     continue;
                 }
 
@@ -424,6 +554,7 @@ public sealed class RuelleSyncService(
             .OrderBy(n => n.CreatedAt)
             .ToListAsync(ct);
 
+        var liveNoteIds = notes.Select(n => n.Id).ToHashSet();
         var responseNotes = new List<RuelleAnnotationDto>(notes.Count);
         foreach (var note in notes)
         {
@@ -456,6 +587,36 @@ public sealed class RuelleSyncService(
                 UpdatedAt: FormatUtc(effectiveUpdated),
                 BaseUpdatedAt: FormatUtc(effectiveUpdated),
                 DeletedAt: null));
+        }
+
+        var noteTombstones = await RuelleTombstones.VisibleToOwner(db.RuelleTombstones.AsNoTracking(), ownerKey)
+            .Where(t => t.EntityKind == RuelleTombstoneKinds.Note)
+            .ToListAsync(ct);
+        foreach (var tombstone in DistinctTombstones(noteTombstones, ownerKey, liveNoteIds)
+            .Where(t => sinceUtc is null
+                || t.DeletedAtUtc >= sinceUtc.Value
+                || rejectedNoteIds.Contains(t.EntityId)))
+        {
+            var deletedAt = FormatUtc(tombstone.DeletedAtUtc);
+            responseNotes.Add(new RuelleAnnotationDto(
+                NoteId: tombstone.EntityId.ToString("D"),
+                BookId: tombstone.BookId?.ToString("D") ?? string.Empty,
+                Kind: NoteKinds.Note,
+                SelectedText: null,
+                Content: string.Empty,
+                HighlightColour: null,
+                CfiRange: null,
+                SourceAnchorKind: "unknown",
+                SourceAnchorValue: null,
+                ContextBefore: null,
+                ContextAfter: null,
+                PassageTitle: null,
+                PassageEnd: null,
+                TopicIds: Array.Empty<string>(),
+                CreatedAt: deletedAt,
+                UpdatedAt: deletedAt,
+                BaseUpdatedAt: null,
+                DeletedAt: deletedAt));
         }
 
         return new RuelleAnnotationsSyncResponse(responseNotes, FormatUtc(now));
@@ -603,6 +764,41 @@ public sealed class RuelleSyncService(
         var hash = await SHA256.HashDataAsync(read.Content, ct);
         return Convert.ToHexStringLower(hash);
     }
+
+    private static async Task DeleteTopicForRuelleAsync(
+        NostosDbContext db, TopicModel topic, CancellationToken ct)
+    {
+        if (db.Entry(topic).State == EntityState.Added)
+        {
+            db.Topics.Remove(topic);
+            return;
+        }
+
+        await db.Entry(topic).Collection(t => t.NoteTopics).Query()
+            .Include(link => link.Note)
+            .LoadAsync(ct);
+        foreach (var note in topic.NoteTopics.Select(link => link.Note).OfType<NoteModel>())
+            note.Content = TopicReferences.Remove(note.Content, topic.Topic);
+        db.NoteTopics.RemoveRange(topic.NoteTopics);
+        db.Topics.Remove(topic);
+    }
+
+    /// <summary>
+    /// One row per entity id: an owner-specific tombstone wins over the
+    /// wildcard one, and a live row always wins over a tombstone.
+    /// </summary>
+    private static IEnumerable<RuelleTombstoneModel> DistinctTombstones(
+        IEnumerable<RuelleTombstoneModel> rows,
+        string ownerKey,
+        IReadOnlySet<Guid> liveIds) =>
+        rows.Where(t => !liveIds.Contains(t.EntityId))
+            .GroupBy(t => t.EntityId)
+            .Select(group => group
+                .OrderByDescending(t => t.OwnerKey == ownerKey)
+                .ThenBy(t => t.DeletedAtUtc)
+                .First())
+            .OrderBy(t => t.DeletedAtUtc)
+            .ThenBy(t => t.EntityId);
 
     private static Dictionary<Guid, TopicModel> ResolveTopicsForAnnotation(
         NostosDbContext db,

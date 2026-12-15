@@ -67,6 +67,8 @@ public sealed class PostgreSqlCompatibilitySpikeTests
             var createScript = db.Database.GenerateCreateScript();
             createScript.Should().Contain("CREATE TABLE \"Books\"");
             createScript.Should().Contain("CREATE TABLE \"WritingNotes\"");
+            createScript.Should().Contain("CREATE TABLE \"RuelleTombstones\"");
+            createScript.Should().Contain("PRIMARY KEY (\"OwnerKey\", \"EntityKind\", \"EntityId\")");
             createScript.Should().Contain("uuid");
             createScript.Should().Contain("timestamp with time zone");
             createScript.Should().Contain("CK_LibraryCommandReceipts_Bounds");
@@ -346,12 +348,17 @@ public sealed class PostgreSqlCompatibilitySpikeTests
 
             // Deleting the note cascades away WritingNotes on PostgreSQL without touching the writing
             var noteToDelete = await db.Notes.SingleAsync(n => n.Id == noteId);
-            db.Notes.Remove(noteToDelete);
-            await db.SaveChangesAsync();
+            await new Nostos.Backend.Data.Repositories.NoteRepository(db).DeleteAsync(noteToDelete);
 
             (await db.WritingNotes.AnyAsync(wn => wn.WritingId == noteCascadeDoc.Id)).Should().BeFalse(
                 "deleting note cascades to its WritingNotes on PostgreSQL");
             (await db.Writings.AnyAsync(w => w.Id == noteCascadeDoc.Id)).Should().BeTrue();
+            var noteTombstone = await db.RuelleTombstones.AsNoTracking()
+                .SingleAsync(t => t.EntityKind == "note" && t.EntityId == noteId);
+            noteTombstone.BookId.Should().Be(ebookId);
+            noteTombstone.OwnerKey.Should().Be(
+                Nostos.Backend.Services.Ruelle.RuelleTombstones.WildcardOwnerKey,
+                "no device was paired in the spike, so the tombstone is unscoped");
         }
 
         // --- Durable migration transfer records (issue #679) ---

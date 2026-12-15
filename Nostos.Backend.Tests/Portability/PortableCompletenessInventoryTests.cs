@@ -426,6 +426,9 @@ public sealed class PortableCompletenessInventoryTests
             ["RuelleBookFileHashModel"] = ExcludedEntity(
                 "The Ruelle library feed's cached SHA-256 of each book file, keyed by the storage length and entity tag it was computed from. Derived from the stored files and recomputed on demand; not user library content."),
 
+            ["RuelleTombstoneModel"] = ExcludedEntity(
+                "The Ruelle library feed's per-owner deletion tombstones (books, notes and topics) used to tell a paired Kobo what to remove. Operational sync bookkeeping; never portable library content."),
+
             ["ProviderPreferenceModel"] = ExcludedEntity(
                 "Local provider enablement choices about which free sources this installation searches; host configuration rather than portable library content."),
 
