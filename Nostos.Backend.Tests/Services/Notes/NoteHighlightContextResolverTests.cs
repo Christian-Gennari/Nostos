@@ -188,6 +188,51 @@ public sealed class NoteHighlightContextResolverTests
         (await substringResolver.ResolveAsync([note])).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Resolves_context_across_pdf_line_break_hyphens_and_dehyphenates_context()
+    {
+        var bookId = Guid.NewGuid();
+        var chunk = Chunk(
+            bookId,
+            0,
+            "Earlier moral philoso-\nphers framed the problem narrowly. Modern moral philoso-\nphers, tend to assume that morality should occupy an over-\narching place in practical reason. Later philoso-\nphers questioned this over-\narching assumption.",
+            new PdfBookTextSourceLocator(PageIndex: 4));
+        var index = new FakeBookTextIndex(bookId, [chunk]);
+        var resolver = new NoteHighlightContextResolver(index);
+        var note = Highlight(
+            bookId,
+            "Modern moral philosophers, tend to assume that morality should occupy an overarching place in practical reason.",
+            "pdf_page",
+            "5");
+
+        var contexts = await resolver.ResolveAsync([note]);
+
+        contexts.Should().ContainKey(note.Id);
+        contexts[note.Id].Before.Should().Be("Earlier moral philosophers framed the problem narrowly.");
+        contexts[note.Id].After.Should().Be("Later philosophers questioned this overarching assumption.");
+    }
+
+    [Fact]
+    public async Task Resolves_context_when_middle_of_long_highlight_differs_from_index()
+    {
+        var bookId = Guid.NewGuid();
+        var chunk = Chunk(
+            bookId,
+            0,
+            "Before the passage comes a short remark. The poet felt a need to say something in poetic meter,29 that it is he who— Gives peace to the restless mind in winter. After the passage the argument resumes.");
+        var index = new FakeBookTextIndex(bookId, [chunk]);
+        var resolver = new NoteHighlightContextResolver(index);
+        var note = Highlight(
+            bookId,
+            "The poet felt a need to say something in poetic meter:\n\n that it is he who— Gives peace to the restless mind in winter.");
+
+        var contexts = await resolver.ResolveAsync([note]);
+
+        contexts.Should().ContainKey(note.Id);
+        contexts[note.Id].Before.Should().Be("Before the passage comes a short remark.");
+        contexts[note.Id].After.Should().Be("After the passage the argument resumes.");
+    }
+
     private static NoteModel Highlight(
         Guid bookId,
         string selectedText,

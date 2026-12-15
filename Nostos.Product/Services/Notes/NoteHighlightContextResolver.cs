@@ -48,11 +48,12 @@ public sealed partial class NoteHighlightContextResolver(IBookTextIndex index)
             if (string.IsNullOrEmpty(expanded))
                 continue;
 
-            var tokens = QuoteMatcher.Tokenize(expanded);
+            var dehyphenated = Dehyphenate(expanded).Text;
+            var tokens = QuoteMatcher.Tokenize(dehyphenated);
             if (tokens.Count == 0)
                 continue;
 
-            eligible.Add(new EligibleNote(note, expanded, tokens));
+            eligible.Add(new EligibleNote(note, dehyphenated, tokens));
         }
 
         if (eligible.Count == 0)
@@ -191,11 +192,15 @@ public sealed partial class NoteHighlightContextResolver(IBookTextIndex index)
             foreach (var run in SplitContiguousRuns(ordinals, item.Note.BookId, revision.Key.SourceSha256, revision.Key.ExtractorVersion, chunkMap))
             {
                 var window = QuoteWindow.Join(run);
-                var spans = FindHighlightSpans(window.Text, item.ExpandedText, item.Tokens);
+                var (dehyphenatedText, rawIndexMap) = Dehyphenate(window.Text);
+                var spans = FindHighlightSpans(dehyphenatedText, item.ExpandedText, item.Tokens);
                 foreach (var (start, end, exact) in spans)
                 {
-                    var distance = AnchorDistance(window, run, start, pdfPageHint, epubSpineHint);
-                    var candidate = new SpanCandidate(window.Text, start, end, exact, distance);
+                    var rawOffset = rawIndexMap.Count > 0
+                        ? rawIndexMap[Math.Clamp(start, 0, rawIndexMap.Count - 1)]
+                        : 0;
+                    var distance = AnchorDistance(window, run, rawOffset, pdfPageHint, epubSpineHint);
+                    var candidate = new SpanCandidate(dehyphenatedText, start, end, exact, distance);
                     if (best is null || IsBetter(candidate, best.Value))
                         best = candidate;
                 }
@@ -254,7 +259,7 @@ public sealed partial class NoteHighlightContextResolver(IBookTextIndex index)
         if (spans.Count > 0)
             return spans;
 
-        return FindTokenSpans(windowText, highlightTokens);
+        return FindPhraseSpans(windowText, expandedHighlight, highlightTokens);
     }
 
     private static List<(int Start, int End, bool Exact)> FindNormalizedExactSpans(
@@ -295,40 +300,77 @@ public sealed partial class NoteHighlightContextResolver(IBookTextIndex index)
         return results;
     }
 
-    private static List<(int Start, int End, bool Exact)> FindTokenSpans(
+    private static List<(int Start, int End, bool Exact)> FindPhraseSpans(
         string windowText,
+        string expandedHighlight,
         IReadOnlyList<QuoteToken> highlightTokens)
     {
-        var windowTokens = QuoteMatcher.Tokenize(windowText);
         var count = highlightTokens.Count;
-        if (count == 0 || windowTokens.Count < count)
+        if (count == 0)
             return [];
 
-        var results = new List<(int Start, int End, bool Exact)>();
-        for (var i = 0; i <= windowTokens.Count - count; i++)
+        IReadOnlyList<QuoteToken> startPhrase;
+        IReadOnlyList<QuoteToken> endPhrase;
+        if (count == 1)
         {
-            if (windowTokens[i].Value != highlightTokens[0].Value)
-                continue;
+            startPhrase = highlightTokens;
+            endPhrase = highlightTokens;
+        }
+        else if (count <= 12)
+        {
+            var half = Math.Max(1, count / 2);
+            startPhrase = highlightTokens.Take(half).ToList();
+            endPhrase = highlightTokens.Skip(count - half).ToList();
+        }
+        else
+        {
+            startPhrase = highlightTokens.Take(6).ToList();
+            endPhrase = highlightTokens.Skip(count - 6).ToList();
+        }
 
-            var allMatch = true;
-            for (var j = 1; j < count; j++)
+        var maxChars = (expandedHighlight.Length * 3 / 2) + 200;
+        return QuoteMatcher.FindSpans(windowText, startPhrase, endPhrase, maxChars)
+            .Select(span => (span.Start, span.End, false))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Removes a line-break hyphen (<c>-</c> or soft hyphen U+00AD) directly
+    /// after a letter and followed by whitespace containing a line break and a
+    /// lowercase letter, together with that whitespace. Returns an index map
+    /// back to raw offsets in <paramref name="value"/>.
+    /// </summary>
+    internal static (string Text, List<int> RawIndexMap) Dehyphenate(string value)
+    {
+        var builder = new StringBuilder(value.Length);
+        var map = new List<int>(value.Length);
+
+        for (var i = 0; i < value.Length; i++)
+        {
+            var ch = value[i];
+            if ((ch == '-' || ch == '\u00AD') && i > 0 && char.IsLetter(value[i - 1]))
             {
-                if (windowTokens[i + j].Value != highlightTokens[j].Value)
+                var j = i + 1;
+                var hasLineBreak = false;
+                while (j < value.Length && char.IsWhiteSpace(value[j]))
                 {
-                    allMatch = false;
-                    break;
+                    if (value[j] is '\n' or '\r')
+                        hasLineBreak = true;
+                    j++;
+                }
+
+                if (hasLineBreak && j < value.Length && char.IsLower(value[j]))
+                {
+                    i = j - 1;
+                    continue;
                 }
             }
 
-            if (allMatch)
-            {
-                var start = windowTokens[i].Start;
-                var end = windowTokens[i + count - 1].End;
-                results.Add((start, end, false));
-            }
+            builder.Append(ch);
+            map.Add(i);
         }
 
-        return results;
+        return (builder.ToString(), map);
     }
 
     private static int AnchorDistance(
