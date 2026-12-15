@@ -412,6 +412,90 @@ public sealed class BookSyncServiceTests
             artifact.Should().NotBeNull("the pair's newer run owns the same path");
     }
 
+    [Fact]
+    public async Task BookSyncService_accepts_SMIL_epub_without_stt_provider_and_generates_map_locally()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var dbOptions = new DbContextOptionsBuilder<NostosDbContext>()
+            .UseSqlite(connection)
+            .Options;
+
+        await using var db = new NostosDbContext(dbOptions);
+        await db.Database.EnsureCreatedAsync();
+
+        var work = new WorkModel { Title = "SMIL", NormalizedTitle = "smil", NormalizedAuthor = "tester" };
+        var epub = new EBookModel { WorkId = work.Id, Title = "SMIL", Author = "Tester" };
+        epub.FileDetails.FileName = "smil.epub";
+        epub.FileDetails.HasFile = true;
+        var audio = new AudioBookModel { WorkId = work.Id, Title = "SMIL", Author = "Tester", Duration = "0:01:10" };
+        audio.FileDetails.FileName = "smil.m4b";
+        audio.FileDetails.HasFile = true;
+        db.Works.Add(work);
+        db.Books.AddRange(epub, audio);
+        await db.SaveChangesAsync();
+
+        var document = await new EpubBookTextExtractor()
+            .ExtractAsync(new MemoryStream(SmilTestEpub.Create()));
+        document.MediaOverlays.Should().NotBeNull();
+
+        var textInfo = new StoredAssetInfo("smil.epub", "application/epub+zip", 2048, "etag-smil", DateTimeOffset.UtcNow);
+        var snapshot = new AlignmentDocumentSnapshot(
+            document,
+            AlignmentRevisions.Text(epub.Id, textInfo)!,
+            MediaOverlays: document.MediaOverlays);
+        var transcriber = new UnavailableTranscriber();
+        var chunkCutter = new ThrowingSyncChunkCutter();
+        var generator = new SttSyncMapGenerator(
+            chunkCutter,
+            transcriber,
+            NoOpAiUsageAccountingService.Instance,
+            NullLogger<SttSyncMapGenerator>.Instance);
+        var artifactStorage = new InMemorySyncArtifactStorage();
+        var service = new BookSyncService(
+            db,
+            new FakeAssetStorage(textInfo),
+            [new EpubBookTextExtractor()],
+            new FakeDocProvider(snapshot),
+            new FakeAudioRevisionProvider("audio-rev-smil"),
+            generator,
+            artifactStorage,
+            new BookSyncWorkSignal(),
+            NullLogger<BookSyncService>.Instance);
+
+        // No STT provider is configured, yet the SMIL EPUB is available locally.
+        var status = await service.GetStatusAsync(epub, audio);
+        status.Status.Should().Be("NotStarted");
+        status.SttAvailable.Should().BeTrue();
+
+        var (queued, accepted) = await service.PrepareAsync(epub, audio, new PrepareBookSyncRequest());
+        accepted.Should().BeTrue();
+        queued.Status.Should().Be("Queued");
+
+        (await service.ProcessNextQueuedAsync(TimeSpan.FromMinutes(15))).Should().BeTrue();
+        transcriber.Calls.Should().Be(0);
+
+        var ready = await service.GetStatusAsync(epub, audio);
+        ready.Status.Should().Be("Ready");
+        ready.CueCount.Should().Be(3);
+
+        var map = await service.GetMapAsync(epub, audio);
+        map.Should().NotBeNull();
+        map!.Document.Cues.Should().HaveCount(3);
+        map.Document.Cues[0].StartMs.Should().Be(1_000);
+        map.Document.Cues[2].EndMs.Should().Be(70_000);
+    }
+
+    private sealed class ThrowingSyncChunkCutter : ISyncAudioChunkCutter
+    {
+        public Task<AudioClip> CutRangeAsync(
+            AudioBookModel book,
+            double startSeconds,
+            double durationSeconds,
+            CancellationToken ct = default) =>
+            throw new InvalidOperationException("Sync chunk cutter must not be called for SMIL maps.");
+    }
+
     private static SyncMapDocument SmallMap(Guid text, Guid audio) => new(
         SyncMapSchema.CurrentVersion,
         text,
@@ -719,6 +803,12 @@ public sealed class BookSyncServiceTests
     {
         public int Calls { get; private set; }
         public Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(false);
+
+        public Task<SttResult> TranscribeWithTimestampsAsync(Stream audio, string fileName, string? contentType, string? languageHint, CancellationToken ct = default)
+        {
+            Calls++;
+            throw new InvalidOperationException("STT must not be called for SMIL maps.");
+        }
 
         public Task<SttResult> TranscribeAsync(Stream audio, string fileName, string? contentType, string? languageHint, CancellationToken ct = default)
         {

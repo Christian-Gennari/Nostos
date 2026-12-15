@@ -14,8 +14,23 @@ public static class SyncMapSchema
 }
 
 /// <summary>
+/// Stable identifiers for PDF sync map cues. PDF cues keep the existing
+/// normalized resource-offset contract with <c>SpineIndex</c> carrying the
+/// zero-based physical page index and <c>ResourceHref</c> this sentinel, and
+/// also expose explicit PDF anchoring fields (<c>PageIndex</c>,
+/// <c>NormalizedOffset</c>, <c>AnchorText</c>).
+/// </summary>
+public static class PdfSyncFormat
+{
+    public const string ResourceHref = "pdf-page";
+}
+
+/// <summary>
 /// One aligned sentence cue mapping an audio time span to a normalized EPUB
 /// resource span (compatible with <c>rangeForNormalizedResourceSpan</c>).
+/// For PDF editions the span is a normalized page offset with explicit
+/// <see cref="PageIndex"/>, <see cref="NormalizedOffset"/> and
+/// <see cref="AnchorText"/> anchoring metadata.
 /// </summary>
 public sealed record SyncMapCue(
     long StartMs,
@@ -26,7 +41,10 @@ public sealed record SyncMapCue(
     int EndOffset,
     int GlobalStartOffset,
     int GlobalEndOffset,
-    double Confidence);
+    double Confidence,
+    int? PageIndex = null,
+    int? NormalizedOffset = null,
+    string? AnchorText = null);
 
 /// <summary>
 /// An audio interval without aligned text cues (narrator intro/outro,
@@ -84,6 +102,15 @@ public interface ISyncMapGenerator
     string GeneratorVersion { get; }
 
     Task<bool> IsAvailableAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Whether this generator can build a complete sync map locally from the
+    /// extracted document alone, without any STT/AI provider (for example an
+    /// EPUB carrying valid EPUB 3 Media Overlays).
+    /// </summary>
+    Task<bool> CanGenerateLocallyAsync(
+        AlignmentDocumentSnapshot snapshot,
+        CancellationToken ct = default) => Task.FromResult(false);
 
     Task GenerateAsync(
         SyncMapGenerationContext context,

@@ -120,7 +120,7 @@ public sealed class BookSyncEndpointsTests
     }
 
     [Fact]
-    public async Task Prepare_rejects_pdf_and_access_denied_and_unavailable_stt_cleanly()
+    public async Task Prepare_handles_access_denied_unavailable_stt_pdf_and_unsupported_formats_cleanly()
     {
         using var harness = new Harness();
         using var client = harness.Client();
@@ -140,11 +140,16 @@ public sealed class BookSyncEndpointsTests
         (await ProblemCodeAsync(unavailable)).Should().Be("sync_transcription_unavailable");
         harness.Generator.Available = true;
 
-        // PDF edition -> 422 sync_unsupported_format
+        // Non-scanned PDF editions are supported and can be queued.
         await harness.SetFileNameAsync(epubId, "book.pdf");
         var pdfRes = await client.PostAsJsonAsync($"/api/books/{epubId}/sync/{audioId}/prepare", new { });
-        pdfRes.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
-        (await ProblemCodeAsync(pdfRes)).Should().Be("sync_unsupported_format");
+        pdfRes.StatusCode.Should().Be(HttpStatusCode.Accepted);
+
+        // Unknown extension -> 422 sync_unsupported_format
+        await harness.SetFileNameAsync(epubId, "book.mobi");
+        var mobiRes = await client.PostAsJsonAsync($"/api/books/{epubId}/sync/{audioId}/prepare", new { });
+        mobiRes.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await ProblemCodeAsync(mobiRes)).Should().Be("sync_unsupported_format");
     }
 
     [Fact]

@@ -41,7 +41,7 @@ export class ReadAlongBarComponent {
   readonly resting = input(false);
   /** True when the open ebook can jump to a matched location or provide an excerpt. */
   readonly canMatchPlace = input(true);
-  /** True when dense sentence highlighting is supported for the open ebook (EPUB). */
+  /** True when dense sentence highlighting is supported for the open ebook (EPUB or PDF). */
   readonly canSyncText = input(false);
 
   readonly editionSelected = output<string>();

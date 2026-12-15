@@ -42,6 +42,12 @@ export interface SyncMapCueDto {
   globalStartOffset: number;
   globalEndOffset: number;
   confidence: number;
+  /** PDF read-along anchoring (zero-based physical page index). */
+  pageIndex?: number | null;
+  /** Normalized offset in the PDF page's text layer. */
+  normalizedOffset?: number | null;
+  /** Extracted sentence text used to re-anchor against local pdf.js page text. */
+  anchorText?: string | null;
 }
 
 export interface SyncMapGapDto {

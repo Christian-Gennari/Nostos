@@ -196,7 +196,8 @@ public sealed record BookTextIngestionState(
 
 public sealed record BookTextExtractedDocument(
     BookTextSourceFormat Format,
-    IReadOnlyList<BookTextArtifactBlock> Blocks)
+    IReadOnlyList<BookTextArtifactBlock> Blocks,
+    IReadOnlyList<EpubMediaOverlayCue>? MediaOverlays = null)
 {
     public long CharacterCount => Blocks.Sum(block => (long)block.Text.Length);
 }

@@ -65,7 +65,23 @@ export class PdfReadAloudBridge {
     this.moves = 0;
   }
 
-  private async loadPage(pageNumber: number): Promise<PdfPageContent | null> {
+  /** Turn to a page for companion read-along, suppressing the user-move signal. */
+  goToPageForReadAlong(pageNumber: number): void {
+    this.goToPage(pageNumber);
+  }
+
+  /** Store and paint a companion read-along mark, repainted when text layers redraw. */
+  showReadAlongMark(pageNumber: number, rects: PageRect[]): void {
+    this.showMark(pageNumber, rects);
+  }
+
+  /** Clear only the active read-along mark. */
+  clearReadAlongMark(): void {
+    this.showMark(0, []);
+  }
+
+  /** Public page text loader shared with the companion read-along adapter. */
+  async loadPage(pageNumber: number): Promise<PdfPageContent | null> {
     const doc = this.deps.getPdfDoc();
     if (!doc) return null;
     try {

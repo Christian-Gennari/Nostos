@@ -35,6 +35,8 @@ public sealed class BookSyncService(
         CancellationToken ct = default)
     {
         var sttAvailable = await generator.IsAvailableAsync(ct);
+        if (!sttAvailable)
+            sttAvailable = await CanGenerateLocallyAsync(textBook, ct);
 
         var row = await db.BookSyncAlignments
             .AsNoTracking()
@@ -82,7 +84,8 @@ public sealed class BookSyncService(
                 "The audiobook duration could not be determined.");
         }
 
-        if (!await generator.IsAvailableAsync(ct))
+        if (!await generator.IsAvailableAsync(ct) &&
+            !await CanGenerateLocallyAsync(textBook, ct))
         {
             throw new AlignmentException(
                 "sync_transcription_unavailable",
@@ -403,7 +406,20 @@ public sealed class BookSyncService(
                 return;
             }
 
-            var extractor = extractors.Single(x => x.Format == BookTextSourceFormat.Epub);
+            if (!BookTextFormatResolver.TryResolve(textBook.FileDetails.FileName, out var format) ||
+                format is not (BookTextSourceFormat.Epub or BookTextSourceFormat.Pdf))
+            {
+                await MarkFailedAsync(jobId, expectedAttempt, "sync_unsupported_format", "Live text sync is supported for EPUB and PDF editions.", ct);
+                return;
+            }
+
+            var extractor = TryResolveExtractor(format);
+            if (extractor is null)
+            {
+                await MarkFailedAsync(jobId, expectedAttempt, "sync_text_extractor_unavailable", "No text extractor is available for this edition.", ct);
+                return;
+            }
+
             var textSnapshot = await documentProvider.GetAsync(textBook.Id, assets, extractor, ct);
             var textRev = textSnapshot.Revision;
             var audioRev = await audioRevisions.GetAsync(audioBook, ct);
@@ -571,8 +587,7 @@ public sealed class BookSyncService(
                 "The audiobook has no stored audio.");
         }
 
-        if (!textBook.FileDetails.HasFile ||
-            !BookTextFormatResolver.TryResolve(textBook.FileDetails.FileName, out var format))
+        if (!textBook.FileDetails.HasFile)
         {
             throw new AlignmentException(
                 "alignment_target_not_epub",
@@ -580,12 +595,13 @@ public sealed class BookSyncService(
                 "The ebook has no stored media.");
         }
 
-        if (format != BookTextSourceFormat.Epub)
+        if (!BookTextFormatResolver.TryResolve(textBook.FileDetails.FileName, out var format) ||
+            format is not (BookTextSourceFormat.Epub or BookTextSourceFormat.Pdf))
         {
             throw new AlignmentException(
                 "sync_unsupported_format",
                 422,
-                "Live text sync is currently supported for EPUB editions.");
+                "Live text sync is supported for EPUB and PDF editions.");
         }
 
         if (audioBook.WorkId == Guid.Empty || audioBook.WorkId != textBook.WorkId)
@@ -594,6 +610,39 @@ public sealed class BookSyncService(
                 "alignment_work_mismatch",
                 422,
                 "The two editions do not belong to the same work.");
+        }
+    }
+
+    private IBookTextExtractor? TryResolveExtractor(BookTextSourceFormat format) =>
+        extractors.FirstOrDefault(extractor => extractor.Format == format);
+
+    private async Task<bool> CanGenerateLocallyAsync(
+        EBookModel textBook,
+        CancellationToken ct)
+    {
+        if (!textBook.FileDetails.HasFile ||
+            !BookTextFormatResolver.TryResolve(textBook.FileDetails.FileName, out var format) ||
+            format != BookTextSourceFormat.Epub)
+        {
+            return false;
+        }
+
+        var extractor = TryResolveExtractor(format);
+        if (extractor is null)
+            return false;
+
+        try
+        {
+            var snapshot = await documentProvider.GetAsync(textBook.Id, assets, extractor, ct);
+            return await generator.CanGenerateLocallyAsync(snapshot, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return false;
         }
     }
 

@@ -26,6 +26,11 @@ public sealed class SttSyncMapGenerator(
     public Task<bool> IsAvailableAsync(CancellationToken ct = default) =>
         transcriber.IsAvailableAsync(ct);
 
+    public Task<bool> CanGenerateLocallyAsync(
+        AlignmentDocumentSnapshot snapshot,
+        CancellationToken ct = default) =>
+        Task.FromResult(SmilSyncMapBuilder.CanBuild(snapshot));
+
     public async Task GenerateAsync(
         SyncMapGenerationContext context,
         Func<SyncMapProgressUpdate, CancellationToken, Task> onProgress,
@@ -33,6 +38,40 @@ public sealed class SttSyncMapGenerator(
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(onProgress);
+
+        // EPUB 3 Media Overlays already carry exact text/audio timings:
+        // publish the complete map locally without any STT/AI call.
+        if (context.TextSnapshot.EffectiveMediaOverlays is { Count: > 0 })
+        {
+            try
+            {
+                if (SmilSyncMapBuilder.TryBuild(
+                        context.TextBook.Id,
+                        context.AudioBook.Id,
+                        context.TextRevision,
+                        context.AudioRevision,
+                        context.TotalAudioSeconds,
+                        context.TextSnapshot,
+                        GeneratorVersion,
+                        out var mediaOverlayMap) &&
+                    mediaOverlayMap is not null)
+                {
+                    await onProgress(new SyncMapProgressUpdate(1, 1, mediaOverlayMap), ct);
+                    logger.LogInformation(
+                        "Generated local EPUB 3 Media Overlay sync map for text book {TextBookId} and audio book {AudioBookId} ({CueCount} cues).",
+                        context.TextBook.Id,
+                        context.AudioBook.Id,
+                        mediaOverlayMap.Cues.Count);
+                    return;
+                }
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                logger.LogDebug(
+                    "EPUB 3 Media Overlay sync map was malformed; falling back to STT alignment ({ExceptionType}).",
+                    exception.GetType().Name);
+            }
+        }
 
         var sentences = SyncSentenceSegmenter.Segment(
             context.TextSnapshot.Document,
@@ -43,7 +82,7 @@ public sealed class SttSyncMapGenerator(
             throw new AlignmentException(
                 "sync_text_empty",
                 422,
-                "The EPUB has no alignable sentences.");
+                "The book has no alignable sentences.");
         }
 
         var plan = BuildChunkPlan(context.TotalAudioSeconds, context.PriorityAudioSeconds);

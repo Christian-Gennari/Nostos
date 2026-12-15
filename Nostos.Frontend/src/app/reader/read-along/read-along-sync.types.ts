@@ -74,3 +74,16 @@ export function lookupSyncCueAtMs(
 export function syncCueKey(cue: SyncMapCueDto): string {
   return `${cue.spineIndex}:${cue.startOffset}:${cue.endOffset}:${cue.startMs}`;
 }
+
+/** Common surface implemented by the EPUB and PDF live read-along adapters. */
+export interface ReadAlongSyncAdapter {
+  readonly userMoved: () => number;
+  setActive(active: boolean): void;
+  end(): void;
+  presentCue(
+    cue: SyncMapCueDto | null,
+    followPage: boolean,
+    options?: { force?: boolean },
+  ): Promise<void>;
+  cueAtVisiblePage(cues: readonly SyncMapCueDto[]): SyncMapCueDto | null;
+}

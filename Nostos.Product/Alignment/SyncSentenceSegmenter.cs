@@ -16,7 +16,8 @@ public sealed record SyncBookSentence(
     int GlobalStartOffset,
     int GlobalEndOffset,
     string Text,
-    IReadOnlyList<AlignmentToken> Tokens);
+    IReadOnlyList<AlignmentToken> Tokens,
+    string? AnchorText = null);
 
 /// <summary>
 /// Deterministic sentence segmenter over <see cref="BookTextExtractedDocument"/>
@@ -78,6 +79,34 @@ public static class SyncSentenceSegmenter
                         Tokens: tokens));
                 }
             }
+            else if (block.SourceSegments
+                .Select(segment => segment.Locator)
+                .OfType<PdfBookTextSourceLocator>()
+                .FirstOrDefault() is { } pdfLocator &&
+                blockText.Length > 0)
+            {
+                var pdfResourceStart = pdfLocator.StartTextOffset ?? 0;
+
+                foreach (var (localStart, localEnd) in SplitBlockSpans(blockText))
+                {
+                    var slice = blockText.Substring(localStart, localEnd - localStart);
+                    var tokens = AlignmentTokens.Split(slice);
+                    if (tokens.Count == 0)
+                        continue;
+
+                    sentences.Add(new SyncBookSentence(
+                        Index: sentences.Count,
+                        SpineIndex: pdfLocator.PageIndex,
+                        ResourceHref: PdfSyncFormat.ResourceHref,
+                        ResourceStartOffset: checked(pdfResourceStart + localStart),
+                        ResourceEndOffset: checked(pdfResourceStart + localEnd),
+                        GlobalStartOffset: checked(globalOffset + localStart),
+                        GlobalEndOffset: checked(globalOffset + localEnd),
+                        Text: slice,
+                        Tokens: tokens,
+                        AnchorText: PdfAnchorText(slice)));
+                }
+            }
 
             // Same global offset progression as PassageMatcher: block text + 1 separator.
             globalOffset = checked(globalOffset + blockText.Length + 1);
@@ -85,6 +114,9 @@ public static class SyncSentenceSegmenter
 
         return sentences;
     }
+
+    internal static string PdfAnchorText(string text) =>
+        BookTextNormalization.Normalize(text).Replace('\n', ' ').Trim();
 
     private static List<AlignmentToken> TokenizeSlice(
         string slice,

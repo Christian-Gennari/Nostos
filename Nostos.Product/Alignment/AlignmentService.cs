@@ -65,18 +65,30 @@ public sealed class AlignmentService(
                                 cue.GlobalStartOffset,
                                 cue.GlobalEndOffset);
 
+                            var isPdf =
+                                cue.PageIndex is not null ||
+                                string.Equals(cue.ResourceHref, PdfSyncFormat.ResourceHref, StringComparison.Ordinal);
+
                             return new AlignmentLocateResult(
                                 Located: true,
                                 Reason: null,
                                 Score: cue.Confidence,
                                 Excerpt: fastSourceText,
-                                Locator: new AlignmentLocator(
-                                    cue.SpineIndex,
-                                    cue.ResourceHref,
-                                    null,
-                                    cue.StartOffset),
+                                Locator: isPdf
+                                    ? null
+                                    : new AlignmentLocator(
+                                        cue.SpineIndex,
+                                        cue.ResourceHref,
+                                        null,
+                                        cue.StartOffset),
                                 AnchorStored: false,
-                                Pdf: null,
+                                Pdf: isPdf
+                                    ? new AlignmentPdfLocator(
+                                        cue.PageIndex ?? cue.SpineIndex,
+                                        (cue.PageIndex ?? cue.SpineIndex) + 1,
+                                        null,
+                                        cue.NormalizedOffset ?? cue.StartOffset)
+                                    : null,
                                 SourceText: fastSourceText);
                         }
                     }

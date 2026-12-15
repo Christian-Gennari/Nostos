@@ -910,6 +910,7 @@ public static class SyncMapAligner
                 ? 0.5 // Interpolated short sentence between two matched neighbors
                 : Math.Round(Math.Clamp(hit.Matched / (double)Math.Max(1, hit.Total), 0d, 1d), 3);
 
+            var isPdf = string.Equals(sent.ResourceHref, PdfSyncFormat.ResourceHref, StringComparison.Ordinal);
             cues.Add(new SyncMapCue(
                 StartMs: startMs,
                 EndMs: endMs,
@@ -919,7 +920,10 @@ public static class SyncMapAligner
                 EndOffset: sent.ResourceEndOffset,
                 GlobalStartOffset: sent.GlobalStartOffset,
                 GlobalEndOffset: sent.GlobalEndOffset,
-                Confidence: confidence));
+                Confidence: confidence,
+                PageIndex: isPdf ? sent.SpineIndex : null,
+                NormalizedOffset: isPdf ? sent.ResourceStartOffset : null,
+                AnchorText: isPdf ? sent.AnchorText : null));
         }
 
         return cues;
