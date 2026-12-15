@@ -20,7 +20,10 @@ public sealed class NoteProjector
     }
 
     public NoteSearchHitDto ToSearchHit(
-        NoteModel n, string? term, IReadOnlyDictionary<Guid, int>? editions = null) => new(
+        NoteModel n,
+        string? term,
+        IReadOnlyDictionary<Guid, int>? editions = null,
+        NoteHighlightContext? context = null) => new(
         n.Id,
         n.BookId,
         n.Book?.Title,
@@ -52,7 +55,9 @@ public sealed class NoteProjector
         n.Book is not null && editions is not null && editions.TryGetValue(n.Book.WorkId, out var count) ? count : 1,
         n.Book?.WorkId,
         n.UpdatedAt ?? n.CreatedAt,
-        NoteAnchors.NeedsRepin(n));
+        NoteAnchors.NeedsRepin(n),
+        context?.Before,
+        context?.After);
 
     /// <summary>The format glyph's name for an edition: audiobook, pdf, ebook or physical.</summary>
     public string? FormatOf(BookModel? book) => book switch

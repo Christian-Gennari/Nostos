@@ -118,6 +118,13 @@ public sealed class NoteService : INoteService
     public Task<IReadOnlyList<NoteSearchHitDto>> SearchAsync(
         string query,
         int limit,
+        bool includeContext,
+        CancellationToken ct = default) =>
+        _search.SearchAsync(query, limit, includeContext, ct);
+
+    public Task<IReadOnlyList<NoteSearchHitDto>> SearchAsync(
+        string query,
+        int limit,
         IReadOnlyList<Guid>? bookIds,
         CancellationToken ct = default) =>
         _search.SearchAsync(query, limit, bookIds, ct);

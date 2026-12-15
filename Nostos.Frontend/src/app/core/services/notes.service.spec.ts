@@ -130,6 +130,18 @@ describe('NotesService', () => {
     expect(request.request.method).toBe('GET');
     expect(request.request.params.get('query')).toBe('virtue');
     expect(request.request.params.get('limit')).toBe('10');
+    expect(request.request.params.has('includeContext')).toBe(false);
+    request.flush([]);
+  });
+
+  it('requests surrounding highlight context when includeContext is set', () => {
+    service.search('virtue', 10, { includeContext: true }).subscribe();
+
+    const request = http.expectOne((candidate) => candidate.url === '/api/notes/search');
+    expect(request.request.method).toBe('GET');
+    expect(request.request.params.get('query')).toBe('virtue');
+    expect(request.request.params.get('limit')).toBe('10');
+    expect(request.request.params.get('includeContext')).toBe('true');
     request.flush([]);
   });
 

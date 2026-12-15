@@ -49,6 +49,12 @@ public interface INoteService
     Task<IReadOnlyList<NoteSearchHitDto>> SearchAsync(
         string query,
         int limit,
+        bool includeContext,
+        CancellationToken ct = default) =>
+        SearchAsync(query, limit, ct);
+    Task<IReadOnlyList<NoteSearchHitDto>> SearchAsync(
+        string query,
+        int limit,
         IReadOnlyList<Guid>? bookIds,
         CancellationToken ct = default);
 

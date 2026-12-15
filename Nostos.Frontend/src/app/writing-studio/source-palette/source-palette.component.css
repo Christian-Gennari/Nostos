@@ -209,6 +209,13 @@
   font-size: 0.76rem;
 }
 
+.sp-context {
+  margin: 0;
+  color: var(--manuscript-ink-faint);
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
 .sp-kept {
   margin-left: 2px;
 }
@@ -356,7 +363,8 @@
 /* One line each in a row, so a long title or byline cannot add a line when
    the row is highlighted; the preview shows them whole. */
 .sp-row .sp-byline,
-.sp-row .sp-passage-title {
+.sp-row .sp-passage-title,
+.sp-row .sp-context {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

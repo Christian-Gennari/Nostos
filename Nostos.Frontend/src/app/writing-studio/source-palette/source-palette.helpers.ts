@@ -27,6 +27,10 @@ export interface PaletteSource extends SourceInsertionSource {
    * several editions: two notes from one title are then told apart.
    */
   editionFormat?: string | null;
+  /** Up to one sentence before the highlight from indexed book text (issue #1890). */
+  contextBefore?: string | null;
+  /** Up to one sentence after the highlight from indexed book text (issue #1890). */
+  contextAfter?: string | null;
 }
 
 export type PaletteInsertMode = 'quote' | 'note' | 'reference';
@@ -100,11 +104,15 @@ function toSource(
     passageTitle?: string | null;
     highlightColour?: string | null;
     cfiRange?: string | null;
+    contextBefore?: string | null;
+    contextAfter?: string | null;
   },
   kept: boolean,
 ): PaletteSource {
   const quote = clean(value.selectedText);
   const note = clean(value.content);
+  const contextBefore = clean(value.contextBefore) || null;
+  const contextAfter = clean(value.contextAfter) || null;
   return {
     id: value.id,
     bookId: value.bookId,
@@ -121,6 +129,8 @@ function toSource(
     note: quote && note ? note : null,
     kept,
     pen: quotePen(value),
+    contextBefore,
+    contextAfter,
   };
 }
 

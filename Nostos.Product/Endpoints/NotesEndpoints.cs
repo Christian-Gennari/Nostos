@@ -78,8 +78,8 @@ public static class NotesEndpoints
         // topic row can ever lead to.
         group.MapGet(
             "/notes/search",
-            async (string? query, INoteService notes, int? limit, CancellationToken ct) =>
-                Results.Ok(await notes.SearchAsync(query ?? string.Empty, limit ?? 50, ct))
+            async (string? query, INoteService notes, int? limit, bool? includeContext, CancellationToken ct) =>
+                Results.Ok(await notes.SearchAsync(query ?? string.Empty, limit ?? 50, includeContext ?? false, ct))
         );
 
         // A paged, searchable home for every saved note, whether or not it has a

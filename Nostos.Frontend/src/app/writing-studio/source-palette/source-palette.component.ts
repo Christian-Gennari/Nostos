@@ -167,7 +167,7 @@ export class SourcePaletteComponent {
         switchMap((raw) =>
           raw === ''
             ? of({ raw, query: raw, hits: [] })
-            : this.notes.search(raw, SEARCH_LIMIT).pipe(
+            : this.notes.search(raw, SEARCH_LIMIT, { includeContext: true }).pipe(
                 switchMap((hits) => {
                   if (hits.length > 0 || !this.vocabulary) return of({ raw, query: raw, hits });
                   // Nothing matched as typed: try the nearest author or title
@@ -176,7 +176,7 @@ export class SourcePaletteComponent {
                   return corrected === raw
                     ? of({ raw, query: raw, hits })
                     : this.notes
-                        .search(corrected, SEARCH_LIMIT)
+                        .search(corrected, SEARCH_LIMIT, { includeContext: true })
                         .pipe(map((h) => ({ raw, query: corrected, hits: h })));
                 }),
                 catchError(() => of({ raw, query: raw, hits: [] })),

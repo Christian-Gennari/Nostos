@@ -367,6 +367,10 @@ export interface NoteSearchHit {
   updatedAt?: string;
   /** The anchor lost its place after a file replace (issue #1887). */
   anchorNeedsRepin?: boolean;
+  /** Up to one sentence before the highlight from indexed book text (issue #1890). */
+  contextBefore?: string | null;
+  /** Up to one sentence after the highlight from indexed book text (issue #1890). */
+  contextAfter?: string | null;
 }
 
 export interface NoteRawTranscript {

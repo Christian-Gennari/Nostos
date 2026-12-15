@@ -8,6 +8,7 @@ using Nostos.Backend.Services;
 using Nostos.Backend.Services.Ai;
 using Nostos.Backend.Services.Notes;
 using Nostos.Backend.Tests.Services.Ai;
+using Nostos.Product.BookText;
 
 namespace Nostos.Backend.Tests.Support;
 
@@ -18,7 +19,10 @@ namespace Nostos.Backend.Tests.Support;
 /// </summary>
 public sealed class NoteServiceTestContext : IDisposable
 {
-    public NoteServiceTestContext(string databasePath, IThoughtProcessor? thoughts = null)
+    public NoteServiceTestContext(
+        string databasePath,
+        IThoughtProcessor? thoughts = null,
+        IBookTextIndex? bookTextIndex = null)
     {
         var options = new DbContextOptionsBuilder<NostosDbContext>()
             .UseSqlite($"Data Source={databasePath}")
@@ -34,8 +38,9 @@ public sealed class NoteServiceTestContext : IDisposable
         Snippets = new NoteSnippetFormatter();
         Projector = new NoteProjector(Snippets);
         Editions = new NoteEditionCounter(Books);
+        HighlightContext = bookTextIndex is null ? null : new NoteHighlightContextResolver(bookTextIndex);
         Reads = new NoteReadService(Notes, Projector, Editions);
-        Search = new NoteSearchService(Notes, Projector, Snippets, Editions);
+        Search = new NoteSearchService(Notes, Projector, Snippets, Editions, HighlightContext);
         Links = new NoteTopicLinkService(Notes, Topics, Processor, Reads);
         Lifecycle = new NoteProcessingLifecycleService(
             Notes,
@@ -54,6 +59,7 @@ public sealed class NoteServiceTestContext : IDisposable
     public NoteSnippetFormatter Snippets { get; }
     public NoteProjector Projector { get; }
     public NoteEditionCounter Editions { get; }
+    public NoteHighlightContextResolver? HighlightContext { get; }
     public NoteReadService Reads { get; }
     public NoteSearchService Search { get; }
     public NoteTopicLinkService Links { get; }

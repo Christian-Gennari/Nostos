@@ -152,7 +152,11 @@ public record NoteSearchHitDto(
     DateTime? UpdatedAt = null,
     // APPENDED (issue #1887): the highlight lost its place after the book's file
     // was replaced and waits for the reader to pin it again.
-    bool AnchorNeedsRepin = false
+    bool AnchorNeedsRepin = false,
+    // APPENDED (issue #1890): up to one sentence before and after a highlight
+    // in the book's indexed text, populated only when search asks for context.
+    string? ContextBefore = null,
+    string? ContextAfter = null
 );
 
 /// <summary>

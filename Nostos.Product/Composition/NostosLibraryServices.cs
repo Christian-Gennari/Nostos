@@ -61,6 +61,7 @@ internal static class NostosLibraryServices
         services.TryAddScoped<NoteSnippetFormatter>();
         services.TryAddScoped<NoteProjector>();
         services.TryAddScoped<NoteEditionCounter>();
+        services.TryAddScoped<NoteHighlightContextResolver>();
         services.TryAddScoped<NoteReadService>();
         services.TryAddScoped<NoteSearchService>();
         services.TryAddScoped<NoteTopicLinkService>();

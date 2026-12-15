@@ -42,9 +42,15 @@
                     </span>
                   }
                   @if (item.selectedText) {
+                    @if (item.contextBefore) {
+                      <span class="sp-context sp-context-before" aria-hidden="true">{{ item.contextBefore }}</span>
+                    }
                     <span appQuote size="sm" [lines]="2" [pen]="item.pen" class="sp-lead is-quote">
                       @for (seg of segments(item.lead); track $index) {<span [class.sp-match]="seg.match">{{ seg.text }}</span>}
                     </span>
+                    @if (item.contextAfter) {
+                      <span class="sp-context sp-context-after" aria-hidden="true">{{ item.contextAfter }}</span>
+                    }
                   } @else {
                     <span class="sp-lead">
                       @for (seg of segments(item.lead); track $index) {<span [class.sp-match]="seg.match">{{ seg.text }}</span>}
@@ -99,7 +105,13 @@
                   </span>
                 }
                 @if (shown.selectedText) {
+                  @if (shown.contextBefore) {
+                    <p class="sp-context sp-context-before">{{ shown.contextBefore }}</p>
+                  }
                   <p appQuote size="sm" [pen]="shown.pen" class="sp-preview-lead is-quote">{{ shown.lead }}</p>
+                  @if (shown.contextAfter) {
+                    <p class="sp-context sp-context-after">{{ shown.contextAfter }}</p>
+                  }
                 } @else {
                   <p class="sp-preview-lead">{{ shown.lead }}</p>
                 }

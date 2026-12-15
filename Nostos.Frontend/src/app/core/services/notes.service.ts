@@ -104,10 +104,14 @@ export class NotesService {
    * Notes whose text, quoted passage or book title match (issue #158). This is what
    * makes a word living only inside a note reachable at all.
    */
-  search(query: string, limit = 50): Observable<NoteSearchHit[]> {
-    return this.http.get<NoteSearchHit[]>('/api/notes/search', {
-      params: { query, limit },
-    });
+  search(
+    query: string,
+    limit = 50,
+    options?: { includeContext?: boolean },
+  ): Observable<NoteSearchHit[]> {
+    const params: Record<string, string | number | boolean> = { query, limit };
+    if (options?.includeContext) params['includeContext'] = true;
+    return this.http.get<NoteSearchHit[]>('/api/notes/search', { params });
   }
 
   browse(options: NoteBrowseFilter & {

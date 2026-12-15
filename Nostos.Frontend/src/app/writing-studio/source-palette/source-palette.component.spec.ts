@@ -82,7 +82,7 @@ describe('SourcePaletteComponent (issue #1039)', () => {
 
   it('searches as the query is typed and lists the hits', async () => {
     await typeQuery('schopenhauer will');
-    expect(search).toHaveBeenCalledWith('schopenhauer will', 20);
+    expect(search).toHaveBeenCalledWith('schopenhauer will', 20, { includeContext: true });
     const rows = fixture.nativeElement.querySelectorAll('.sp-row');
     expect(rows.length).toBe(2);
     expect(rows[0].textContent).toContain('Every true act');
@@ -91,8 +91,8 @@ describe('SourcePaletteComponent (issue #1039)', () => {
 
   it('retries a query that matched nothing with the nearest author spelling', async () => {
     await typeQuery('schopenhaur');
-    expect(search).toHaveBeenCalledWith('schopenhaur', 20);
-    expect(search).toHaveBeenCalledWith('schopenhauer', 20);
+    expect(search).toHaveBeenCalledWith('schopenhaur', 20, { includeContext: true });
+    expect(search).toHaveBeenCalledWith('schopenhauer', 20, { includeContext: true });
     expect(component.items().length).toBe(2);
     expect(component.heading()).toContain('schopenhauer');
   });
@@ -370,6 +370,72 @@ describe('SourcePaletteComponent (issue #1039)', () => {
       search.mockReturnValue(of(results()));
       await typeQuery('schopenhauer');
       expect(palette.style.height).toBe(emptyHeight);
+    });
+  });
+
+  describe('surrounding highlight context (issue #1890)', () => {
+    it('renders dimmed context before and after highlights when book text is available, and falls back when absent', async () => {
+      search.mockReturnValue(
+        of([
+          {
+            ...hits[0],
+            id: 'h1',
+            selectedText: 'Every true act of his will is a movement of his body.',
+            contextBefore: 'Chapter one opens with the body.',
+            contextAfter: 'This identity is given immediately.',
+          },
+          {
+            ...hits[0],
+            id: 'h2',
+            selectedText: 'Every true act of his will is a movement of his body.',
+            contextBefore: 'Later he returns to the same formula.',
+            contextAfter: 'Here it grounds ethics as well.',
+          },
+          {
+            ...hits[0],
+            id: 'paper',
+            bookId: 'paper-book',
+            bookTitle: 'Paper Edition',
+            selectedText: 'Every true act of his will is a movement of his body.',
+            contextBefore: null,
+            contextAfter: null,
+          },
+        ]),
+      );
+
+      await typeQuery('will');
+
+      const rows = Array.from(fixture.nativeElement.querySelectorAll('.sp-row')) as HTMLElement[];
+      expect(rows.length).toBe(3);
+
+      const firstBefore = rows[0].querySelector('.sp-context-before');
+      const firstAfter = rows[0].querySelector('.sp-context-after');
+      expect(firstBefore?.textContent?.trim()).toBe('Chapter one opens with the body.');
+      expect(firstAfter?.textContent?.trim()).toBe('This identity is given immediately.');
+      expect(firstBefore?.getAttribute('aria-hidden')).toBe('true');
+      expect(firstAfter?.getAttribute('aria-hidden')).toBe('true');
+
+      expect(rows[1].querySelector('.sp-context-before')?.textContent?.trim()).toBe(
+        'Later he returns to the same formula.',
+      );
+      expect(rows[1].querySelector('.sp-context-after')?.textContent?.trim()).toBe(
+        'Here it grounds ethics as well.',
+      );
+
+      expect(rows[2].querySelector('.sp-context')).toBeNull();
+
+      const preview = fixture.nativeElement.querySelector('[data-testid="source-preview"]') as HTMLElement;
+      expect(preview.querySelector('.sp-context-before')?.textContent?.trim()).toBe(
+        'Chapter one opens with the body.',
+      );
+      expect(preview.querySelector('.sp-context-after')?.textContent?.trim()).toBe(
+        'This identity is given immediately.',
+      );
+
+      component.handleKey(key('Enter'));
+      expect(chosen.length).toBe(1);
+      expect(chosen[0].source.id).toBe('h1');
+      expect(chosen[0].source.selectedText).toBe('Every true act of his will is a movement of his body.');
     });
   });
 });

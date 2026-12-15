@@ -21,31 +21,41 @@ public sealed class NoteSearchService
     private readonly NoteProjector _projector;
     private readonly NoteSnippetFormatter _snippets;
     private readonly NoteEditionCounter _editions;
+    private readonly NoteHighlightContextResolver? _highlightContext;
 
     public NoteSearchService(
         INoteRepository notes,
         NoteProjector projector,
         NoteSnippetFormatter snippets,
-        NoteEditionCounter editions)
+        NoteEditionCounter editions,
+        NoteHighlightContextResolver? highlightContext = null)
     {
         _notes = notes;
         _projector = projector;
         _snippets = snippets;
         _editions = editions;
+        _highlightContext = highlightContext;
     }
 
     public Task<IReadOnlyList<NoteSearchHitDto>> SearchAsync(
         string query,
         int limit,
         CancellationToken ct = default) =>
-        SearchCoreAsync(query, limit, bookIds: null, forgiving: true, ct);
+        SearchCoreAsync(query, limit, bookIds: null, forgiving: true, includeContext: false, ct);
+
+    public Task<IReadOnlyList<NoteSearchHitDto>> SearchAsync(
+        string query,
+        int limit,
+        bool includeContext,
+        CancellationToken ct = default) =>
+        SearchCoreAsync(query, limit, bookIds: null, forgiving: true, includeContext, ct);
 
     public Task<IReadOnlyList<NoteSearchHitDto>> SearchAsync(
         string query,
         int limit,
         IReadOnlyList<Guid>? bookIds,
         CancellationToken ct = default) =>
-        SearchCoreAsync(query, limit, bookIds, forgiving: false, ct);
+        SearchCoreAsync(query, limit, bookIds, forgiving: false, includeContext: false, ct);
 
     /// <summary>
     /// <paramref name="forgiving"/> is for what a person types into a search box:
@@ -57,6 +67,7 @@ public sealed class NoteSearchService
         int limit,
         IReadOnlyList<Guid>? bookIds,
         bool forgiving,
+        bool includeContext,
         CancellationToken ct)
     {
         var take = NoteBrowseLimits.Clamp(limit);
@@ -140,9 +151,28 @@ public sealed class NoteSearchService
             .Take(take)
             .ToList();
         var editions = await _editions.CountsAsync(ranked.Select(candidate => candidate.Note), ct);
+        IReadOnlyDictionary<Guid, NoteHighlightContext>? contexts = null;
+        if (includeContext && _highlightContext is not null && ranked.Count > 0)
+        {
+            try
+            {
+                contexts = await _highlightContext.ResolveAsync(
+                    ranked.Select(candidate => candidate.Note).ToList(), ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Surrounding sentences are best-effort: an index failure must
+                // never break note search.
+                contexts = null;
+            }
+        }
+
         return ranked
             .Select(candidate => _projector.ToSearchHit(
-                candidate.Note, _snippets.TermFor(candidate.Note, candidate.SnippetTerm, tokens), editions))
+                candidate.Note,
+                _snippets.TermFor(candidate.Note, candidate.SnippetTerm, tokens),
+                editions,
+                contexts is not null && contexts.TryGetValue(candidate.Note.Id, out var ctx) ? ctx : null))
             .ToList();
     }
 
