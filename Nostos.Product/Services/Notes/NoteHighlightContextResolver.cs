@@ -26,6 +26,12 @@ public sealed partial class NoteHighlightContextResolver(
     TimeSpan? searchBudget = null)
 {
     public const int MaxContextChars = 160;
+
+    /// <summary>
+    /// A side shorter than this many words is noise, not context: a lone
+    /// closing quote mark, or the "But" that starts the highlight's own sentence.
+    /// </summary>
+    public const int MinContextWords = 3;
     public const int MaxIndexSearchesPerRequest = 20;
     public static readonly TimeSpan DefaultSearchBudget = TimeSpan.FromMilliseconds(750);
     private const int QueryTokenCount = 3;
@@ -496,7 +502,7 @@ public sealed partial class NoteHighlightContextResolver(
         }
 
         var normalized = CollapseWhitespace(text[sentenceStart..end]);
-        if (string.IsNullOrEmpty(normalized))
+        if (!IsUsefulContext(normalized))
             return null;
 
         return TruncateStart(normalized, MaxContextChars);
@@ -552,7 +558,7 @@ public sealed partial class NoteHighlightContextResolver(
         }
 
         var normalized = CollapseWhitespace(text[start..sentenceEnd]);
-        if (string.IsNullOrEmpty(normalized))
+        if (!IsUsefulContext(normalized))
             return null;
 
         return TruncateEnd(normalized, MaxContextChars);
@@ -585,6 +591,9 @@ public sealed partial class NoteHighlightContextResolver(
         var trimmed = value[..sliceEnd].TrimEnd();
         return trimmed.Length == 0 ? value : trimmed + "…";
     }
+
+    private static bool IsUsefulContext(string value) =>
+        !string.IsNullOrEmpty(value) && QuoteMatcher.Tokenize(value).Count >= MinContextWords;
 
     private static bool IsSentenceEnd(char ch) => Array.IndexOf(SentenceEndChars, ch) >= 0;
 

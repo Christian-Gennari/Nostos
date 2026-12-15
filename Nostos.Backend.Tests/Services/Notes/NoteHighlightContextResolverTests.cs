@@ -172,7 +172,7 @@ public sealed class NoteHighlightContextResolverTests
     public async Task Does_not_match_highlight_inside_a_longer_word()
     {
         var bookId = Guid.NewGuid();
-        var chunk = Chunk(bookId, 0, "Starting early helps. True art endures. Finish well.");
+        var chunk = Chunk(bookId, 0, "Starting early helps. We all know that true art endures beyond any single life. Finish well.");
         var index = new FakeBookTextIndex(bookId, [chunk]);
         var resolver = new NoteHighlightContextResolver(index);
         var note = Highlight(bookId, "art");
@@ -180,8 +180,8 @@ public sealed class NoteHighlightContextResolverTests
         var contexts = await resolver.ResolveAsync([note]);
 
         contexts.Should().ContainKey(note.Id);
-        contexts[note.Id].Before.Should().Be("True");
-        contexts[note.Id].After.Should().Be("endures.");
+        contexts[note.Id].Before.Should().Be("We all know that true");
+        contexts[note.Id].After.Should().Be("endures beyond any single life.");
 
         var onlySubstringChunk = Chunk(bookId, 0, "Starting early helps.");
         var substringResolver = new NoteHighlightContextResolver(new FakeBookTextIndex(bookId, [onlySubstringChunk]));
@@ -240,7 +240,7 @@ public sealed class NoteHighlightContextResolverTests
         var chunk = Chunk(
             bookId,
             0,
-            "Before it. The art of the contemplation of architecture and contemplation endures. After it.");
+            "This comes before it. The art of the contemplation of architecture and contemplation endures. This comes after it.");
         var index = new FakeBookTextIndex(bookId, [chunk]);
         var resolver = new NoteHighlightContextResolver(index);
         var note = Highlight(
@@ -266,6 +266,30 @@ public sealed class NoteHighlightContextResolverTests
 
         contexts.Should().BeEmpty();
         index.Queries.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("’ To endure war is the most difficult thing.", 2)]
+    [InlineData("But what if the meaning of life were hidden?", 1)]
+    public void Drops_a_before_side_shorter_than_three_words(string text, int highlightStartWord)
+    {
+        var start = 0;
+        for (var i = 0; i < highlightStartWord; i++)
+            start = text.IndexOf(' ', start) + 1;
+
+        Assert.Null(NoteHighlightContextResolver.ExtractSentenceBefore(text, start));
+    }
+
+    [Fact]
+    public void Drops_an_after_side_shorter_than_three_words()
+    {
+        const string text = "He thought about it for a long time. Then: yes.";
+        var end = text.IndexOf("time.", StringComparison.Ordinal) + "time.".Length;
+
+        Assert.Null(NoteHighlightContextResolver.ExtractSentenceAfter(text, end));
+        Assert.Equal(
+            "He thought about it for a long time.",
+            NoteHighlightContextResolver.ExtractSentenceBefore("He thought about it for a long time. Then he left.", 37));
     }
 
     private static NoteModel Highlight(
