@@ -50,6 +50,14 @@ public interface IReadingListService
     /// as a note and the entry leaves the list.
     /// </summary>
     Task<ReadingListResult<bool>> MarkAcquiredAsync(Guid id, Guid bookId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Points the entry at a library book (or unlinks it when <paramref name="bookId"/>
+    /// is null). An explicit link overrides the automatic ISBN/title hint and
+    /// survives later edits to the entry.
+    /// </summary>
+    Task<ReadingListResult<ReadingListEntryDto>> LinkAsync(
+        Guid id, Guid? bookId, CancellationToken ct = default);
 }
 
 public sealed class ReadingListService(NostosDbContext db, INoteService notes) : IReadingListService
@@ -73,7 +81,7 @@ public sealed class ReadingListService(NostosDbContext db, INoteService notes) :
             .ThenBy(e => e.NextPosition)
             .ThenByDescending(e => e.CreatedAt)
             .ThenBy(e => e.Id)
-            .Select(e => ToDto(e, owned.Find(e)))
+            .Select(e => ToDto(e, owned))
             .ToList();
     }
 
@@ -101,7 +109,7 @@ public sealed class ReadingListService(NostosDbContext db, INoteService notes) :
         await db.SaveChangesAsync(ct);
 
         var owned = await OwnedBookIndex.LoadAsync(db, ct);
-        return ReadingListResult<ReadingListEntryDto>.Ok(ToDto(entry, owned.Find(entry)));
+        return ReadingListResult<ReadingListEntryDto>.Ok(ToDto(entry, owned));
     }
 
     public async Task<ReadingListResult<ReadingListEntryDto>> UpdateAsync(
@@ -118,7 +126,7 @@ public sealed class ReadingListService(NostosDbContext db, INoteService notes) :
         await db.SaveChangesAsync(ct);
 
         var owned = await OwnedBookIndex.LoadAsync(db, ct);
-        return ReadingListResult<ReadingListEntryDto>.Ok(ToDto(entry, owned.Find(entry)));
+        return ReadingListResult<ReadingListEntryDto>.Ok(ToDto(entry, owned));
     }
 
     public async Task<ReadingListResult<bool>> DeleteAsync(Guid id, CancellationToken ct = default)
@@ -186,6 +194,35 @@ public sealed class ReadingListService(NostosDbContext db, INoteService notes) :
         db.ReadingListEntries.Remove(entry);
         await db.SaveChangesAsync(ct);
         return ReadingListResult<bool>.Ok(true);
+    }
+
+    public async Task<ReadingListResult<ReadingListEntryDto>> LinkAsync(
+        Guid id, Guid? bookId, CancellationToken ct = default)
+    {
+        var entry = await db.ReadingListEntries.SingleOrDefaultAsync(e => e.Id == id, ct);
+        if (entry is null)
+            return NotFound<ReadingListEntryDto>(id);
+
+        if (bookId is null)
+        {
+            entry.LinkedBookId = null;
+            // Unlinking means "this is not the library book I meant": keep the
+            // automatic ISBN/title hint from immediately linking it back.
+            entry.AutoLinkSuppressed = true;
+        }
+        else
+        {
+            if (!await db.Books.AnyAsync(b => b.Id == bookId, ct))
+                return ReadingListResult<ReadingListEntryDto>.Fail(
+                    ReadingListErrorCodes.BookNotFound, $"Book {bookId} not found.");
+
+            entry.LinkedBookId = bookId;
+            entry.AutoLinkSuppressed = false;
+        }
+
+        await db.SaveChangesAsync(ct);
+        var owned = await OwnedBookIndex.LoadAsync(db, ct);
+        return ReadingListResult<ReadingListEntryDto>.Ok(ToDto(entry, owned));
     }
 
     /// <summary>The note an entry leaves on its book, or null when it has nothing to say.</summary>
@@ -257,9 +294,21 @@ public sealed class ReadingListService(NostosDbContext db, INoteService notes) :
         return string.IsNullOrEmpty(trimmed) ? null : trimmed;
     }
 
-    private static ReadingListEntryDto ToDto(ReadingListEntryModel e, OwnedBook? owned) =>
-        new(e.Id, e.Title, e.Author, e.Isbn, e.PublishedDate, e.Why, e.RecommendedBy,
-            e.NextPosition, e.CreatedAt, owned?.Id, owned?.CoverUrl, owned?.CoverVersion);
+    private static ReadingListEntryDto ToDto(ReadingListEntryModel e, OwnedBookIndex owned)
+    {
+        var match = owned.Find(e);
+        var suggestions = match is null ? owned.Suggest(e) : [];
+        return new(
+            e.Id, e.Title, e.Author, e.Isbn, e.PublishedDate, e.Why, e.RecommendedBy,
+            e.NextPosition, e.CreatedAt, match?.Id, match?.CoverUrl, match?.CoverVersion,
+            e.LinkedBookId,
+            suggestions.Count == 0
+                ? []
+                : suggestions
+                    .Select(s => new ReadingListSuggestedBookDto(
+                        s.Id, s.Title, s.Author, s.CoverUrl, s.CoverVersion))
+                    .ToList());
+    }
 
     private readonly record struct EntryFields(
         string Title, string? Author, string? Isbn, string? PublishedDate, string? Why, string? RecommendedBy)
@@ -275,17 +324,33 @@ public sealed class ReadingListService(NostosDbContext db, INoteService notes) :
         }
     }
 
-    private readonly record struct OwnedBook(Guid Id, string? CoverUrl, string? CoverVersion);
+    private readonly record struct OwnedBook(
+        Guid Id,
+        string Title,
+        string? Author,
+        string? CoverUrl,
+        string? CoverVersion,
+        DateTime CreatedAt);
 
     /// <summary>
-    /// Which library books an entry might already be. An ISBN match is exact;
-    /// otherwise the title must match and, when both sides name an author, so
-    /// must the author. A hint for the reader, never a reason to refuse an entry.
+    /// Which library books an entry might already be. An explicit link wins;
+    /// otherwise an ISBN match is exact, or the normalized title must match and,
+    /// when both sides name an author, so must the author. Close (fuzzy) matches
+    /// are suggestions only, never a silent link.
     /// </summary>
     private sealed class OwnedBookIndex
     {
+        private const int MaxSuggestions = 5;
+
+        private static readonly HashSet<string> IgnoredTitleWords = new(StringComparer.Ordinal)
+        {
+            "THE", "A", "AN", "SELECTED", "COMPLETE", "COLLECTED", "ESSENTIAL", "ESSENTIALS",
+        };
+
+        private readonly Dictionary<Guid, OwnedBook> _byId = new();
         private readonly Dictionary<string, OwnedBook> _byIsbn = new(StringComparer.Ordinal);
         private readonly Dictionary<string, List<(string Author, OwnedBook Book)>> _byTitle = new(StringComparer.Ordinal);
+        private readonly List<(string TitleKey, string Author, OwnedBook Book)> _all = [];
 
         public static async Task<OwnedBookIndex> LoadAsync(NostosDbContext db, CancellationToken ct)
         {
@@ -299,6 +364,7 @@ public sealed class ReadingListService(NostosDbContext db, INoteService notes) :
                     b.Author,
                     b.FileDetails.CoverFileName,
                     b.FileDetails.CoverVersion,
+                    b.CreatedAt,
                 })
                 .ToListAsync(ct);
 
@@ -306,17 +372,25 @@ public sealed class ReadingListService(NostosDbContext db, INoteService notes) :
             foreach (var book in books)
             {
                 var coverUrl = book.CoverFileName is null ? null : $"/api/books/{book.Id}/cover";
-                var owned = new OwnedBook(book.Id, coverUrl, coverUrl is null ? null : book.CoverVersion);
+                var owned = new OwnedBook(
+                    book.Id, book.Title, book.Author, coverUrl,
+                    coverUrl is null ? null : book.CoverVersion, book.CreatedAt);
+                index._byId[owned.Id] = owned;
 
                 if (book.NormalizedIsbn is { } isbn)
                     index._byIsbn.TryAdd(isbn, owned);
+
+                var author = BookIdentityNormalizer.NormalizeAuthor(book.Author);
+                var titleKey = CleanTitleKey(book.Title);
+                if (titleKey.Length > 0)
+                    index._all.Add((titleKey, author, owned));
 
                 var title = BookIdentityNormalizer.NormalizeTitle(book.Title);
                 if (title.Length == 0)
                     continue;
                 if (!index._byTitle.TryGetValue(title, out var sameTitle))
                     index._byTitle[title] = sameTitle = [];
-                sameTitle.Add((BookIdentityNormalizer.NormalizeAuthor(book.Author), owned));
+                sameTitle.Add((author, owned));
             }
 
             return index;
@@ -324,6 +398,12 @@ public sealed class ReadingListService(NostosDbContext db, INoteService notes) :
 
         public OwnedBook? Find(ReadingListEntryModel entry)
         {
+            if (entry.LinkedBookId is { } linkedId)
+                return _byId.TryGetValue(linkedId, out var linked) ? linked : null;
+
+            if (entry.AutoLinkSuppressed)
+                return null;
+
             if (entry.Isbn is { } isbn && _byIsbn.TryGetValue(isbn, out var byIsbn))
                 return byIsbn;
 
@@ -339,6 +419,82 @@ public sealed class ReadingListService(NostosDbContext db, INoteService notes) :
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Close library books for an entry that has no exact match. Titles may
+        /// differ by a subtitle, leading "The"/"Selected"/"Complete" and one may
+        /// contain the other, with the same author when both name one. Never a
+        /// link on its own; the caller offers them as "Is this the one?".
+        /// </summary>
+        public IReadOnlyList<OwnedBook> Suggest(ReadingListEntryModel entry)
+        {
+            var entryKey = CleanTitleKey(entry.Title);
+            if (entryKey.Length == 0)
+                return [];
+
+            var entryAuthor = BookIdentityNormalizer.NormalizeAuthor(entry.Author);
+            var matches = new List<(int Rank, DateTime CreatedAt, OwnedBook Book)>();
+            var seenEditions = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var candidate in _all)
+            {
+                if (entryAuthor.Length != 0 && candidate.Author.Length != 0 && candidate.Author != entryAuthor)
+                    continue;
+                if (!TitlesClose(entryKey, candidate.TitleKey))
+                    continue;
+                // Two copies of the same title are one suggestion; different
+                // title variants stay separate choices.
+                var editionKey = $"{BookIdentityNormalizer.NormalizeTitle(candidate.Book.Title)}|{candidate.Author}";
+                if (!seenEditions.Add(editionKey))
+                    continue;
+
+                var rank = entryKey == candidate.TitleKey
+                    ? 0
+                    : Math.Abs(entryKey.Length - candidate.TitleKey.Length);
+                matches.Add((rank, candidate.Book.CreatedAt, candidate.Book));
+            }
+
+            return matches
+                .OrderBy(m => m.Rank)
+                .ThenByDescending(m => m.CreatedAt)
+                .Take(MaxSuggestions)
+                .Select(m => m.Book)
+                .ToList();
+        }
+
+        private static bool TitlesClose(string left, string right) =>
+            left == right
+            || $" {left} ".Contains($" {right} ", StringComparison.Ordinal)
+            || $" {right} ".Contains($" {left} ", StringComparison.Ordinal);
+
+        /// <summary>
+        /// A comparable title key: subtitle dropped, punctuation/case folded,
+        /// and filler words like "The", "Selected" and "Complete" ignored.
+        /// </summary>
+        private static string CleanTitleKey(string? title)
+        {
+            if (string.IsNullOrWhiteSpace(title))
+                return string.Empty;
+
+            var baseTitle = title.Trim();
+            var colon = baseTitle.IndexOf(':');
+            if (colon > 0)
+                baseTitle = baseTitle[..colon];
+            foreach (var separator in new[] { " - ", " — ", " – " })
+            {
+                var index = baseTitle.IndexOf(separator, StringComparison.Ordinal);
+                if (index > 0)
+                    baseTitle = baseTitle[..index];
+            }
+
+            var normalized = BookIdentityNormalizer.NormalizeTitle(baseTitle);
+            if (normalized.Length == 0)
+                return string.Empty;
+
+            var words = normalized
+                .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Where(word => !IgnoredTitleWords.Contains(word));
+            return string.Join(' ', words);
         }
     }
 }

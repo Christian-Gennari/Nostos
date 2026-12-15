@@ -75,4 +75,18 @@ export class ReadingListService {
       tap(() => this.entriesState.update((entries) => entries.filter((e) => e.id !== id))),
     );
   }
+
+  /**
+   * Links the entry to a library book, or unlinks it when `bookId` is null.
+   * An explicit link wins over the automatic title/ISBN hint.
+   */
+  link(id: string, bookId: string | null): Observable<ReadingListEntry> {
+    return this.http
+      .put<ReadingListEntry>(`/api/reading-list/${id}/link`, { bookId })
+      .pipe(
+        tap((updated) =>
+          this.entriesState.update((entries) => entries.map((e) => (e.id === id ? updated : e))),
+        ),
+      );
+  }
 }

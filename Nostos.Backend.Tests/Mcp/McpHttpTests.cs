@@ -979,6 +979,27 @@ public sealed class McpHttpTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_explicit_link_to_a_library_book_is_carried_as_owned_book_id()
+    {
+        var owned = await CreateBookAsync("Selected Essays", "Michel de Montaigne", "1580");
+        var added = await CallAsync("add_to_reading_list", new()
+        {
+            ["title"] = "Montaigne essays",
+            ["author"] = "Michel de Montaigne",
+        });
+        var entryId = added.GetProperty("entry").GetProperty("id").GetGuid();
+        added.GetProperty("entry").GetProperty("ownedBookId").ValueKind.Should().Be(JsonValueKind.Null);
+
+        var linked = await _http.PutAsJsonAsync(
+            $"/api/reading-list/{entryId}/link", new LinkReadingListEntryDto(owned));
+        linked.EnsureSuccessStatusCode();
+
+        var listed = await CallAsync("reading_list", new());
+        var entry = listed.GetProperty("entries").EnumerateArray().Should().ContainSingle().Subject;
+        entry.GetProperty("ownedBookId").GetGuid().Should().Be(owned);
+    }
+
+    [Fact]
     public async Task A_title_alone_that_may_be_another_book_adds_nothing_and_offers_the_candidates()
     {
         var existing = await CreateBookAsync("Austerlitz", "W. G. Sebald", "2001");

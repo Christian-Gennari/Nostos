@@ -832,15 +832,20 @@ Books the user wants to read, whether or not they own them yet, implemented by
 [`ReadingListEndpoints`](../Nostos.Product/Endpoints/ReadingListEndpoints.cs).
 "Next up" is an ordered shelf; everything not on it is "Someday". The list is
 returned whole, so its ceiling is a hard 2000 entries (`409 reading_list_full`
-on create). An entry whose title looks like a book already in the library carries
-`ownedBookId`, so the list can say "you already have this".
+on create). An entry carries `ownedBookId` when it is explicitly linked to a
+library book (`linkedBookId`) or matches one exactly by ISBN, or by normalized
+title and author. Close matches on an unowned entry are offered in
+`suggestedBooks`; they are never linked without the user's confirmation.
 
 ### `GET /api/reading-list`
 
 **Response:** `ReadingListEntryDto[]` — `{ id, title, author, isbn, publishedDate,
-why, recommendedBy, nextPosition, createdAt, ownedBookId }`, "Next up" in shelf
-order first (`nextPosition` set), then "Someday" newest first (`nextPosition`
-null).
+why, recommendedBy, nextPosition, createdAt, ownedBookId, ownedCoverUrl,
+ownedCoverVersion, linkedBookId, suggestedBooks }`, "Next up" in shelf order first
+(`nextPosition` set), then "Someday" newest first (`nextPosition` null).
+`suggestedBooks` holds `{ id, title, author, coverUrl, coverVersion }` close
+matches (same author, titles differing by subtitle/leading filler words or
+containment).
 
 ### `POST /api/reading-list`
 
@@ -877,6 +882,17 @@ set by `PUT /api/reading-list/next`.
 ### `DELETE /api/reading-list/{id}`
 
 **Response:** `204 No Content`, or `404 reading_list_entry_not_found`.
+
+### `PUT /api/reading-list/{id}/link`
+
+Link the entry to a library book, or unlink it with `bookId: null`. An explicit
+link wins over the automatic ISBN/title hint and survives edits to the entry.
+Unlinking also suppresses the automatic hint until a book is linked again.
+
+**Body:** `{ "bookId": "guid?" }`
+
+**Response:** the updated `ReadingListEntryDto`; `404 reading_list_entry_not_found`
+or `404 book_not_found`.
 
 ### `POST /api/reading-list/{id}/acquired`
 

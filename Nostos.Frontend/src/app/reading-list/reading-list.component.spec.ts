@@ -12,8 +12,19 @@ import { ProvidersService } from '../core/services/providers.service';
 import { ReadingListService } from '../core/services/reading-list.service';
 import { ToastService } from '../core/services/toast.service';
 import { ReadingList } from './reading-list.component';
+import { ReadingListBookPick, ReadingListBookPicker } from './reading-list-book-picker.component';
 
 /** Stands in for the real sheet: this suite is about the page around it. */
+/** Stands in for the real picker: this suite tests what the page does with a pick. */
+@Component({ selector: 'app-reading-list-book-picker', standalone: true, template: '' })
+class StubBookPicker {
+  isOpen = input.required<boolean>();
+  entryTitle = input<string>('');
+  currentBookId = input<string | null>(null);
+  closed = output<void>();
+  picked = output<ReadingListBookPick>();
+}
+
 @Component({ selector: 'app-add-book-modal', standalone: true, template: '' })
 class StubAddBookModal {
   isOpen = input.required<boolean>();
@@ -91,13 +102,25 @@ class FakeReadingListService {
     this.state.update((all) => all.filter((e) => e.id !== id));
     return of(undefined);
   });
+
+  link = vi.fn((id: string, bookId: string | null): Observable<ReadingListEntry> => {
+    const current = this.state().find((e) => e.id === id)!;
+    const updated: ReadingListEntry = {
+      ...current,
+      ownedBookId: bookId,
+      linkedBookId: bookId,
+      suggestedBooks: [],
+    };
+    this.state.update((all) => all.map((e) => (e.id === id ? updated : e)));
+    return of(updated);
+  });
 }
 
 describe('ReadingList', () => {
   let fixture: ComponentFixture<ReadingList>;
   let component: ReadingList;
   let list: FakeReadingListService;
-  let books: { lookup: ReturnType<typeof vi.fn> };
+  let books: { lookup: ReturnType<typeof vi.fn>; list: ReturnType<typeof vi.fn> };
   let toast: {
     error: ReturnType<typeof vi.fn>;
     info: ReturnType<typeof vi.fn>;
@@ -139,7 +162,10 @@ describe('ReadingList', () => {
 
   beforeEach(async () => {
     list = new FakeReadingListService();
-    books = { lookup: vi.fn() };
+    books = {
+      lookup: vi.fn(),
+      list: vi.fn(() => of({ items: [], totalCount: 0, page: 1, pageSize: 20 })),
+    };
     toast = { error: vi.fn(), info: vi.fn(), success: vi.fn() };
 
     await TestBed.configureTestingModule({
@@ -154,8 +180,8 @@ describe('ReadingList', () => {
       ],
     })
       .overrideComponent(ReadingList, {
-        remove: { imports: [AddBookModal] },
-        add: { imports: [StubAddBookModal] },
+        remove: { imports: [AddBookModal, ReadingListBookPicker] },
+        add: { imports: [StubAddBookModal, StubBookPicker] },
       })
       .compileComponents();
   });
@@ -297,7 +323,7 @@ describe('ReadingList', () => {
     expect(list.setNext).toHaveBeenLastCalledWith(['a', 'b']);
     expect(host().querySelectorAll('.shelf-card').length).toBe(2);
 
-    button(host().querySelectorAll('.shelf-card')[0], 'Someday').click();
+    menuItem(host().querySelectorAll('.shelf-card')[0], 'Move to Someday').click();
     await fixture.whenStable();
     fixture.detectChanges();
     expect(list.setNext).toHaveBeenLastCalledWith(['b']);
@@ -450,9 +476,9 @@ describe('ReadingList', () => {
   it('opens Add Book knowing the book, and the entry leaves once a library book exists', async () => {
     await create([entry({ id: 'a', title: 'Middlemarch', author: 'George Eliot' })]);
 
-    // In Someday the row shows one action; "I got it" is in its menu.
-    expect(button(host().querySelector('.someday-row')!, 'I got it')).toBeUndefined();
-    menuItem(host().querySelector('.someday-row')!, 'I got it').click();
+    // In Someday the row shows one solid action; "Add to library" is in its menu.
+    expect(button(host().querySelector('.someday-row')!, 'Add to library')).toBeUndefined();
+    menuItem(host().querySelector('.someday-row')!, 'Add to library').click();
     fixture.detectChanges();
 
     expect(component.acquirePrefill()).toEqual({
@@ -475,7 +501,7 @@ describe('ReadingList', () => {
   it('keeps the entry when Add Book is closed without making a book', async () => {
     await create([entry({ id: 'a', title: 'Middlemarch' })]);
 
-    component.gotIt(list.entries()[0]);
+    component.addToLibrary(list.entries()[0]);
     component.closeAcquire();
     fixture.detectChanges();
 
@@ -483,29 +509,131 @@ describe('ReadingList', () => {
     expect(list.entries().length).toBe(1);
   });
 
-  it('keeps a shelf card to its two actions and puts edit and remove in its menu', async () => {
+  it('offers Add to library and Link to library book on an unowned shelf card, with edit and remove in its menu', async () => {
     await create([entry({ id: 'a', title: 'Middlemarch', nextPosition: 0 })]);
 
     const card = host().querySelector('.shelf-card')!;
     const footer = Array.from(card.querySelectorAll('.shelf-card__foot button[appButton]'));
-    expect(footer.map((b) => b.textContent?.trim())).toEqual(['I got it', 'Someday']);
+    expect(footer.map((b) => b.textContent?.trim())).toEqual([
+      'Add to library',
+      'Link to library book',
+    ]);
 
     menuItem(card, 'Edit').click();
     fixture.detectChanges();
     expect(component.editTarget()?.id).toBe('a');
   });
 
-  it('offers to take a book off the list when the library already has it', async () => {
+  it('links an unowned entry to a library book from the search picker', async () => {
+    await create([entry({ id: 'a', title: 'Essays', author: 'Michel de Montaigne' })]);
+    const row = host().querySelector('.someday-row')!;
+
+    button(row, 'Link to library book').click();
+    fixture.detectChanges();
+    expect(component.linkTarget()?.id).toBe('a');
+
+    component.onBookPicked({ id: 'book-7', title: 'Selected Essays' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(list.link).toHaveBeenCalledWith('a', 'book-7');
+    expect(component.linkTarget()).toBeNull();
+    expect(host().querySelector('.someday-row .entry-owned')?.textContent).toContain(
+      "It's in your library",
+    );
+    expect(toast.success).toHaveBeenCalledWith('Linked to “Selected Essays”');
+  });
+
+  it('suggests a close library match and links only when confirmed', async () => {
+    await create([
+      entry({
+        id: 'a',
+        title: 'Essays',
+        author: 'Michel de Montaigne',
+        suggestedBooks: [
+          {
+            id: 'book-3',
+            title: 'Selected Essays',
+            author: 'Michel de Montaigne',
+            coverUrl: '/api/books/book-3/cover',
+            coverVersion: 'v1',
+          },
+        ],
+      }),
+    ]);
+    const row = host().querySelector('.someday-row')!;
+    expect(row.textContent).toContain('Is this the one in your library?');
+    expect(row.textContent).toContain('Selected Essays');
+    expect(list.link).not.toHaveBeenCalled();
+
+    button(row, 'Yes, link').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(list.link).toHaveBeenCalledWith('a', 'book-3');
+    expect(row.textContent).toContain("It's in your library");
+    expect(row.textContent).not.toContain('Is this the one in your library?');
+  });
+
+  it('lets a suggested match be dismissed without linking', async () => {
+    await create([
+      entry({
+        id: 'a',
+        title: 'Essays',
+        suggestedBooks: [{ id: 'book-3', title: 'Selected Essays' }],
+      }),
+    ]);
+    const row = host().querySelector('.someday-row')!;
+
+    button(row, 'No').click();
+    fixture.detectChanges();
+
+    expect(list.link).not.toHaveBeenCalled();
+    expect(row.textContent).not.toContain('Is this the one in your library?');
+  });
+
+  it('opens an owned entry in the library and offers Remove from list beside it', async () => {
+    await create([entry({ id: 'a', title: 'Middlemarch', nextPosition: 0, ownedBookId: 'book-9' })]);
+
+    const card = host().querySelector('.shelf-card')!;
+    const open = card.querySelector('.shelf-card__foot a[appButton]') as HTMLAnchorElement;
+    expect(open.textContent?.trim()).toBe('Open');
+    expect(open.getAttribute('href')).toBe('/library/book-9');
+    expect(card.textContent).toContain("It's in your library");
+
+    const footer = Array.from(card.querySelectorAll('.shelf-card__foot button[appButton]'));
+    expect(footer.map((b) => b.textContent?.trim())).toEqual(['Remove from list']);
+
+    button(card, 'Remove from list').click();
+    fixture.detectChanges();
+    expect(component.removeTarget()?.id).toBe('a');
+    expect(list.markAcquired).not.toHaveBeenCalled();
+  });
+
+  it('shows Open on an owned Someday row and removes it only from the menu', async () => {
     await create([entry({ id: 'a', title: 'Middlemarch', ownedBookId: 'book-9' })]);
 
     const row = host().querySelector('.someday-row')!;
-    expect(row.textContent).toContain("It's in your library");
-    expect(menuItem(row, 'I got it')).toBeUndefined();
+    expect(row.querySelector('.entry-owned')?.textContent).toContain("It's in your library");
+    const open = Array.from(row.querySelectorAll('.entry-actions a[appButton]'))[0] as HTMLAnchorElement;
+    expect(open.textContent?.trim()).toBe('Open');
+    expect(open.getAttribute('href')).toBe('/library/book-9');
+    expect(menuItem(row, 'Add to library')).toBeUndefined();
+  });
 
-    button(row, 'Take off the list').click();
+  it('unlinks an owned entry from the library book', async () => {
+    await create([
+      entry({ id: 'a', title: 'Essays', ownedBookId: 'book-9', linkedBookId: 'book-9' }),
+    ]);
+    const row = host().querySelector('.someday-row')!;
+
+    menuItem(row, 'Unlink').click();
     await fixture.whenStable();
+    fixture.detectChanges();
 
-    expect(list.markAcquired).toHaveBeenCalledWith('a', 'book-9');
+    expect(list.link).toHaveBeenCalledWith('a', null);
+    expect(row.querySelector('.entry-owned')).toBeNull();
+    expect(toast.success).toHaveBeenCalledWith('Unlinked “Essays” from your library');
   });
 
   it('says so and offers a retry when the list cannot be loaded', async () => {

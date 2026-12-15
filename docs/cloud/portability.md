@@ -440,7 +440,7 @@ SelfHosted local backup remains useful for same-installation recovery because it
 - Format version 1 / DataVersion 2: Adds `WritingNotes` membership relationships.
 - Format version 1 / DataVersion 3: Adds `NoteImportBookLink` remembered book mappings.
 - Format version 1 / DataVersion 4: Adds multi-track audiobooks (a track list and `track` media).
-- Format version 1 / DataVersion 5: Adds `ReadingListEntries`, the books the user wants and does not have yet.
+- Format version 1 / DataVersion 5: Adds `ReadingListEntries`, the books the user wants to read, owned or not yet. Each entry also carries its optional explicit library link (`linkedBookId`) and suppressed-hint flag (`autoLinkSuppressed`); both were appended without a data version bump, so older archives import the entry unlinked.
 - Format version 1 / DataVersion 6: Moves `Rating`, `IsFavorite` and `PersonalReview` from each edition onto its work (`PortableWork`). An edition keeps only its own rating and review as an exception, and `PortableReadingProgress.IsFavorite` is always `false`.
 
 Payload and manifest versions must strictly agree (`data_version_mismatch`). A payload declaring version < 5 carrying `ReadingListEntries`, declaring version < 3 carrying `NoteImportBookLinks`, declaring version < 2 carrying `WritingNotes`, declaring version < 6 with rating, favourite or review on a work, or declaring version 6 or newer with a favourite on an edition, is rejected with `unexpected_version_data`; a work rating outside 0–5 is `malformed_data`. Older versions default omitted collections to empty.

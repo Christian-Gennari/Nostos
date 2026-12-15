@@ -13,9 +13,10 @@ using Xunit;
 namespace Nostos.Backend.Tests.Endpoints;
 
 /// <summary>
-/// The reading list holds books the user wants and does not have. These tests
-/// pin the two things that make it worth having: an entry needs nothing but a
-/// title, and it never leaks into the library.
+/// The reading list holds books the user wants to read, owned or not yet. These
+/// tests pin the things that make it worth having: an entry needs nothing but a
+/// title, links to a library book without duplicating it, and never leaks into
+/// the library.
 /// </summary>
 public sealed class ReadingListEndpointTests : IClassFixture<LibraryEndpointFactory>
 {
@@ -291,6 +292,107 @@ public sealed class ReadingListEndpointTests : IClassFixture<LibraryEndpointFact
         var refreshed = (await ListAsync()).Single(e => e.Id == covered.Id);
         refreshed.OwnedCoverUrl.Should().Be($"/api/books/{coveredBookId}/cover");
         refreshed.OwnedCoverVersion.Should().Be(nextVersion);
+    }
+
+    [Fact]
+    public async Task An_explicit_link_names_any_library_book_and_survives_title_changes()
+    {
+        await ResetAsync();
+        var marker = Guid.NewGuid().ToString("N")[..8];
+        var bookId = await SeedBookAsync(
+            $"Selected Essays {marker}", "Michel de Montaigne", coverFileName: "cover.jpg");
+        var entry = await AddAsync($"Essays {marker}", "Michel de Montaigne");
+
+        // No exact match yet; the close one is only suggested.
+        entry.OwnedBookId.Should().BeNull();
+        entry.LinkedBookId.Should().BeNull();
+        entry.SuggestedBooks.Should().ContainSingle(s => s.Id == bookId);
+
+        var linkedResponse = await Client.PutAsJsonAsync(
+            $"/api/reading-list/{entry.Id}/link", new LinkReadingListEntryDto(bookId));
+        linkedResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var linked = (await linkedResponse.Content.ReadFromJsonAsync<ReadingListEntryDto>())!;
+        linked.OwnedBookId.Should().Be(bookId);
+        linked.LinkedBookId.Should().Be(bookId);
+        linked.OwnedCoverUrl.Should().Be($"/api/books/{bookId}/cover");
+        linked.SuggestedBooks.Should().BeEmpty();
+
+        // Editing the entry's title keeps the explicit link.
+        var updatedResponse = await Client.PutAsJsonAsync(
+            $"/api/reading-list/{entry.Id}",
+            new SaveReadingListEntryDto("Notes on Montaigne", "M. de Montaigne"));
+        updatedResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var updated = (await updatedResponse.Content.ReadFromJsonAsync<ReadingListEntryDto>())!;
+        updated.OwnedBookId.Should().Be(bookId);
+        updated.LinkedBookId.Should().Be(bookId);
+        updated.SuggestedBooks.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Unlinking_clears_the_match_and_suppresses_the_automatic_hint()
+    {
+        await ResetAsync();
+        var marker = Guid.NewGuid().ToString("N")[..8];
+        var bookId = await SeedBookAsync($"Exact Title {marker}", "Real Author");
+        var entry = await AddAsync($"Exact Title {marker}", "Real Author");
+        entry.OwnedBookId.Should().Be(bookId);
+
+        var unlinkedResponse = await Client.PutAsJsonAsync(
+            $"/api/reading-list/{entry.Id}/link", new LinkReadingListEntryDto(null));
+        unlinkedResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var unlinked = (await unlinkedResponse.Content.ReadFromJsonAsync<ReadingListEntryDto>())!;
+        unlinked.OwnedBookId.Should().BeNull();
+        unlinked.LinkedBookId.Should().BeNull();
+
+        // Still suppressed after a reload, until a book is linked again.
+        (await ListAsync()).Single(e => e.Id == entry.Id).OwnedBookId.Should().BeNull();
+
+        var relinked = await Client.PutAsJsonAsync(
+            $"/api/reading-list/{entry.Id}/link", new LinkReadingListEntryDto(bookId));
+        var relinkedEntry = (await relinked.Content.ReadFromJsonAsync<ReadingListEntryDto>())!;
+        relinkedEntry.OwnedBookId.Should().Be(bookId);
+        relinkedEntry.LinkedBookId.Should().Be(bookId);
+    }
+
+    [Fact]
+    public async Task Linking_refuses_unknown_entries_and_books()
+    {
+        await ResetAsync();
+        var entry = await AddAsync("Stoner");
+
+        var missingEntry = await Client.PutAsJsonAsync(
+            $"/api/reading-list/{Guid.NewGuid()}/link", new LinkReadingListEntryDto(Guid.NewGuid()));
+        missingEntry.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ErrorCodeAsync(missingEntry)).Should().Be("reading_list_entry_not_found");
+
+        var missingBook = await Client.PutAsJsonAsync(
+            $"/api/reading-list/{entry.Id}/link", new LinkReadingListEntryDto(Guid.NewGuid()));
+        missingBook.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ErrorCodeAsync(missingBook)).Should().Be("book_not_found");
+        (await ListAsync()).Single().OwnedBookId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Close_matches_are_offered_as_suggestions_never_silently_linked()
+    {
+        await ResetAsync();
+        var marker = Guid.NewGuid().ToString("N")[..8];
+        var selected = await SeedBookAsync($"Selected Essays {marker}", "Michel de Montaigne");
+        var montaigneOther = await SeedBookAsync(
+            $"The Complete Essays {marker}", "Michel de Montaigne");
+        await SeedBookAsync($"Essays and Aphorisms {marker}", "Arthur Schopenhauer");
+        await SeedBookAsync($"{marker} Essays", "Someone Else");
+
+        var essays = await AddAsync($"Essays {marker}", "Michel de Montaigne");
+        essays.OwnedBookId.Should().BeNull();
+        essays.SuggestedBooks!.Select(s => s.Id).Should().BeEquivalentTo([selected, montaigneOther]);
+
+        // A subtitle on the library edition is still suggested, not linked.
+        var subtitled = await SeedBookAsync(
+            $"Being and Time: A Reader's Guide {marker}", "Martin Heidegger");
+        var being = await AddAsync($"Being and Time {marker}", "Martin Heidegger");
+        being.OwnedBookId.Should().BeNull();
+        being.SuggestedBooks!.Should().ContainSingle(s => s.Id == subtitled);
     }
 
     [Fact]

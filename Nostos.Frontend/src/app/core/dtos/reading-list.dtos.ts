@@ -21,6 +21,19 @@ export interface ReadingListEntry {
   ownedCoverUrl?: string | null;
   /** Changes whenever the owned book's cover bytes change; build image URLs with `coverImageUrl`. */
   ownedCoverVersion?: string | null;
+  /** Set only when the user explicitly linked a library book to the entry. */
+  linkedBookId?: string | null;
+  /** Close library matches for an unowned entry; an offer, never a silent link. */
+  suggestedBooks?: ReadingListSuggestedBook[] | null;
+}
+
+/** A close library match offered on an unowned reading-list entry. */
+export interface ReadingListSuggestedBook {
+  id: string;
+  title: string;
+  author?: string | null;
+  coverUrl?: string | null;
+  coverVersion?: string | null;
 }
 
 export interface SaveReadingListEntry {

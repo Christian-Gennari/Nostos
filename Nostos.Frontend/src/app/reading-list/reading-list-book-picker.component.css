@@ -1,0 +1,91 @@
+/* The link picker reuses the Editions dialog's header, list and row recipes so
+   two "pick a library book" surfaces read as one. */
+:host {
+  display: contents;
+}
+
+.picker-head {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.picker-title {
+  margin: 0;
+  font-family: 'Newsreader', serif;
+  font-size: var(--text-lg);
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--color-text-main);
+}
+
+.picker-subtitle {
+  margin: 0.1rem 0 0;
+  font-family: var(--font-ui);
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picker-body {
+  padding: 0.95rem 1.25rem 1.25rem;
+}
+
+.picker-hint {
+  margin: 0 0 0.85rem;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+.picker-search {
+  margin-bottom: 0.85rem;
+}
+
+.picker-state {
+  margin: 0;
+  padding: 1.1rem 0;
+  text-align: center;
+  font-size: var(--text-sm);
+  color: var(--color-text-light);
+}
+
+.picker-state--error {
+  color: var(--color-danger);
+}
+
+.picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.picker-row {
+  width: 100%;
+}
+
+.picker-cover {
+  flex: none;
+}
+
+.picker-current,
+.picker-pick {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-family: var(--font-ui);
+  font-size: 0.72rem;
+  font-weight: var(--fw-medium);
+  color: var(--color-text-light);
+}
+
+.picker-pick {
+  color: var(--color-text-muted);
+}

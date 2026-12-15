@@ -209,8 +209,9 @@ internal sealed class BookCollectionModelConfiguration : IEntityTypeConfiguratio
 }
 
 // --- READING LIST ---
-// Wishes for books the user does not have. No FK to Books on purpose:
-// an entry is not a book, and it is removed when it becomes one.
+// Wishes for books the user wants to read, owned or not. An explicit link to
+// a library book is a nullable FK: deleting that book unlinks the entry (the
+// wish survives, it just stops pointing at the removed book).
 internal sealed class ReadingListEntryModelConfiguration : IEntityTypeConfiguration<ReadingListEntryModel>
 {
     public void Configure(EntityTypeBuilder<ReadingListEntryModel> builder)
@@ -218,6 +219,12 @@ internal sealed class ReadingListEntryModelConfiguration : IEntityTypeConfigurat
         builder.ToTable("ReadingListEntries");
         builder.HasIndex(x => x.NextPosition);
         builder.HasIndex(x => x.CreatedAt);
+        builder.HasIndex(x => x.LinkedBookId);
+
+        builder.HasOne<BookModel>()
+            .WithMany()
+            .HasForeignKey(x => x.LinkedBookId)
+            .OnDelete(DeleteBehavior.SetNull);
     }
 }
 

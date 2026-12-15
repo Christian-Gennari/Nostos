@@ -347,6 +347,10 @@ internal static class PortableLibraryDatabaseMaterializer
                     RecommendedBy = source.RecommendedBy,
                     NextPosition = source.NextPosition,
                     CreatedAt = source.CreatedAt,
+                    LinkedBookId = source.LinkedBookId is { } linkedId && books.ContainsKey(linkedId)
+                        ? linkedId
+                        : null,
+                    AutoLinkSuppressed = source.AutoLinkSuppressed,
                 });
             }
         }

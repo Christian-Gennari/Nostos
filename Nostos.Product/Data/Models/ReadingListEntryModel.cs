@@ -50,5 +50,18 @@ public class ReadingListEntryModel
     /// </summary>
     public int? NextPosition { get; set; }
 
+    /// <summary>
+    /// The library book the user explicitly linked this entry to (issue #1894).
+    /// Unlike the ISBN/title hint, an explicit link is kept on the entry, so it
+    /// survives title changes and covers editions whose metadata differs.
+    /// </summary>
+    public Guid? LinkedBookId { get; set; }
+
+    /// <summary>
+    /// True when the user unlinked the entry from a library book: the automatic
+    /// ISBN/title hint is then suppressed until the user links a book again.
+    /// </summary>
+    public bool AutoLinkSuppressed { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
