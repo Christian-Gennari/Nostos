@@ -233,6 +233,41 @@ public sealed class NoteHighlightContextResolverTests
         contexts[note.Id].After.Should().Be("After the passage the argument resumes.");
     }
 
+    [Fact]
+    public async Task Queries_index_with_three_longest_distinct_words_not_first_words()
+    {
+        var bookId = Guid.NewGuid();
+        var chunk = Chunk(
+            bookId,
+            0,
+            "Before it. The art of the contemplation of architecture and contemplation endures. After it.");
+        var index = new FakeBookTextIndex(bookId, [chunk]);
+        var resolver = new NoteHighlightContextResolver(index);
+        var note = Highlight(
+            bookId,
+            "The art of the contemplation of architecture and contemplation endures.");
+
+        var contexts = await resolver.ResolveAsync([note]);
+
+        contexts.Should().ContainKey(note.Id);
+        index.Queries.Should().ContainSingle().Which.Should().Be("contemplation architecture endures");
+    }
+
+    [Fact]
+    public async Task Stops_before_searching_when_time_budget_is_zero()
+    {
+        var bookId = Guid.NewGuid();
+        var chunk = Chunk(bookId, 0, "Before it. Every true act of his will is a movement of his body. After it.");
+        var index = new FakeBookTextIndex(bookId, [chunk]);
+        var resolver = new NoteHighlightContextResolver(index, searchBudget: TimeSpan.Zero);
+        var note = Highlight(bookId, "Every true act of his will is a movement of his body.");
+
+        var contexts = await resolver.ResolveAsync([note]);
+
+        contexts.Should().BeEmpty();
+        index.Queries.Should().BeEmpty();
+    }
+
     private static NoteModel Highlight(
         Guid bookId,
         string selectedText,
@@ -270,6 +305,8 @@ public sealed class NoteHighlightContextResolverTests
 
     private sealed class FakeBookTextIndex(Guid readyBookId, IReadOnlyList<BookTextIndexedChunk> chunks) : IBookTextIndex
     {
+        public List<string> Queries { get; } = [];
+
         public Task EnsureSchemaAsync(CancellationToken ct = default) => Task.CompletedTask;
         public Task ScheduleAsync(Guid bookId, string sourceFileName, BookTextSourceFormat format, CancellationToken ct = default) => Task.CompletedTask;
         public Task<BookTextIngestionWork?> TryClaimNextAsync(TimeSpan staleAfter, CancellationToken ct = default) => Task.FromResult<BookTextIngestionWork?>(null);
@@ -300,6 +337,7 @@ public sealed class NoteHighlightContextResolverTests
             int maxCandidates,
             CancellationToken ct = default)
         {
+            Queries.Add(query);
             if (!bookIds.Contains(readyBookId))
                 return Task.FromResult<IReadOnlyList<BookTextSearchHit>>([]);
 

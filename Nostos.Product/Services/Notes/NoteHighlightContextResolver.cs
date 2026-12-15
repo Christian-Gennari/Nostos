@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -20,12 +21,17 @@ public sealed record NoteHighlightContext(string? Before, string? After);
 /// text is not <see cref="BookTextIngestionStatus.Ready"/> (such as paper
 /// books) are skipped with no index queries.
 /// </summary>
-public sealed partial class NoteHighlightContextResolver(IBookTextIndex index)
+public sealed partial class NoteHighlightContextResolver(
+    IBookTextIndex index,
+    TimeSpan? searchBudget = null)
 {
     public const int MaxContextChars = 160;
     public const int MaxIndexSearchesPerRequest = 20;
-    private const int QueryTokenCount = 8;
+    public static readonly TimeSpan DefaultSearchBudget = TimeSpan.FromMilliseconds(750);
+    private const int QueryTokenCount = 3;
     private const int CandidateLimitPerNote = 8;
+
+    private readonly TimeSpan _searchBudget = searchBudget ?? DefaultSearchBudget;
 
     private static readonly char[] SentenceEndChars = ['.', '!', '?', '…'];
     private static readonly char[] ClosingPunctuation = ['"', '\'', '”', '’', '»', ')', ']'];
@@ -34,6 +40,7 @@ public sealed partial class NoteHighlightContextResolver(IBookTextIndex index)
         IReadOnlyList<NoteModel> notes,
         CancellationToken ct = default)
     {
+        var stopwatch = Stopwatch.StartNew();
         var result = new Dictionary<Guid, NoteHighlightContext>();
         if (notes.Count == 0)
             return result;
@@ -80,16 +87,17 @@ public sealed partial class NoteHighlightContextResolver(IBookTextIndex index)
             if (!readyBooks.Contains(item.Note.BookId))
                 continue;
 
-            var primaryQuery = BuildTokenQuery(item.Tokens, fromEnd: false);
-            var hits = await SearchWithBudgetAsync(item.Note.BookId, primaryQuery, searchCache, ct);
+            if (stopwatch.Elapsed >= _searchBudget)
+                break;
 
-            if (hits is { Count: 0 } && item.Tokens.Count > QueryTokenCount)
+            var longest = DistinctLongestTokens(item.Tokens);
+            var primaryQuery = BuildTokenQuery(longest, offset: 0);
+            var hits = await SearchWithBudgetAsync(item.Note.BookId, primaryQuery, searchCache, stopwatch, ct);
+
+            if (hits is { Count: 0 } && longest.Count > QueryTokenCount && stopwatch.Elapsed < _searchBudget)
             {
-                var tailQuery = BuildTokenQuery(item.Tokens, fromEnd: true);
-                if (!string.Equals(tailQuery, primaryQuery, StringComparison.Ordinal))
-                {
-                    hits = await SearchWithBudgetAsync(item.Note.BookId, tailQuery, searchCache, ct);
-                }
+                var nextQuery = BuildTokenQuery(longest, offset: QueryTokenCount);
+                hits = await SearchWithBudgetAsync(item.Note.BookId, nextQuery, searchCache, stopwatch, ct);
             }
 
             if (hits is not { Count: > 0 })
@@ -142,6 +150,7 @@ public sealed partial class NoteHighlightContextResolver(IBookTextIndex index)
         Guid bookId,
         string query,
         Dictionary<(Guid BookId, string Query), IReadOnlyList<BookTextSearchHit>> cache,
+        Stopwatch stopwatch,
         CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(query))
@@ -151,7 +160,7 @@ public sealed partial class NoteHighlightContextResolver(IBookTextIndex index)
         if (cache.TryGetValue(key, out var cached))
             return cached;
 
-        if (cache.Count >= MaxIndexSearchesPerRequest)
+        if (cache.Count >= MaxIndexSearchesPerRequest || stopwatch.Elapsed >= _searchBudget)
             return null;
 
         var hits = await index.SearchAsync(query, [bookId], CandidateLimitPerNote, ct);
@@ -159,13 +168,23 @@ public sealed partial class NoteHighlightContextResolver(IBookTextIndex index)
         return hits;
     }
 
-    private static string BuildTokenQuery(IReadOnlyList<QuoteToken> tokens, bool fromEnd)
+    private static List<string> DistinctLongestTokens(IReadOnlyList<QuoteToken> tokens)
     {
-        var slice = fromEnd
-            ? tokens.Skip(Math.Max(0, tokens.Count - QueryTokenCount))
-            : tokens.Take(QueryTokenCount);
-        return string.Join(' ', slice.Select(token => token.Value));
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var distinct = new List<string>(tokens.Count);
+        foreach (var token in tokens)
+        {
+            if (seen.Add(token.Value))
+                distinct.Add(token.Value);
+        }
+
+        return distinct
+            .OrderByDescending(word => word.Length)
+            .ToList();
     }
+
+    private static string BuildTokenQuery(IReadOnlyList<string> longestDistinctTokens, int offset) =>
+        string.Join(' ', longestDistinctTokens.Skip(offset).Take(QueryTokenCount));
 
     private static NoteHighlightContext? ResolveForNote(
         EligibleNote item,
