@@ -268,18 +268,21 @@ uses the same stack at thumbnail size.
 | --- | --- |
 | ![](../Nostos.Frontend/e2e/visual-evidence/1921-editions-spike/before-library-desktop-dark.png) | ![](../Nostos.Frontend/e2e/visual-evidence/1921-editions-spike/stack-library-desktop-dark.png) |
 
-| Hover on the audiobook glyph | Light | Phone, before | Phone, stacks |
-| --- | --- | --- | --- |
-| ![](../Nostos.Frontend/e2e/visual-evidence/1921-editions-spike/stack-library-hover-desktop-dark.png) | ![](../Nostos.Frontend/e2e/visual-evidence/1921-editions-spike/stack-library-desktop-light.png) | ![](../Nostos.Frontend/e2e/visual-evidence/1921-editions-spike/before-library-phone-light.png) | ![](../Nostos.Frontend/e2e/visual-evidence/1921-editions-spike/stack-library-phone-light.png) |
+| Hover on the audiobook glyph | Light | Phone, before | Phone, stacks | Phone, dark |
+| --- | --- | --- | --- | --- |
+| ![](../Nostos.Frontend/e2e/visual-evidence/1921-editions-spike/stack-library-hover-desktop-dark.png) | ![](../Nostos.Frontend/e2e/visual-evidence/1921-editions-spike/stack-library-desktop-light.png) | ![](../Nostos.Frontend/e2e/visual-evidence/1921-editions-spike/before-library-phone-light.png) | ![](../Nostos.Frontend/e2e/visual-evidence/1921-editions-spike/stack-library-phone-light.png) | ![](../Nostos.Frontend/e2e/visual-evidence/1921-editions-spike/stack-library-phone-dark.png) |
 
 Rules for the stack, so it stays quiet:
 
 - At most three covers show (front plus two). A fourth and later edition shows
   in the glyphs, not in the stack.
-- **One shadow for the whole stack** (`filter: drop-shadow` on the group
-  follows the union outline). The covers behind have no shadow of their own,
-  only a 1px edge line and a little less brightness; per-cover shadows stack
-  into dark halos.
+- **A stack is no heavier than a single card.** One shadow for the whole
+  stack (`filter: drop-shadow` on the group follows the union outline), using
+  the same `--cover-shadow` token a single card uses, so light and dark keep
+  their values. Each layer keeps the card's 1px `--border-color` hairline and
+  no shadow of its own; the covers behind are 8% darker per step. Per-cover
+  shadows, or a deeper shadow for stacks, read as dark halos (first mockup:
+  `stack-library-heavy-shadow-desktop-light.png`).
 - The offset is fixed (8px per step in the grid, 5px on phone, 14px on the
   book page), up and to the right, so every card keeps its footprint and the
   grid stays aligned.
