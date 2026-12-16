@@ -9,8 +9,7 @@
     <p class="reading-list__summary">{{ summary() }}</p>
   </header>
 
-  <form class="quick-add" (submit)="add($event)" aria-labelledby="quick-add-label">
-    <h2 id="quick-add-label" class="quick-add__label">Add a book</h2>
+  <form class="quick-add" (submit)="add($event)" aria-label="Add a book">
     <div class="quick-add__row">
       <input
         #titleInput
@@ -37,17 +36,16 @@
       />
       <button
         appButton
-        [variant]="draftTitle.trim() ? 'primary' : 'secondary'"
+        variant="ghost"
         size="lg"
         type="submit"
         class="quick-add__submit"
         [disabled]="adding() || !draftTitle.trim()"
       >
         <nostos-icon name="plus" [size]="16"></nostos-icon>
-        <span>Add to list</span>
+        <span>Add</span>
       </button>
     </div>
-    <p class="quick-add__hint">Press Enter and keep typing. Your reasons can come later.</p>
   </form>
 
   @if (loadFailed()) {
@@ -59,13 +57,7 @@
       <section class="tier" aria-labelledby="next-up-heading">
         <div class="tier__head">
           <h2 id="next-up-heading">Next up</h2>
-          <span class="tier__note">
-            @if (next().length > 1) {
-              {{ next().length }} lined up, in the order you'll read them
-            } @else if (next().length === 1) {
-              The one you'll read next
-            }
-          </span>
+          <span class="tier__count">{{ next().length }}</span>
         </div>
 
         @if (next().length === 0) {
@@ -87,12 +79,84 @@
                     decorative
                   />
                   <div class="shelf-card__body">
-                    <div class="shelf-card__top">
-                      <span class="shelf-card__rank">{{ first ? 'Reading next' : 'Then' }}</span>
-                      <!-- Order lives beside the rank it changes, and only
-                           once there is an order to change. -->
-                      @if (next().length > 1) {
-                      <span class="entry-icons">
+                    <h3 class="entry-title">{{ entry.title }}</h3>
+                    @if (entry.author) {
+                      <p class="entry-author">{{ entry.author }}</p>
+                    }
+                    @if (entry.why) {
+                      <p class="entry-why">{{ entry.why }}</p>
+                    }
+                    @if (entry.recommendedBy) {
+                      <p class="entry-meta">Recommended by {{ entry.recommendedBy }}</p>
+                    }
+                    @if (entry.ownedBookId) {
+                      <p class="entry-owned">
+                        <nostos-icon name="check" [size]="11" aria-hidden="true"></nostos-icon>
+                        <a [routerLink]="['/library', entry.ownedBookId]">It's in your library</a>
+                      </p>
+                    } @else if (suggestionsFor(entry).length > 0) {
+                      <div class="entry-suggestion">
+                        @for (book of suggestionsFor(entry); track book.id) {
+                          <p class="entry-suggestion__line">
+                            <span class="entry-suggestion__text">
+                              In your library as
+                              <span class="entry-suggestion__title">{{ book.title }}</span>?
+                            </span>
+                            <span class="entry-suggestion__actions">
+                              <button
+                                appButton
+                                variant="link"
+                                size="sm"
+                                type="button"
+                                [disabled]="isBusy(entry)"
+                                (click)="linkSuggested(entry, book)"
+                              >
+                                Link
+                              </button>
+                              <span class="entry-suggestion__sep" aria-hidden="true">·</span>
+                              <button
+                                appButton
+                                variant="link"
+                                size="sm"
+                                type="button"
+                                (click)="dismissSuggestion(entry, book.id)"
+                              >
+                                Dismiss
+                              </button>
+                            </span>
+                          </p>
+                        }
+                      </div>
+                    }
+                  </div>
+                </div>
+
+                <!-- One visible action per entry; everything else lives in the menu. -->
+                <div class="shelf-card__foot entry-actions">
+                  @if (entry.ownedBookId) {
+                    <a
+                      appButton
+                      [variant]="first ? 'primary' : 'secondary'"
+                      size="sm"
+                      [routerLink]="['/library', entry.ownedBookId]"
+                    >
+                      Open
+                    </a>
+                  } @else {
+                    <button
+                      appButton
+                      [variant]="first ? 'primary' : 'secondary'"
+                      size="sm"
+                      type="button"
+                      [disabled]="isBusy(entry)"
+                      (click)="addToLibrary(entry)"
+                    >
+                      Add to library
+                    </button>
+                  }
+                  <span class="entry-actions__tools">
+                    @if (next().length > 1) {
+                      <span class="entry-reorder">
                         <button
                           type="button"
                           appIconButton
@@ -116,123 +180,19 @@
                           (click)="move(entry, 1)"
                         ></button>
                       </span>
-                      }
-                    </div>
-                    <h3 class="entry-title">{{ entry.title }}</h3>
-                    @if (entry.author) {
-                      <p class="entry-author">{{ entry.author }}</p>
                     }
-                    @if (entry.why) {
-                      <p class="entry-why">{{ entry.why }}</p>
-                    }
-                    @if (entry.recommendedBy) {
-                      <p class="entry-meta">Recommended by {{ entry.recommendedBy }}</p>
-                    }
-                    @if (entry.ownedBookId) {
-                      <p class="entry-owned">
-                        <nostos-icon name="check" [size]="11" aria-hidden="true"></nostos-icon>
-                        <a [routerLink]="['/library', entry.ownedBookId]">It's in your library</a>
-                      </p>
-                    } @else if (suggestionsFor(entry).length > 0) {
-                      <div class="entry-suggestion">
-                        <p class="entry-suggestion__ask">Is this the one in your library?</p>
-                        @for (book of suggestionsFor(entry); track book.id) {
-                          <div class="entry-suggestion__row">
-                            <nostos-book-cover
-                              class="cover cover--suggestion"
-                              size="xs"
-                              [src]="suggestionCoverUrl(book, 64)"
-                              [bookTitle]="book.title"
-                              decorative
-                            />
-                            <span class="entry-suggestion__book">
-                              <span class="entry-suggestion__title">{{ book.title }}</span>
-                              @if (book.author) {
-                                <span class="entry-suggestion__author">{{ book.author }}</span>
-                              }
-                            </span>
-                            <span class="entry-suggestion__actions">
-                              <button
-                                appButton
-                                variant="secondary"
-                                size="sm"
-                                type="button"
-                                [disabled]="isBusy(entry)"
-                                (click)="linkSuggested(entry, book)"
-                              >
-                                Yes, link
-                              </button>
-                              <button
-                                appButton
-                                variant="ghost"
-                                size="sm"
-                                type="button"
-                                (click)="dismissSuggestion(entry, book.id)"
-                              >
-                                No
-                              </button>
-                            </span>
-                          </div>
-                        }
-                      </div>
-                    }
-                  </div>
-                </div>
-
-                <!-- One solid action on the whole shelf: the book being read next. -->
-                <div class="shelf-card__foot entry-actions">
-                  @if (entry.ownedBookId) {
-                    <a
-                      appButton
-                      [variant]="first ? 'primary' : 'secondary'"
-                      size="sm"
-                      [routerLink]="['/library', entry.ownedBookId]"
-                    >
-                      Open
-                    </a>
-                    <button
-                      appButton
-                      variant="ghost"
-                      size="sm"
-                      type="button"
-                      [disabled]="isBusy(entry)"
-                      (click)="removeTarget.set(entry)"
-                    >
-                      Remove from list
-                    </button>
-                  } @else {
-                    <button
-                      appButton
-                      [variant]="first ? 'primary' : 'secondary'"
-                      size="sm"
-                      type="button"
-                      [disabled]="isBusy(entry)"
-                      (click)="addToLibrary(entry)"
-                    >
-                      Add to library
-                    </button>
-                    <button
-                      appButton
-                      variant="ghost"
-                      size="sm"
-                      type="button"
-                      [disabled]="isBusy(entry)"
-                      (click)="openLinkPicker(entry)"
-                    >
-                      Link to library book
-                    </button>
-                  }
-                  <span class="entry-icons entry-icons--end">
-                    <button
-                      type="button"
-                      appIconButton
-                      icon="dots-three"
-                      size="xs"
-                      [glyphSize]="18"
-                      [attr.aria-label]="'More for “' + entry.title + '”'"
-                      title="More"
-                      [nostosMenuTriggerFor]="shelfMore"
-                    ></button>
+                    <span class="entry-icons">
+                      <button
+                        type="button"
+                        appIconButton
+                        icon="dots-three"
+                        size="xs"
+                        [glyphSize]="18"
+                        [attr.aria-label]="'More for “' + entry.title + '”'"
+                        title="More"
+                        [nostosMenuTriggerFor]="shelfMore"
+                      ></button>
+                    </span>
                   </span>
                   <ng-template #shelfMore>
                     <nostos-menu>
@@ -249,6 +209,15 @@
                           Unlink
                         </button>
                         <hr nostosMenuSeparator />
+                      } @else {
+                        <button
+                          nostosMenuItem
+                          icon="link-simple"
+                          [disabled]="isBusy(entry)"
+                          (triggered)="openLinkPicker(entry)"
+                        >
+                          Link to library book
+                        </button>
                       }
                       <button nostosMenuItem icon="pencil-simple" (triggered)="openEdit(entry)">
                         Edit
@@ -282,11 +251,7 @@
       <section class="tier" aria-labelledby="someday-heading">
         <div class="tier__head">
           <h2 id="someday-heading">Someday</h2>
-          <span class="tier__note">
-            @if (someday().length > 0) {
-              {{ someday().length }} waiting, newest first
-            }
-          </span>
+          <span class="tier__count">{{ someday().length }}</span>
         </div>
 
         @if (someday().length === 0) {
@@ -330,44 +295,35 @@
                     </p>
                   } @else if (suggestionsFor(entry).length > 0) {
                     <div class="entry-suggestion">
-                      <p class="entry-suggestion__ask">Is this the one in your library?</p>
                       @for (book of suggestionsFor(entry); track book.id) {
-                        <div class="entry-suggestion__row">
-                          <nostos-book-cover
-                            class="cover cover--suggestion"
-                            size="xs"
-                            [src]="suggestionCoverUrl(book, 64)"
-                            [bookTitle]="book.title"
-                            decorative
-                          />
-                          <span class="entry-suggestion__book">
-                            <span class="entry-suggestion__title">{{ book.title }}</span>
-                            @if (book.author) {
-                              <span class="entry-suggestion__author">{{ book.author }}</span>
-                            }
+                        <p class="entry-suggestion__line">
+                          <span class="entry-suggestion__text">
+                            In your library as
+                            <span class="entry-suggestion__title">{{ book.title }}</span>?
                           </span>
                           <span class="entry-suggestion__actions">
                             <button
                               appButton
-                              variant="secondary"
+                              variant="link"
                               size="sm"
                               type="button"
                               [disabled]="isBusy(entry)"
                               (click)="linkSuggested(entry, book)"
                             >
-                              Yes, link
+                              Link
                             </button>
+                            <span class="entry-suggestion__sep" aria-hidden="true">·</span>
                             <button
                               appButton
-                              variant="ghost"
+                              variant="link"
                               size="sm"
                               type="button"
                               (click)="dismissSuggestion(entry, book.id)"
                             >
-                              No
+                              Dismiss
                             </button>
                           </span>
-                        </div>
+                        </p>
                       }
                     </div>
                   }
@@ -383,16 +339,6 @@
                     >
                       Open
                     </a>
-                    <button
-                      appButton
-                      variant="ghost"
-                      size="sm"
-                      type="button"
-                      [disabled]="isBusy(entry)"
-                      (click)="promote(entry)"
-                    >
-                      Next up
-                    </button>
                   } @else {
                     <button
                       appButton
@@ -404,32 +350,32 @@
                     >
                       Next up
                     </button>
-                    <button
-                      appButton
-                      variant="ghost"
-                      size="sm"
-                      type="button"
-                      [disabled]="isBusy(entry)"
-                      (click)="openLinkPicker(entry)"
-                    >
-                      Link to library book
-                    </button>
                   }
-                  <span class="entry-icons">
-                    <button
-                      type="button"
-                      appIconButton
-                      icon="dots-three"
-                      size="xs"
-                      [glyphSize]="18"
-                      [attr.aria-label]="'More for “' + entry.title + '”'"
-                      title="More"
-                      [nostosMenuTriggerFor]="somedayMore"
-                    ></button>
+                  <span class="entry-actions__tools">
+                    <span class="entry-icons">
+                      <button
+                        type="button"
+                        appIconButton
+                        icon="dots-three"
+                        size="xs"
+                        [glyphSize]="18"
+                        [attr.aria-label]="'More for “' + entry.title + '”'"
+                        title="More"
+                        [nostosMenuTriggerFor]="somedayMore"
+                      ></button>
+                    </span>
                   </span>
                   <ng-template #somedayMore>
                     <nostos-menu>
                       @if (entry.ownedBookId) {
+                        <button
+                          nostosMenuItem
+                          icon="caret-up"
+                          [disabled]="isBusy(entry)"
+                          (triggered)="promote(entry)"
+                        >
+                          Next up
+                        </button>
                         <button nostosMenuItem icon="link-simple" (triggered)="openLinkPicker(entry)">
                           Link a different book
                         </button>
