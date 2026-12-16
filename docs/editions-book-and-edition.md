@@ -253,16 +253,16 @@ older archives carry none and resolve from editions), and the MCP `get_book` /
 
 Each is one PR, in this order:
 
-1. Backend: book details on the work (columns, resolver, `BookDto` and update
+1. [#1922](https://github.com/Christian-Gennari/Nostos/issues/1922) Backend: book details on the work (columns, resolver, `BookDto` and update
    semantics, title propagation, export/backup, changeset, OPDS, audiobook
    package, MCP). Includes the PostgreSQL migration note for Cloud.
-2. Book page: "About the book" / "This edition", hero from the book, "About
+2. [#1923](https://github.com/Christian-Gennari/Nostos/issues/1923) Book page: "About the book" / "This edition", hero from the book, "About
    this edition", same-page switch, phone order.
-3. Edit book: "The book" and "This edition" sections, "About this edition"
+3. [#1924](https://github.com/Christian-Gennari/Nostos/issues/1924) Edit book: "The book" and "This edition" sections, "About this edition"
    field.
-4. Book cover choice: "Use this cover for the book", Library/Brain/Studio use
+4. [#1925](https://github.com/Christian-Gennari/Nostos/issues/1925) Book cover choice: "Use this cover for the book", Library/Brain/Studio use
    the book's cover.
-5. Metadata lookups fill book fields only when empty; `FirstPublished` from
+5. [#1926](https://github.com/Christian-Gennari/Nostos/issues/1926) Metadata lookups fill book fields only when empty; `FirstPublished` from
    the Open Library work record.
 
 ## How the mockups were made
