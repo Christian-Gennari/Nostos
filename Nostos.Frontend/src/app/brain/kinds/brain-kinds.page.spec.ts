@@ -1,5 +1,4 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { OverlayModule } from '@angular/cdk/overlay';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router, type ParamMap } from '@angular/router';
 import { readFileSync } from 'node:fs';
@@ -52,7 +51,7 @@ describe('BrainKindsPage', () => {
 
   async function mount(): Promise<void> {
     await TestBed.configureTestingModule({
-      imports: [BrainKindsPage, OverlayModule],
+      imports: [BrainKindsPage],
       providers: [
         provideRouter([]),
         {

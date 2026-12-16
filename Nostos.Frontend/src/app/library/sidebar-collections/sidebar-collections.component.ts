@@ -212,16 +212,16 @@ export class SidebarCollections implements OnInit {
 
     // Mobile: Close sidebar if clicking outside
     if (isPhoneViewport() && this.expanded()) {
-      // A row menu renders in the CDK overlay, outside the drawer's own DOM,
-      // but it belongs to the drawer: choosing Delete was being read as a tap
-      // on the page behind it, which closed the drawer — and carried the
-      // confirmation dialog inside it off screen — before the question could
-      // be answered (issue #1511). Ask the event for the path it was
-      // dispatched along: by this point the menu's nodes may already be
+      // A row menu mounts in the top layer at document level, outside the
+      // drawer's own DOM, but it belongs to the drawer: choosing Delete was
+      // being read as a tap on the page behind it, which closed the drawer —
+      // and carried the confirmation dialog inside it off screen — before the
+      // question could be answered (issue #1511). Ask the event for the path
+      // it was dispatched along: by this point the menu's nodes may already be
       // detached, so the target's current ancestry is not reliable.
       const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
       const clickedInOverlay = path.some(
-        (node) => node instanceof HTMLElement && node.classList.contains('cdk-overlay-container'),
+        (node) => node instanceof HTMLElement && node.classList.contains('nostos-popover'),
       );
       const clickedInside = this.elementRef.nativeElement.contains(target) || clickedInOverlay;
       if (!clickedInside) {

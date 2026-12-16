@@ -1,5 +1,4 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { OverlayModule } from '@angular/cdk/overlay';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { readFileSync } from 'node:fs';
@@ -40,7 +39,7 @@ describe('TopicKindPickerComponent', () => {
 
   async function mount(): Promise<void> {
     await TestBed.configureTestingModule({
-      imports: [TopicKindPickerComponent, OverlayModule],
+      imports: [TopicKindPickerComponent],
       providers: [
         provideRouter([]),
         {

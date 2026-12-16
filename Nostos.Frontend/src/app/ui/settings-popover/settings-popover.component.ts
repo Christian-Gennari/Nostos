@@ -3,27 +3,26 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 import { BreakpointObserver } from '@angular/cdk/layout';
-import {
-  Overlay,
-  type ConnectedPosition,
-  type OverlayRef,
-  type PositionStrategy,
-} from '@angular/cdk/overlay';
-import { TemplatePortal } from '@angular/cdk/portal';
+import { DOCUMENT } from '@angular/common';
 import {
   AfterViewInit,
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
   OnDestroy,
-  TemplateRef,
-  ViewContainerRef,
   ViewEncapsulation,
   inject,
   input,
   output,
+  signal,
   viewChild,
 } from '@angular/core';
 import { Subscription } from 'rxjs';
+import {
+  AnchoredPopoverDirective,
+  type PopoverDismissReason,
+  type PopoverPlacement,
+} from '../anchored-popover/anchored-popover';
 import { PHONE_QUERY } from '../breakpoints';
 import { IconButtonComponent } from '../icon-button/icon-button.component';
 
@@ -33,18 +32,20 @@ export const SETTINGS_POPOVER_SHEET_QUERY = PHONE_QUERY;
 export type SettingsPopoverDismissal = 'escape' | 'outside' | 'close';
 
 /** Under its button, hanging from the button's trailing edge; flipped when there is no room. */
-const POSITIONS: ConnectedPosition[] = [
-  { originX: 'end', originY: 'bottom', overlayX: 'end', overlayY: 'top', offsetY: 6 },
-  { originX: 'start', originY: 'bottom', overlayX: 'start', overlayY: 'top', offsetY: 6 },
-  { originX: 'end', originY: 'top', overlayX: 'end', overlayY: 'bottom', offsetY: -6 },
+const PLACEMENTS: readonly PopoverPlacement[] = [
+  { side: 'bottom', align: 'end', gap: 6 },
+  { side: 'bottom', align: 'start', gap: 6 },
+  { side: 'top', align: 'end', gap: 6 },
 ];
 
-const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE =
+  'button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
 
 /**
  * The settings panel a toolbar button opens: the reader's View settings, the
  * Studio's Page settings. One surface, one width (`--settings-popover-width`),
- * one set of rules, on the CDK overlay:
+ * one set of rules, in a native `popover="auto"` top-layer panel anchored to
+ * its trigger:
  *
  * - it hangs under its button, and moves with it on scroll and resize;
  * - at phone width (768px) it is a sheet along the bottom edge, full width;
@@ -79,12 +80,23 @@ const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select
 @Component({
   selector: 'nostos-settings-popover',
   standalone: true,
-  imports: [IconButtonComponent],
+  imports: [IconButtonComponent, AnchoredPopoverDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  // The panel renders in the overlay container, outside this host.
+  // The panel's classes/selectors are global surface primitives; keep None.
   encapsulation: ViewEncapsulation.None,
   template: `
-    <ng-template #panel>
+    <div
+      #pane
+      class="nostos-popover nostos-settings-popover-pane"
+      [class.nostos-sheet-pane]="sheet()"
+      [class.nostos-settings-popover-pane--popover]="!sheet()"
+      popover="auto"
+      appAnchoredPopover
+      [anchor]="origin()"
+      [placements]="placements"
+      [panelSheet]="sheet()"
+      (dismissed)="onPopoverDismiss($event)"
+    >
       <div
         class="nostos-settings-popover-panel nostos-surface"
         role="dialog"
@@ -102,13 +114,13 @@ const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select
               icon="x"
               [attr.aria-label]="'Close ' + title.toLowerCase()"
               [attr.title]="'Close ' + title.toLowerCase()"
-              (click)="dismissed.emit('close')"
+              (click)="closeFromButton()"
             ></button>
           </div>
         }
         <ng-content />
       </div>
-    </ng-template>
+    </div>
   `,
   styleUrl: './settings-popover.component.css',
 })
@@ -130,21 +142,30 @@ export class SettingsPopoverComponent implements AfterViewInit, OnDestroy {
 
   readonly dismissed = output<SettingsPopoverDismissal>();
 
-  private readonly overlay = inject(Overlay);
+  protected readonly placements = PLACEMENTS;
   private readonly breakpoints = inject(BreakpointObserver);
-  private readonly viewContainerRef = inject(ViewContainerRef);
-  private readonly panel = viewChild.required<TemplateRef<unknown>>('panel');
-  private overlayRef: OverlayRef | null = null;
+  private readonly document = inject(DOCUMENT);
+  protected readonly sheet = signal(
+    this.breakpoints.isMatched(SETTINGS_POPOVER_SHEET_QUERY),
+  );
+  private readonly pane = viewChild.required<ElementRef<HTMLElement>>('pane');
   private readonly subscriptions = new Subscription();
+  private paneEl: HTMLElement | null = null;
+  private destroyed = false;
   /**
    * Whether focus is in the panel. Tracked as it moves, because by the time
    * the panel is destroyed its content has already left the page, and focus
    * with it.
    */
   private focusInside = false;
+  /** Remembered when a dismissal callback runs, before the browser hides it. */
+  private focusInsideAtDismiss: boolean | null = null;
+
   private readonly onFocusIn = (event: FocusEvent) => {
-    this.focusInside = !!this.overlayRef?.overlayElement.contains(event.target as Node);
+    const pane = this.paneEl;
+    this.focusInside = !!pane?.contains(event.target as Node);
   };
+
   private readonly onFocusOut = (event: FocusEvent) => {
     if (event.relatedTarget) return; // focusin says where it went
     // Focus left for nothing (a press on the page): it is not coming back
@@ -152,85 +173,64 @@ export class SettingsPopoverComponent implements AfterViewInit, OnDestroy {
     // panel, before it leaves the page, so it is judged a moment later: a
     // control that is gone did not move focus away.
     const target = event.target as Node;
+    const pane = this.paneEl;
     queueMicrotask(() => {
-      if (target.isConnected && !this.overlayRef?.overlayElement.contains(document.activeElement)) {
+      if (target.isConnected && pane && !pane.contains(this.document.activeElement)) {
         this.focusInside = false;
       }
     });
   };
 
   ngAfterViewInit(): void {
-    const sheet = this.breakpoints.isMatched(SETTINGS_POPOVER_SHEET_QUERY);
-    const ref = this.overlay.create({
-      positionStrategy: this.positionFor(sheet),
-      scrollStrategy: this.overlay.scrollStrategies.reposition(),
-      panelClass: this.paneClasses(sheet),
-    });
-    this.overlayRef = ref;
-    ref.attach(new TemplatePortal(this.panel(), this.viewContainerRef));
-    document.addEventListener('focusin', this.onFocusIn, true);
-    ref.overlayElement.addEventListener('focusout', this.onFocusOut);
+    const pane = this.pane().nativeElement;
+    this.paneEl = pane;
+    this.document.addEventListener('focusin', this.onFocusIn, true);
+    pane.addEventListener('focusout', this.onFocusOut);
 
     this.subscriptions.add(
       this.breakpoints.observe(SETTINGS_POPOVER_SHEET_QUERY).subscribe(({ matches }) => {
-        ref.updatePositionStrategy(this.positionFor(matches));
-        ref.removePanelClass(this.paneClasses(!matches));
-        ref.addPanelClass(this.paneClasses(matches));
-      }),
-    );
-    this.subscriptions.add(
-      ref.keydownEvents().subscribe((event) => {
-        if (event.key !== 'Escape' || event.defaultPrevented) return;
-        event.preventDefault();
-        this.dismissed.emit('escape');
-      }),
-    );
-    this.subscriptions.add(
-      ref.outsidePointerEvents().subscribe((event) => {
-        const target = event.target as Node | null;
-        // The button is its own toggle; it must not close and reopen the panel.
-        if (target && this.origin()?.contains(target)) return;
-        this.dismissed.emit('outside');
+        this.sheet.set(matches);
       }),
     );
 
     const focus = this.initialFocus();
     if (focus !== false) {
       const selector = typeof focus === 'string' ? focus : FOCUSABLE;
-      queueMicrotask(() => ref.overlayElement.querySelector<HTMLElement>(selector)?.focus());
+      queueMicrotask(() => {
+        if (this.destroyed) return;
+        this.paneEl?.querySelector<HTMLElement>(selector)?.focus();
+      });
     }
   }
 
   ngOnDestroy(): void {
+    this.destroyed = true;
     this.subscriptions.unsubscribe();
-    const ref = this.overlayRef;
-    this.overlayRef = null;
-    if (!ref) return;
-    document.removeEventListener('focusin', this.onFocusIn, true);
-    ref.overlayElement.removeEventListener('focusout', this.onFocusOut);
-    const focusInside = this.focusInside || ref.overlayElement.contains(document.activeElement);
-    ref.dispose();
+    this.document.removeEventListener('focusin', this.onFocusIn, true);
+    const pane = this.paneEl;
+    this.paneEl = null;
+    pane?.removeEventListener('focusout', this.onFocusOut);
+    const focusInside =
+      this.focusInsideAtDismiss ?? (this.focusInside || !!pane?.contains(this.document.activeElement));
     const origin = this.origin();
-    if (focusInside && this.restoreFocus() && origin?.isConnected) origin.focus();
+    if (focusInside && this.restoreFocus() && origin?.isConnected) {
+      origin.focus({ preventScroll: true });
+    }
   }
 
-  private positionFor(sheet: boolean): PositionStrategy {
-    if (sheet) return this.overlay.position().global().bottom('0').centerHorizontally();
-    const origin = this.origin();
-    if (!origin) return this.overlay.position().global().top('64px').right('12px');
-    return this.overlay
-      .position()
-      .flexibleConnectedTo(origin)
-      .withPositions(POSITIONS)
-      .withFlexibleDimensions(true)
-      .withGrowAfterOpen(true)
-      .withPush(false)
-      .withViewportMargin(8);
+  protected onPopoverDismiss(reason: PopoverDismissReason): void {
+    this.rememberFocusBeforeDismiss();
+    this.dismissed.emit(reason);
   }
 
-  private paneClasses(sheet: boolean): string[] {
-    return sheet
-      ? ['nostos-settings-popover-pane', 'nostos-sheet-pane']
-      : ['nostos-settings-popover-pane', 'nostos-settings-popover-pane--popover'];
+  protected closeFromButton(): void {
+    this.rememberFocusBeforeDismiss();
+    this.dismissed.emit('close');
+  }
+
+  private rememberFocusBeforeDismiss(): void {
+    const focusInside = this.focusInside || !!this.paneEl?.contains(this.document.activeElement);
+    this.focusInsideAtDismiss = focusInside;
+    this.focusInside = focusInside;
   }
 }

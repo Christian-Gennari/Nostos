@@ -2,7 +2,6 @@
  * Copyright (C) 2026 Christian Gennari
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { CdkMenuItem } from '@angular/cdk/menu';
 import { ChangeDetectionStrategy, Component, Directive, computed, input, output } from '@angular/core';
 
 import { ButtonComponent, type ButtonVariant } from '../button/button.component';
@@ -12,16 +11,30 @@ import { NOSTOS_MENU } from '../menu/menu.component';
 /**
  * A menu item that keeps the menu open when used, for a stepper that is
  * pressed several times in a row. Everything else (focus, arrow keys, the
- * `role="menuitem"`) is the CDK item's.
+ * `role="menuitem"`) is shared with `nostosMenuItem`; the menu's click handler
+ * leaves a `nostosMenuStepItem` open.
  */
 @Directive({
   selector: 'button[nostosMenuStepItem]',
   standalone: true,
-  providers: [{ provide: CdkMenuItem, useExisting: MenuStepItemDirective }],
+  host: {
+    role: 'menuitem',
+    '[attr.aria-disabled]': 'disabled() ? "true" : null',
+    '[attr.tabindex]': 'disabled() ? -1 : null',
+    '(click)': 'onClick($event)',
+  },
 })
-export class MenuStepItemDirective extends CdkMenuItem {
-  override trigger(): void {
-    super.trigger({ keepOpen: true });
+export class MenuStepItemDirective {
+  readonly disabled = input(false);
+  readonly triggered = output<void>();
+
+  onClick(event: Event): void {
+    if (this.disabled()) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    this.triggered.emit();
   }
 }
 
@@ -49,8 +62,9 @@ export function formatPlaybackRate(rate: number): string {
  * A real button (appButton) shows the current rate and opens a nostos-menu:
  * the common rates as choices, the current one checked, and, when `step` is
  * set, a "− rate +" row under them for a rate between the presets. The menu
- * is the CDK's, so Escape, outside clicks, arrow keys and focus return come
- * with it. The stepper keeps the menu open, so it can be pressed again.
+ * is the shared `nostos-menu`, so Escape, outside clicks, arrow keys and focus
+ * return come with it. The stepper keeps the menu open, so it can be pressed
+ * again.
  *
  * Each player owns its range: read aloud offers only the rates its voices
  * support (no step), the audiobook a wider range with a 0.05 step.
@@ -104,8 +118,8 @@ export function formatPlaybackRate(rate: number): string {
               nostosMenuStepItem
               type="button"
               class="nostos-menu-item playback-speed-menu__step"
-              [cdkMenuItemDisabled]="rate() <= lo() + SAME"
-              (cdkMenuItemTriggered)="nudge(-by)"
+              [disabled]="rate() <= lo() + SAME"
+              (triggered)="nudge(-by)"
               [attr.aria-label]="'Slower by ' + format(by)"
               title="Slower"
               data-testid="playback-speed-slower"
@@ -119,8 +133,8 @@ export function formatPlaybackRate(rate: number): string {
               nostosMenuStepItem
               type="button"
               class="nostos-menu-item playback-speed-menu__step"
-              [cdkMenuItemDisabled]="rate() >= hi() - SAME"
-              (cdkMenuItemTriggered)="nudge(by)"
+              [disabled]="rate() >= hi() - SAME"
+              (triggered)="nudge(by)"
               [attr.aria-label]="'Faster by ' + format(by)"
               title="Faster"
               data-testid="playback-speed-faster"

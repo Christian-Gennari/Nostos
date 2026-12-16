@@ -4,18 +4,28 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { TopicPickerPopoverComponent } from './topic-picker-popover.component';
 
+const TOPICS = [
+  { id: 't1', name: 'Memory', usageCount: 3 },
+  { id: 't2', name: 'Stoicism', usageCount: 1 },
+] as never;
+
 @Component({
   standalone: true,
   imports: [TopicPickerPopoverComponent],
   template: `
     <button class="origin" (click)="open.set(true)">Add topic</button>
     @if (open()) {
-      <app-topic-picker-popover [topics]="[]" (chosen)="open.set(false)" (closed)="open.set(false)" />
+      <app-topic-picker-popover
+        [topics]="topics"
+        (chosen)="open.set(false)"
+        (closed)="open.set(false)"
+      />
     }
   `,
 })
 class Host {
   readonly open = signal(false);
+  readonly topics = TOPICS;
 }
 
 describe('TopicPickerPopoverComponent focus', () => {
@@ -63,11 +73,6 @@ describe('TopicPickerPopoverComponent focus', () => {
   });
 });
 
-const TOPICS = [
-  { id: 't1', name: 'Memory', usageCount: 3 },
-  { id: 't2', name: 'Stoicism', usageCount: 1 },
-] as never;
-
 function phone(matches: boolean): void {
   vi.stubGlobal(
     'matchMedia',
@@ -87,30 +92,36 @@ async function create() {
 describe('TopicPickerPopoverComponent', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('is a popover on a wide screen', async () => {
+  it('is a native auto popover on a wide screen', async () => {
     phone(false);
     const fixture = await create();
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelector('.picker')).not.toBeNull();
     expect(el.querySelector('app-modal-shell')).toBeNull();
+    const pane = el.querySelector('.nostos-topic-picker-pane');
+    expect(pane?.getAttribute('popover')).toBe('auto');
+    expect(pane?.classList).toContain('nostos-popover');
     expect(el.querySelectorAll('[role="option"]').length).toBe(3 - 1);
   });
 
-  it('is a sheet on a phone, on an overlay of its own, with the field and the list inside it', async () => {
+  it('is a modal sheet on a phone with the field and the list inside it, and closes with the host', async () => {
     phone(true);
-    const fixture = await create();
+    await TestBed.configureTestingModule({ imports: [Host] }).compileComponents();
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.open.set(true);
+    fixture.detectChanges();
+    await fixture.whenStable();
     const el = fixture.nativeElement as HTMLElement;
-    // Not inside the host: the caller's overlay pane is transformed, which would
-    // break the shell's fixed backdrop.
     expect(el.querySelector('.picker')).toBeNull();
-    expect(el.querySelector('app-modal-shell')).toBeNull();
-    const shell = document.querySelector('.cdk-overlay-container app-modal-shell');
+    const shell = el.querySelector('app-modal-shell');
     expect(shell).not.toBeNull();
     expect(shell!.querySelector('input[role="combobox"]')).not.toBeNull();
     expect(shell!.querySelectorAll('[role="option"]').length).toBe(2);
+    expect(shell!.querySelector('dialog.modal-card')).not.toBeNull();
 
-    fixture.destroy();
-    expect(document.querySelector('app-modal-shell')).toBeNull();
+    fixture.componentInstance.open.set(false);
+    fixture.detectChanges();
+    expect(el.querySelector('app-modal-shell')).toBeNull();
   });
 
   it('closes from the sheet Close button and chooses a topic on tap', async () => {

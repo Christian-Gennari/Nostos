@@ -290,7 +290,7 @@
 @if (selecting()) {
 <nostos-selection-bar [count]="selected().size" label="Selected notes" (closed)="leaveSelection()">
   <button appButton variant="ghost" size="sm" type="button" class="selection-action"
-    cdkOverlayOrigin #selectionOrigin="cdkOverlayOrigin"
+    #selectionTrigger
     [disabled]="selected().size === 0" [attr.aria-expanded]="selectionPickerOpen()" aria-haspopup="dialog"
     aria-label="Add topic…" (click)="selectionPickerOpen.set(!selectionPickerOpen())">
     <nostos-icon concept="topic" [size]="14" /><span class="selection-label">Add topic…</span>
@@ -304,22 +304,15 @@
     <nostos-icon name="trash" [size]="14" /><span class="selection-label">Delete</span>
   </button>
 </nostos-selection-bar>
-<ng-template
-  cdkConnectedOverlay
-  [cdkConnectedOverlayOrigin]="selectionOrigin"
-  [cdkConnectedOverlayOpen]="selectionPickerOpen()"
-  [cdkConnectedOverlayPositions]="selectionPickerPositions"
-  [cdkConnectedOverlayPush]="true"
-  (overlayOutsideClick)="selectionPickerOpen.set(false)"
-  (detach)="selectionPickerOpen.set(false)"
->
+@if (selectionPickerOpen()) {
   <app-topic-picker-popover
+    [origin]="selectionOriginEl?.nativeElement ?? null"
     [topics]="state.topics()"
     label="Add a topic to the selected notes"
     (chosen)="addTopicToSelection($event)"
     (closed)="selectionPickerOpen.set(false)"
   />
-</ng-template>
+}
 }
 
 <app-brain-note-dialogs />

@@ -1,5 +1,4 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
-import { CdkConnectedOverlay, CdkOverlayOrigin, type ConnectedPosition } from '@angular/cdk/overlay';
 import { RouterLink } from '@angular/router';
 
 import type { TopicDto } from '../../core/services/topics.service';
@@ -8,12 +7,6 @@ import { NostosIconComponent } from '../icon/nostos-icon.component';
 import { TopicChipComponent } from '../topic-chip/topic-chip.component';
 import { TopicPickerPopoverComponent, type TopicSuggestionState } from '../topic-picker-popover/topic-picker-popover.component';
 import { topicLookup } from '../note-item/note-item.helpers';
-
-const PICKER_POSITIONS: ConnectedPosition[] = [
-  { originX: 'start', originY: 'bottom', overlayX: 'start', overlayY: 'top', offsetY: 6 },
-  { originX: 'start', originY: 'top', overlayX: 'start', overlayY: 'bottom', offsetY: -6 },
-  { originX: 'end', originY: 'bottom', overlayX: 'end', overlayY: 'top', offsetY: 6 },
-];
 
 /** How many names a quiet line shows before it counts the rest (`+N`). */
 const QUIET_VISIBLE = 3;
@@ -36,7 +29,7 @@ const QUIET_VISIBLE = 3;
 @Component({
   selector: 'app-topic-row',
   standalone: true,
-  imports: [CdkConnectedOverlay, CdkOverlayOrigin, RouterLink, ButtonComponent, NostosIconComponent, TopicChipComponent, TopicPickerPopoverComponent],
+  imports: [RouterLink, ButtonComponent, NostosIconComponent, TopicChipComponent, TopicPickerPopoverComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'topic-row', role: 'group', 'aria-label': 'Topics' },
   template: `
@@ -96,8 +89,7 @@ const QUIET_VISIBLE = 3;
       type="button"
       class="topic-row-add"
       [class.is-first]="names().length === 0"
-      cdkOverlayOrigin
-      #addOrigin="cdkOverlayOrigin"
+      #addOrigin
       [disabled]="disabled()"
       [attr.aria-expanded]="pickerOpen()"
       aria-haspopup="dialog"
@@ -106,16 +98,9 @@ const QUIET_VISIBLE = 3;
     >
       <nostos-icon name="plus" [size]="12" />{{ names().length === 0 ? 'Add a topic' : 'Topic' }}
     </button>
-    <ng-template
-      cdkConnectedOverlay
-      [cdkConnectedOverlayOrigin]="addOrigin"
-      [cdkConnectedOverlayOpen]="pickerOpen()"
-      [cdkConnectedOverlayPositions]="positions"
-      [cdkConnectedOverlayPush]="true"
-      (overlayOutsideClick)="closePicker()"
-      (detach)="closePicker()"
-    >
+    @if (pickerOpen()) {
       <app-topic-picker-popover
+        [origin]="addOrigin"
         [topics]="topics()"
         [exclude]="names()"
         [suggestions]="suggestions()"
@@ -125,7 +110,7 @@ const QUIET_VISIBLE = 3;
         (closed)="closePicker()"
         (suggestionRetry)="suggestionRetry.emit()"
       />
-    </ng-template>
+    }
     }
     @if (quiet() && names().length > 0) {
     <button
@@ -329,7 +314,6 @@ export class TopicRowComponent {
   /** Try again in the picker's failure state: ask the same note again. */
   readonly suggestionRetry = output<void>();
 
-  protected readonly positions = PICKER_POSITIONS;
   readonly pickerOpen = signal(false);
   /** The quiet line was tapped: show its editable pill row, in place. */
   readonly controlsOpen = signal(false);

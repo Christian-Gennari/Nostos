@@ -11,11 +11,11 @@ import {
   signal,
   untracked,
   viewChild,
+  ViewChild,
 } from '@angular/core';
 import { TopicChipComponent } from '../ui/topic-chip/topic-chip.component';
 import { toSignal, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { CdkConnectedOverlay, CdkOverlayOrigin, type ConnectedPosition } from '@angular/cdk/overlay';
 
 import type { NoteBookFacet, NoteOrder, NoteSearchHit } from '../core/dtos/note.dtos';
 import { NotesService, type NoteBrowseFilter } from '../core/services/notes.service';
@@ -78,12 +78,6 @@ const PAGE_SIZE = 25;
 const SEARCH_DEBOUNCE_MS = 250;
 const RELATED_SHOWN = 6;
 
-
-const SELECTION_PICKER_POSITIONS: ConnectedPosition[] = [
-  { originX: 'start', originY: 'top', overlayX: 'start', overlayY: 'bottom', offsetY: -8 },
-  { originX: 'start', originY: 'bottom', overlayX: 'start', overlayY: 'top', offsetY: 8 },
-];
-
 /**
  * One list of notes: All notes, Passages, Unsorted, or a topic. The list
  * column owns its 56px header, search + book toolbar row, optional topic
@@ -97,8 +91,6 @@ const SELECTION_PICKER_POSITIONS: ConnectedPosition[] = [
   imports: [
     SearchFieldComponent,
     RouterLink,
-    CdkConnectedOverlay,
-    CdkOverlayOrigin,
     ...NOSTOS_MENU,
     ButtonComponent,
     ChipComponent,
@@ -216,7 +208,6 @@ export class BrainListPage {
   readonly selecting = signal(false);
   readonly selected = signal<ReadonlySet<string>>(new Set());
   readonly selectionPickerOpen = signal(false);
-  readonly selectionPickerPositions = SELECTION_PICKER_POSITIONS;
 
   // The selected note in the wide pane. It is in the URL (`?note=`), so a
   // reload, Back and a shared link restore the same note in the same list.
@@ -270,6 +261,8 @@ export class BrainListPage {
   private readonly scroller = viewChild<ElementRef<HTMLElement>>('scroller');
   private readonly listScroller = viewChild<ElementRef<HTMLElement>>('list');
   private readonly detailPane = viewChild<ElementRef<HTMLElement>>('detailPane');
+  /** The selection bar's Add topic trigger, a ButtonComponent on a native button. */
+  @ViewChild('selectionTrigger', { read: ElementRef }) protected selectionOriginEl?: ElementRef<HTMLElement>;
   private seq = 0;
   private booksSeq = 0;
   private booksKey: string | null = null;
