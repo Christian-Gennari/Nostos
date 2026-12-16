@@ -17,12 +17,12 @@ export default function (s) {
     wrap.classList.add('stacked'); wrap.style.overflow = 'visible'; wrap.style.background = 'transparent'; wrap.style.boxShadow = 'none';
     const cover = wrap.querySelector('nostos-book-cover');
     const img = cover.querySelector('img'); img.src = cov(top); img.style.filter = 'none';
-    cover.style.cssText += `position:absolute;left:0;top:${n * step}px;width:calc(100% - ${n * step}px);height:calc(100% - ${n * step}px);border-radius:8px;overflow:hidden;z-index:1;box-shadow:-1px 1px 0 rgba(0,0,0,.28);`;
-    wrap.style.filter = 'drop-shadow(0 6px 12px rgba(0,0,0,.22))';
+    cover.style.cssText += `position:absolute;left:0;top:${n * step}px;width:calc(100% - ${n * step}px);height:calc(100% - ${n * step}px);border-radius:8px;overflow:hidden;z-index:1;box-shadow:none;border:1px solid var(--border-color);box-sizing:border-box;`;
+    wrap.style.filter = `drop-shadow(${getComputedStyle(wrap).getPropertyValue('--cover-shadow').trim()})`;
     order.slice(1).forEach((id, i) => {
       const k = i + 1;
       const back = document.createElement('div');
-      back.style.cssText = `position:absolute;left:${k * step}px;top:${(n - k) * step}px;width:calc(100% - ${n * step}px);height:calc(100% - ${n * step}px);border-radius:8px;background:url(${cov(id)}) center/cover;filter:brightness(${1 - 0.18 * k});z-index:${-k + 1 - 1};box-shadow:-1px 1px 0 rgba(0,0,0,.28);`;
+      back.style.cssText = `position:absolute;left:${k * step}px;top:${(n - k) * step}px;width:calc(100% - ${n * step}px);height:calc(100% - ${n * step}px);border-radius:8px;background:url(${cov(id)}) center/cover;filter:brightness(${1 - 0.08 * k});z-index:${-k + 1 - 1};box-shadow:none;border:1px solid var(--border-color);box-sizing:border-box;`;
       back.style.zIndex = String(1 - k);
       wrap.prepend(back);
     });
