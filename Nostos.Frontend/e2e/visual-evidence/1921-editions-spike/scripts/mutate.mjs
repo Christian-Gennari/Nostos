@@ -40,7 +40,20 @@ export default function (s) {
     $('.hero-eyebrow').textContent = 'Book · 3 editions';
     $('.book-subtitle')?.remove();
     $('.hero-contributors')?.remove();
-    document.querySelectorAll('.hero-art img, .cover-card img').forEach((i) => { i.src = BOOK_COVER; });
+    // Cover stack: the active edition on top, the others peek out behind it.
+    const ids = s.ids; const active = { paper: ids.paper, audio: ids.audio, epub: ids.epub }[s.edition];
+    const others = [ids.epub, ids.audio, ids.paper].filter((i) => i !== active);
+    const cc = $('.cover-card'); const frame = $('.cover-frame', cc);
+    const step = s.w < 600 ? 9 : 14; const n = others.length;
+    cc.style.position = 'relative';
+    frame.style.cssText += `width:calc(100% - ${n * step}px);margin-top:${n * step}px;position:relative;z-index:2;box-shadow:-1px 1px 0 rgba(0,0,0,.3);`;
+    cc.style.filter = 'drop-shadow(0 14px 24px rgba(0,0,0,.28))'; cc.style.boxShadow = 'none';
+    others.forEach((id, i) => {
+      const k = i + 1; const b = document.createElement('div');
+      b.title = 'Switch to this edition';
+      b.style.cssText = `position:absolute;left:${k * step}px;top:${(n - k) * step}px;width:calc(100% - ${n * step}px);aspect-ratio:2/3;border-radius:8px;background:url(/api/books/${id}/cover/thumbnail?width=640) center/cover;filter:brightness(${1 - 0.2 * k});z-index:${2 - k};box-shadow:-1px 1px 0 rgba(0,0,0,.3);cursor:pointer;`;
+      cc.prepend(b);
+    });
     withSynopsis();
     // Rail: About the book + This edition.
     const card = $('.details-card');
@@ -57,14 +70,11 @@ export default function (s) {
     // This edition card.
     const t = $('.details-title', ed); t.textContent = 'This edition';
     const head = mk('div', null, null, t, 'display:flex;gap:12px;align-items:flex-start;margin:4px 0 16px;');
-    const img = mk('img', null, null, t, 'width:56px;height:84px;object-fit:cover;border-radius:4px;box-shadow:0 2px 8px rgba(0,0,0,.25);flex:none;'); img.src = ED.cover;
     const txt = mk('div', null, null, t, 'display:flex;flex-direction:column;gap:3px;min-width:0;');
     txt.append(mk('strong', null, ED.label, t, 'font-size:14px;'));
     if (ED.sub) txt.append(mk('span', null, ED.sub, t, 'font-size:13px;opacity:.75;'));
     txt.append(mk('span', null, ED.contrib, t, 'font-size:13px;opacity:.75;'));
-    const use = mk('button', null, 'Use this cover for the book', t, `all:unset;cursor:pointer;font-size:12px;color:${accent};margin-top:4px;`);
-    txt.append(use);
-    head.append(img, txt); t.after(head);
+    head.append(txt); t.after(head);
     if (ED.about) {
       const about = mk('div', null, null, t, 'margin-top:16px;padding-top:14px;border-top:1px solid var(--border-color, rgba(127,127,127,.25));');
       about.append(mk('span', 'details-title', 'About this edition', t, 'display:block;margin-bottom:8px;'));

@@ -16,7 +16,7 @@ for (const s of specs) {
   if (mutate) { await page.evaluate(mutate, s); await page.waitForTimeout(400); }
   // Scroll body of the dialog to top and enlarge viewport to show the whole form.
   const h = await page.evaluate(() => Math.max(...[...document.querySelectorAll('dialog *')].map(e => e.scrollHeight)));
-  await page.setViewportSize({ width: s.w, height: Math.min(h + 260, 3200) }); await page.waitForTimeout(500);
+  if (!s.fixedH) await page.setViewportSize({ width: s.w, height: Math.min(h + 260, 3200) }); await page.waitForTimeout(500);
   await page.screenshot({ path: `${out}/${s.name}.png` });
   await ctx.close();
 }

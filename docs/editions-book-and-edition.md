@@ -4,7 +4,7 @@ Spike for [#1921](https://github.com/Christian-Gennari/Nostos/issues/1921).
 Follows [#1256](https://github.com/Christian-Gennari/Nostos/issues/1256),
 which moved what you *say* about a book (rating, favourite, review, status,
 notes feed) onto the work. This spike covers what *describes* the book: title,
-description, genres, series, cover, and the per-copy facts.
+description, genres, series, covers, the Edit book dialog, and the per-copy facts.
 
 **Status:** Decided. Option B below. Implementation is split into the issues
 listed at the end.
@@ -80,7 +80,7 @@ What this says:
 | Genres | Publisher, place of publication, published date |
 | Series and volume | ISBN / ASIN, page count / duration |
 | First published (new, optional) | Translator, editor, narrator, language |
-| The book's cover (Library card, hero) | The edition's own cover |
+| | Cover: each edition keeps its own. The covers are shown as a stack (below) |
 | Rating, favourite, review, notes feed (done in #1300/#1301) | Edition rating/review exceptions (done), collections (per edition by decision) |
 
 Translator sits with the edition on purpose: Jowett and Lee are two different
@@ -119,14 +119,10 @@ action strip (Read / Listen / page counter).
 | --- | --- | --- |
 | ![](../Nostos.Frontend/e2e/visual-evidence/1921-editions-spike/optB-paper-desktop-light.png) | ![](../Nostos.Frontend/e2e/visual-evidence/1921-editions-spike/optB-paper-phone-light.png) | ![](../Nostos.Frontend/e2e/visual-evidence/1921-editions-spike/optB-audio-phone-dark.png) |
 
-Edit book gets the same two sections:
-
-| Before | Option B |
-| --- | --- |
-| ![](../Nostos.Frontend/e2e/visual-evidence/1921-editions-spike/before-edit-paper-desktop-dark.png) | ![](../Nostos.Frontend/e2e/visual-evidence/1921-editions-spike/optB-edit-paper-desktop-dark.png) |
-
-- The hero, cover, synopsis, genres, series, rating and notes are identical on
-  all three edition pages.
+- The title, synopsis, genres, series, rating and notes are identical on all
+  three edition pages.
+- The covers are a stack: the edition you are on is in front, the others show
+  behind it (see "Covers" below).
 - The audiobook's own blurb is kept and shown as "About this edition" under
   the edition block, not lost and not in the synopsis.
 - The paper copy's "Second edition, revised" and "Translated by Desmond Lee"
@@ -152,19 +148,55 @@ It also matches the decision already taken for rating and review (the book's
 value on the work, the edition's own value as an exception), so the API and
 the mental model stay one shape.
 
+## Edit book
+
+The dialog today (`add-book-modal` in edit mode, `add-book-metadata-form`)
+shows 19 controls in five groups on one long scroll, plus a "Library record /
+Edit metadata" card that says nothing. Every empty field is an empty input:
+for the paper Republic, 8 of the 19 are empty. "Book type" is shown but
+disabled in edit mode. Two labels carry "(Harvard)", a citation-style detail.
+It has no idea of editions, so a description typed here goes to one copy.
+
+The redesign, for edit mode only (Add book keeps its own flow):
+
+1. **Two tabs: "The book" (all 3 editions) and "This edition" (Paper · 2nd
+   edition).** Each tab is short, and the label says where a change goes. A
+   single-edition book has no tabs: one list, book fields first.
+2. **Only filled fields are inputs.** Empty optional fields are an "Add a
+   detail" row of chips; a chip turns into its input. The paper copy's edition
+   tab shows 7 inputs instead of 12.
+3. **Fields by format.** Narrator, duration and ASIN only for an audiobook;
+   page count and ISBN not for one.
+4. **The cover and the lookup sit with the edition**: the thumbnail with
+   "Change cover", and "Fill in from ISBN" (a lookup fills empty fields and
+   shows what it changed; it never overwrites a book field the reader wrote).
+5. **Removed:** the "Library record" card, the disabled "Book type" (the tab
+   says the format), the "(Harvard)" notes, and the review. The review is what
+   you say about the book, like the stars, so it is written in place on the
+   book page ("Write a review" under the stars, the existing "My review" block
+   becomes editable).
+
+| Before (desktop) | The book tab | This edition tab |
+| --- | --- | --- |
+| ![](../Nostos.Frontend/e2e/visual-evidence/1921-editions-spike/before-edit-paper-desktop-dark.png) | ![](../Nostos.Frontend/e2e/visual-evidence/1921-editions-spike/edit2-book-desktop-dark.png) | ![](../Nostos.Frontend/e2e/visual-evidence/1921-editions-spike/edit2-edition-desktop-dark.png) |
+
+| Before (phone) | The book tab | This edition tab |
+| --- | --- | --- |
+| ![](../Nostos.Frontend/e2e/visual-evidence/1921-editions-spike/before-edit-paper-phone-light.png) | ![](../Nostos.Frontend/e2e/visual-evidence/1921-editions-spike/edit2-book-phone-light.png) | ![](../Nostos.Frontend/e2e/visual-evidence/1921-editions-spike/edit2-edition-phone-light.png) |
+
 ## The model for B
 
 ### Storage
 
 New nullable columns on `WorkModel`: `Subtitle`, `Description`, `Categories`,
-`Series`, `VolumeNumber`, `FirstPublished`, `CoverBookId` (an edition of the
-work, `SET NULL` on delete). `Title` and `Author` already exist.
+`Series`, `VolumeNumber`, `FirstPublished`. `Title` and `Author` already
+exist. Covers stay on the editions.
 
 The edition columns stay as they are. Nothing is deleted or moved, so the
 migration is `AddColumn` only: no backfill, no guard table, and `Down()` drops
 columns that held only values the reader typed after the upgrade (the edition
 values they would fall back to are still there). The Cloud PostgreSQL
-migration is the same five `ADD COLUMN`s.
+migration is the same six `ADD COLUMN`s.
 
 ### Reading: one resolver
 
@@ -191,9 +223,12 @@ As with `Rating`/`EditionRating`, the existing `BookDto` fields become the
 (`BookDto` is a positional record):
 
 - `Description`, `Subtitle`, `Categories`, `Series`, `VolumeNumber`, `Title`,
-  `Author`, `CoverUrl`: the book's (resolved).
+  `Author`: the book's (resolved). `CoverUrl` stays the edition's.
 - Appended: `EditionDescription`, `EditionSubtitle`, `EditionTitle` (null when
-  the edition's equals the book's), `FirstPublished`, `EditionCoverUrl`.
+  the edition's equals the book's), `FirstPublished`.
+- For the stack: append `CoverVersion` to `EditionSummaryDto` (null when the
+  edition has no cover). The summary has the id but no cover facts today, so
+  a client cannot tell a missing cover from a present one or cache it.
 
 Writes follow the same rule. In an update, `Description`, `Subtitle`,
 `Categories`, `Series`, `VolumeNumber`, `Title`, `Author` write the work;
@@ -208,13 +243,47 @@ present bug: `Work.Title` is written only when a work is created, so after a
 rename it no longer names the book (it is used only for grouping keys today,
 which is why nobody saw it).
 
-### Cover
+### Covers: a stack, the active edition in front
 
-`CoverBookId` null keeps today's behaviour (the Library card and hero use the
-work's primary edition). "Use this cover for the book" in "This edition" sets
-it. The hero and the big cover on the book page always show the book's cover,
-so switching never swaps them; the edition's own cover is the thumbnail in
-"This edition".
+There is no single "book cover" to choose. Each edition keeps its own cover,
+and a book with several editions shows them as a **stack**: the edition in
+front, the others offset behind it so a strip of each real cover shows. One
+picture then says both "this is the copy you are on" and "there are more".
+
+**Book page.** The cover in front is the edition you are on; the blurred hero
+art follows it. Switching edition moves the chosen cover to the front (a View
+Transition, with a plain swap under `prefers-reduced-motion`). Clicking a
+cover behind the front one switches to that edition, the same as the pill.
+
+**Library.** Today the format glyphs appear only on hover, so at rest a book
+with three editions looks the same as a book with one. The card becomes the
+same stack, at rest: front is the edition the Library already chooses (the
+most recently read, `SelectPrimaryEdition`), so the card shows what you are
+reading. The format glyphs keep their meaning and gain one: hovering a glyph
+brings that edition's cover to the front of the card, and clicking it opens
+that edition. On touch, a tap on a glyph opens that edition. The list view
+uses the same stack at thumbnail size.
+
+| Library before | Library with stacks |
+| --- | --- |
+| ![](../Nostos.Frontend/e2e/visual-evidence/1921-editions-spike/before-library-desktop-dark.png) | ![](../Nostos.Frontend/e2e/visual-evidence/1921-editions-spike/stack-library-desktop-dark.png) |
+
+| Hover on the audiobook glyph | Light | Phone, before | Phone, stacks |
+| --- | --- | --- | --- |
+| ![](../Nostos.Frontend/e2e/visual-evidence/1921-editions-spike/stack-library-hover-desktop-dark.png) | ![](../Nostos.Frontend/e2e/visual-evidence/1921-editions-spike/stack-library-desktop-light.png) | ![](../Nostos.Frontend/e2e/visual-evidence/1921-editions-spike/before-library-phone-light.png) | ![](../Nostos.Frontend/e2e/visual-evidence/1921-editions-spike/stack-library-phone-light.png) |
+
+Rules for the stack, so it stays quiet:
+
+- At most three covers show (front plus two). A fourth and later edition shows
+  in the glyphs, not in the stack.
+- **One shadow for the whole stack** (`filter: drop-shadow` on the group
+  follows the union outline). The covers behind have no shadow of their own,
+  only a 1px edge line and a little less brightness; per-cover shadows stack
+  into dark halos.
+- The offset is fixed (8px per step in the grid, 5px on phone, 14px on the
+  book page), up and to the right, so every card keeps its footprint and the
+  grid stays aligned.
+- A single-edition book is drawn exactly as today.
 
 ### Grouping and splitting
 
@@ -256,19 +325,21 @@ Each is one PR, in this order:
 1. [#1922](https://github.com/Christian-Gennari/Nostos/issues/1922) Backend: book details on the work (columns, resolver, `BookDto` and update
    semantics, title propagation, export/backup, changeset, OPDS, audiobook
    package, MCP). Includes the PostgreSQL migration note for Cloud.
-2. [#1923](https://github.com/Christian-Gennari/Nostos/issues/1923) Book page: "About the book" / "This edition", hero from the book, "About
-   this edition", same-page switch, phone order.
-3. [#1924](https://github.com/Christian-Gennari/Nostos/issues/1924) Edit book: "The book" and "This edition" sections, "About this edition"
-   field.
-4. [#1925](https://github.com/Christian-Gennari/Nostos/issues/1925) Book cover choice: "Use this cover for the book", Library/Brain/Studio use
-   the book's cover.
+2. [#1923](https://github.com/Christian-Gennari/Nostos/issues/1923) Book page: "About the book" / "This edition", cover stack with
+   the active edition in front, "About this edition", same-page switch, phone
+   order.
+3. [#1924](https://github.com/Christian-Gennari/Nostos/issues/1924) Edit book: two tabs, only filled fields, "Add a detail" chips,
+   fields by format, review written on the page.
+4. [#1925](https://github.com/Christian-Gennari/Nostos/issues/1925) Cover stacks in the Library grid and list, glyph hover brings an
+   edition's cover to the front.
 5. [#1926](https://github.com/Christian-Gennari/Nostos/issues/1926) Metadata lookups fill book fields only when empty; `FirstPublished` from
    the Open Library work record.
 
 ## How the mockups were made
 
 The mockups are the real production build on a throwaway backend
-(`e2e/support/launch-fixture.mjs`), seeded with `scripts/seed.py` in the
-evidence folder, with the page rearranged in the browser by `mutate.mjs` /
-`mutate-modal.mjs` before the screenshot. They show layout and content, not
-final styling. Before shots are unmodified `main` (d043bc7b).
+(`e2e/support/launch-fixture.mjs`), seeded with `scripts/seed.py` and `scripts/seed2.py` in the
+evidence folder, with the page rearranged in the browser by `mutate.mjs`
+(book page), `mutate-lib.mjs` (Library) and `mutate-modal2.mjs` (Edit book)
+before the screenshot. They show layout and content, not
+final styling or motion. Before shots are unmodified `main` (d043bc7b).
