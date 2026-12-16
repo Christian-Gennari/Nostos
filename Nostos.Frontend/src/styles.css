@@ -2916,11 +2916,43 @@ app-assistant {
 /* ------------------------------
    OVERLAY SURFACE: nostos-menu and nostos-settings-popover
 ------------------------------ */
-/* One floating surface, two guests. The menu and the settings panel render in
-   the CDK overlay, so these rules are global. `.nostos-surface` is the box
-   (border, corner, shadow, entrance); at phone width the overlay pane is
-   `.nostos-sheet-pane` and the same box becomes a sheet along the bottom edge
-   with a grab handle. Each component owns only what is inside the box. */
+/* One floating surface, two guests. The menu and the settings panel render as
+   native popovers in the browser top layer, so these rules are global.
+   `.nostos-popover` is the transparent wrapper that carries `popover` and is
+   positioned by CSS Anchor Positioning (or the JS viewport fallback). At phone
+   width the same wrapper is `.nostos-sheet-pane` and becomes a sheet along the
+   bottom edge; `.nostos-surface` is the box (border, corner, shadow, entrance)
+   with a grab handle on the sheet. Each component owns only what is inside. */
+.nostos-popover {
+  position: fixed;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  overflow: visible;
+}
+
+@supports (position-area: block-end) {
+  [popover].nostos-popover {
+    inset: auto;
+  }
+}
+
+/* Without the Popover API (old engines) a [popover] element can be hidden by
+   the UA sheet; our fallback opens it explicitly (and JS sets an inline
+   display only when a computed-style check still sees it as hidden). */
+.nostos-popover.nostos-popover--fallback-open {
+  display: block;
+}
+
+.nostos-popover.nostos-popover--fallback-open.nostos-sheet-pane {
+  display: flex;
+}
+
 .nostos-surface {
   box-sizing: border-box;
   background: var(--bg-surface);
@@ -2952,6 +2984,19 @@ app-assistant {
   flex-direction: column;
   width: 100%;
   max-height: 72dvh;
+}
+
+/* A native popover used as the phone sheet: flush to the bottom edge, full
+   width, above the page in the top layer. */
+[popover].nostos-popover.nostos-sheet-pane {
+  inset: auto 0 0 0;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
 }
 
 .nostos-sheet-pane > .nostos-surface {

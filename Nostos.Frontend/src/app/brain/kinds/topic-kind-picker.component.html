@@ -70,7 +70,7 @@
             [value]="draftName()"
             [disabled]="busy()"
             (input)="draftName.set($any($event.target).value)"
-            (keydown.escape)="cancelCreating(); $event.stopPropagation()"
+            (keydown.escape)="cancelCreating(); $event.preventDefault(); $event.stopPropagation()"
           />
           <div class="kind-create-actions">
             <button appButton variant="primary" size="sm" type="submit" [busy]="busy()" [disabled]="busy()">

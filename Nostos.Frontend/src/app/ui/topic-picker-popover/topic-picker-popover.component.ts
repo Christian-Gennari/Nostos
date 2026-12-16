@@ -1,21 +1,21 @@
-import { Overlay, OverlayRef } from '@angular/cdk/overlay';
-import { TemplatePortal } from '@angular/cdk/portal';
+import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import {
   AfterViewInit,
   ChangeDetectionStrategy,
   Component,
   ElementRef,
   OnDestroy,
-  TemplateRef,
-  ViewContainerRef,
   computed,
   inject,
   input,
   output,
   signal,
-  viewChild,
 } from '@angular/core';
-import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
+import {
+  AnchoredPopoverDirective,
+  type PopoverDismissReason,
+  type PopoverPlacement,
+} from '../anchored-popover/anchored-popover';
 import { isPhoneViewport } from '../breakpoints';
 import { ButtonComponent } from '../button/button.component';
 import { IconButtonComponent } from '../icon-button/icon-button.component';
@@ -27,6 +27,13 @@ import { TRY_AGAIN } from '../empty-state/empty-state.component';
 import { NO_TOPICS_MATCH, NO_TOPICS_YET, TopicOptionComponent } from '../topic-option/topic-option.component';
 import { hasTopic, newTopicName, rankTopicChoices, topicChoices } from '../note-item/note-item.helpers';
 import { NO_TOPIC_SUGGESTIONS, TOPIC_SUGGESTIONS_FAILED } from './topic-suggestion-copy';
+
+/** Placement under/over the trigger, flipping and clamping at the edges. */
+const PLACEMENTS: readonly PopoverPlacement[] = [
+  { side: 'bottom', align: 'start', gap: 6 },
+  { side: 'top', align: 'start', gap: 6 },
+  { side: 'bottom', align: 'end', gap: 6 },
+];
 
 /**
  * Where AI topic suggestions are; `off` hides the group entirely. `empty` is a
@@ -49,16 +56,16 @@ let nextPickerId = 0;
  * them, are a quiet group under the matches.
  *
  * It is a listbox driven from its own text field (focus stays in the field,
- * the active option is announced through aria-activedescendant), shown in an
- * overlay the caller positions. At phone width it is a sheet instead (the same
- * approach as the “Link a topic” dialog): a popover under the field would sit
- * behind the soft keyboard, so the field goes to the top and the list scrolls
- * in the space above the keyboard.
+ * the active option is announced through aria-activedescendant). On a wide
+ * viewport it is a native `popover="auto"` anchored to its trigger (top layer
+ * + CSS Anchor Positioning when supported); at phone width it is a modal sheet
+ * instead: a popover under the field would sit behind the soft keyboard, so
+ * the field goes to the top and the list scrolls in the space above it.
  */
 @Component({
   selector: 'app-topic-picker-popover',
   standalone: true,
-  imports: [NgTemplateOutlet, NostosIconComponent, InputDirective, TopicOptionComponent, ModalShell, IconButtonComponent, ButtonComponent],
+  imports: [NgTemplateOutlet, NostosIconComponent, InputDirective, TopicOptionComponent, ModalShell, IconButtonComponent, ButtonComponent, AnchoredPopoverDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ng-template #fieldTpl>
@@ -132,11 +139,7 @@ let nextPickerId = 0;
       }
     </ng-template>
 
-    <!-- The sheet is attached to its own overlay (see openSheet), not rendered
-         here: this host sits in the caller's connected overlay, whose pane is
-         positioned with a transform, and a transformed ancestor turns the
-         shell's fixed backdrop into a zero-width box inside that pane. -->
-    <ng-template #sheetTpl>
+    @if (sheet) {
       <app-modal-shell
         [isOpen]="true"
         variant="sheet"
@@ -164,12 +167,19 @@ let nextPickerId = 0;
         </div>
         <ng-container [ngTemplateOutlet]="listTpl"></ng-container>
       </app-modal-shell>
-    </ng-template>
-
-    @if (!sheet) {
-      <div class="picker" role="dialog" [attr.aria-label]="label()">
-        <ng-container [ngTemplateOutlet]="fieldTpl"></ng-container>
-        <ng-container [ngTemplateOutlet]="listTpl"></ng-container>
+    } @else {
+      <div
+        class="nostos-popover nostos-topic-picker-pane"
+        popover="auto"
+        appAnchoredPopover
+        [anchor]="resolvedOrigin()"
+        [placements]="placements"
+        (dismissed)="onPopoverDismiss($event)"
+      >
+        <div class="picker" role="dialog" [attr.aria-label]="label()">
+          <ng-container [ngTemplateOutlet]="fieldTpl"></ng-container>
+          <ng-container [ngTemplateOutlet]="listTpl"></ng-container>
+        </div>
       </div>
     }
   `,
@@ -278,6 +288,8 @@ export class TopicPickerPopoverComponent implements AfterViewInit, OnDestroy {
   readonly suggestionState = input<TopicSuggestionState>('off');
   readonly label = input('Add a topic');
   readonly placeholder = input('Find or create a topic…');
+  /** The control that opened the picker: anchors the popover and gets focus back. */
+  readonly origin = input<HTMLElement | null>(null);
 
   readonly chosen = output<string>();
   readonly closed = output<void>();
@@ -295,15 +307,21 @@ export class TopicPickerPopoverComponent implements AfterViewInit, OnDestroy {
 
   /** Phone width: a sheet, not a popover. Fixed for the life of the picker. */
   readonly sheet = isPhoneViewport();
+  protected readonly placements = PLACEMENTS;
 
   readonly query = signal('');
   readonly active = signal(0);
 
-  private readonly sheetTpl = viewChild.required<TemplateRef<unknown>>('sheetTpl');
-  private readonly overlay = inject(Overlay);
-  private readonly viewContainer = inject(ViewContainerRef);
-  private sheetRef: OverlayRef | null = null;
+  private readonly document = inject(DOCUMENT);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  /** What had focus when the picker opened, when no explicit origin was given. */
+  private readonly initialOrigin = (() => {
+    const active = this.document.activeElement;
+    return active instanceof HTMLElement && active !== this.document.body ? active : null;
+  })();
+  private opener: HTMLElement | null = null;
   private destroyed = false;
+  protected readonly resolvedOrigin = computed(() => this.origin() ?? this.initialOrigin);
 
   /** Every topic folded for matching once per list, not once per keystroke. */
   private readonly choices = computed(() => topicChoices(this.topics()));
@@ -327,53 +345,29 @@ export class TopicPickerPopoverComponent implements AfterViewInit, OnDestroy {
 
   readonly activeId = computed(() => (this.options().length ? this.optionId(this.active()) : null));
 
-  private readonly document = inject(DOCUMENT);
-  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
-
-  /** What had focus when the picker opened: the control that asked for it. */
-  private origin: HTMLElement | null = null;
-
   ngAfterViewInit(): void {
-    const active = this.document.activeElement;
-    this.origin = active instanceof HTMLElement && active !== this.document.body ? active : null;
-    // After the caller's overlay has finished attaching: it registers with the
-    // outside-click dispatcher last, and the overlay on top of that stack is the
-    // one that must hold presses inside the sheet (see openSheet).
+    this.opener = this.resolvedOrigin();
     queueMicrotask(() => {
       if (this.destroyed) return;
-      if (this.sheet) this.openSheet();
       this.document.getElementById(this.inputId)?.focus();
     });
   }
 
-  /** The phone sheet, on a global overlay of its own (no transformed ancestor). */
-  private openSheet(): void {
-    const ref = this.overlay.create({
-      positionStrategy: this.overlay.position().global(),
-      scrollStrategy: this.overlay.scrollStrategies.noop(),
-    });
-    // The caller's connected overlay closes on a press outside itself. A press
-    // inside this sheet is outside that one, unless this overlay claims it:
-    // the dispatcher stops at the first overlay holding the press.
-    ref.outsidePointerEvents().subscribe();
-    ref.attach(new TemplatePortal(this.sheetTpl(), this.viewContainer));
-    this.sheetRef = ref;
-  }
-
   ngOnDestroy(): void {
     this.destroyed = true;
-    const sheet = this.sheetRef?.overlayElement;
-    this.sheetRef?.dispose();
-    this.sheetRef = null;
     // Closing hands focus back to the opener, unless the user already moved it
     // somewhere else on purpose (focus is then outside the picker).
-    const origin = this.origin;
-    this.origin = null;
+    const origin = this.opener ?? this.resolvedOrigin();
+    this.opener = null;
     if (!origin?.isConnected) return;
     const active = this.document.activeElement;
-    if (!active || active === this.document.body || this.host.nativeElement.contains(active) || sheet?.contains(active)) {
+    if (!active || active === this.document.body || this.host.nativeElement.contains(active)) {
       origin.focus({ preventScroll: true });
     }
+  }
+
+  protected onPopoverDismiss(_reason: PopoverDismissReason): void {
+    this.closed.emit();
   }
 
   optionId(index: number): string {

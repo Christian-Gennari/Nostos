@@ -221,7 +221,8 @@ test.describe('Topic suggestion outcomes (#1665)', () => {
         await expect(selected).toContainText('A noble lie that holds the city together.');
         await selected.getByTestId('topic-row-add').click();
         const picker = page.locator('app-topic-picker-popover');
-        await expect(picker).toBeVisible();
+        // The host only wraps the top-layer popover (fixed, so no host box of its own).
+        await expect(picker.locator('.nostos-topic-picker-pane')).toBeVisible();
         if (state === 'ready') {
           await expect(picker.locator('.picker-group', { hasText: 'Suggested' })).toBeVisible();
           // Suggestions follow the listed topics: scroll the list to them.

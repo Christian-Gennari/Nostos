@@ -45,7 +45,6 @@ import {
   MenuSeparatorDirective,
   MenuTriggerDirective,
 } from '../ui/menu/menu.component';
-import { CdkMenuTrigger } from '@angular/cdk/menu';
 import { PdfReader } from './pdf-reader/pdf-reader.component';
 import { EpubReader } from './epub-reader/epub-reader.component';
 import type { SelectionAnchor } from './selection-anchor';
@@ -665,7 +664,7 @@ export class ReaderShell implements OnInit, OnDestroy {
    * so the header stays four tools at every width instead of growing a button
    * per feature.
    */
-  @ViewChild('moreTrigger', { read: CdkMenuTrigger }) private moreTrigger?: CdkMenuTrigger;
+  @ViewChild('moreTrigger', { read: MenuTriggerDirective }) private moreTrigger?: MenuTriggerDirective;
   @ViewChild('moreTrigger', { read: ElementRef }) private moreButton?: ElementRef<HTMLButtonElement>;
   readonly moreOpen = signal(false);
 

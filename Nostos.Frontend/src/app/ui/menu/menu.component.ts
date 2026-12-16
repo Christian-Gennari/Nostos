@@ -3,46 +3,75 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 import {
-  CdkMenu,
-  CdkMenuGroup,
-  CdkMenuItem,
-  CdkMenuItemRadio,
-  CdkMenuTrigger,
-  MENU_SCROLL_STRATEGY,
-} from '@angular/cdk/menu';
-import {
-  Overlay,
-  type ConnectedPosition,
-  type FlexibleConnectedPositionStrategy,
-  type OverlayRef,
-  type ScrollStrategy,
-} from '@angular/cdk/overlay';
-import {
   ChangeDetectionStrategy,
   Component,
   Directive,
   ElementRef,
+  EmbeddedViewRef,
   Injector,
-  NgZone,
-  OnChanges,
+  InjectionToken,
+  OnDestroy,
+  TemplateRef,
+  ViewContainerRef,
   ViewEncapsulation,
   inject,
   input,
+  output,
+  signal,
 } from '@angular/core';
-import { take } from 'rxjs';
+import { DOCUMENT } from '@angular/common';
 import { NostosIconComponent } from '../icon/nostos-icon.component';
 import type { NostosIconName } from '../icon/nostos-icons';
 import { isPhoneViewport } from '../breakpoints';
+import {
+  AnchoredPopoverSession,
+  type PopoverCloseReason,
+  type PopoverPlacement,
+} from '../anchored-popover/anchored-popover';
 
 export type MenuItemTone = 'default' | 'danger';
+
+/** How a menu asks its trigger to close the popover. */
+export interface MenuPopoverHost {
+  closeFromMenu(reason: PopoverCloseReason): void;
+}
+
+/** Provided to the embedded menu template so `<nostos-menu>` can close itself. */
+export const MENU_POPOVER_HOST = new InjectionToken<MenuPopoverHost>('NOSTOS_MENU_POPOVER_HOST');
+
+const MENU_PLACEMENTS: readonly PopoverPlacement[] = [
+  { side: 'bottom', align: 'end', gap: 4 },
+  { side: 'top', align: 'end', gap: 4 },
+  { side: 'bottom', align: 'start', gap: 4 },
+  { side: 'top', align: 'start', gap: 4 },
+];
+
+const MENU_ITEM_SELECTOR = '.nostos-menu-item';
+
+function enabledMenuItems(root: ParentNode | null): HTMLElement[] {
+  if (!root) return [];
+  return Array.from(root.querySelectorAll<HTMLElement>(MENU_ITEM_SELECTOR)).filter(
+    (item) =>
+      item.getAttribute('aria-disabled') !== 'true' &&
+      !item.hasAttribute('disabled') &&
+      item.getAttribute('aria-hidden') !== 'true',
+  );
+}
+
+function menuItemLabel(item: HTMLElement): string {
+  const label = item.querySelector('.nostos-menu-item__label')?.textContent ?? item.textContent ?? '';
+  return label.trim().toLocaleLowerCase();
+}
 
 /**
  * Canonical action menu: the place for a row's secondary actions, so the row
  * itself can show one.
  *
- * Behaviour is the CDK's menu (overlay, arrow keys, type-ahead, Escape, focus
- * return, `role="menu"`); this file only gives it the Nostos surface and a
- * single import for call sites:
+ * The trigger opens a native `popover="auto"` in the top layer, anchored to
+ * the trigger with CSS Anchor Positioning when supported and a clamped
+ * viewport fallback otherwise. This file owns the surface, arrow-key and
+ * type-ahead navigation, Escape, focus return and `role="menu"`; one import for
+ * call sites:
  *
  *   <button appIconButton icon="dots-three" aria-label="More"
  *           [nostosMenuTriggerFor]="more"></button>
@@ -69,33 +98,102 @@ export type MenuItemTone = 'default' | 'danger';
   selector: 'nostos-menu',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  // The menu renders in the CDK overlay, outside any host element.
+  // The menu is mounted in the top layer at document level (or in a dialog).
   encapsulation: ViewEncapsulation.None,
-  hostDirectives: [CdkMenu],
-  host: { class: 'nostos-menu nostos-surface' },
+  host: {
+    class: 'nostos-menu nostos-surface',
+    role: 'menu',
+    '(keydown)': 'onKeydown($event)',
+    '(click)': 'onClick($event)',
+  },
   template: `<ng-content />`,
   styleUrl: './menu.component.css',
 })
-export class MenuComponent {}
+export class MenuComponent {
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly popoverHost = inject(MENU_POPOVER_HOST, { optional: true });
+
+  onKeydown(event: KeyboardEvent): void {
+    if (event.defaultPrevented) return;
+    const items = enabledMenuItems(this.host.nativeElement);
+    if (!items.length) return;
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const current = active ? items.indexOf(active) : -1;
+
+    switch (event.key) {
+      case 'ArrowDown':
+      case 'ArrowUp': {
+        event.preventDefault();
+        event.stopPropagation();
+        const step = event.key === 'ArrowDown' ? 1 : -1;
+        const next = current < 0 ? (step > 0 ? 0 : items.length - 1) : (current + step + items.length) % items.length;
+        items[next].focus();
+        return;
+      }
+      case 'Home':
+        event.preventDefault();
+        event.stopPropagation();
+        items[0].focus();
+        return;
+      case 'End':
+        event.preventDefault();
+        event.stopPropagation();
+        items[items.length - 1].focus();
+        return;
+      case 'Tab':
+        // Leaving the menu system: close and let Tab move from the trigger.
+        this.popoverHost?.closeFromMenu('tab');
+        return;
+      default:
+        break;
+    }
+
+    if (event.key.length !== 1 || event.key === ' ' || event.ctrlKey || event.metaKey || event.altKey) {
+      return;
+    }
+    const key = event.key.toLocaleLowerCase();
+    const start = current + 1;
+    for (let offset = 0; offset < items.length; offset += 1) {
+      const item = items[(start + offset) % items.length];
+      if (menuItemLabel(item).startsWith(key)) {
+        event.preventDefault();
+        event.stopPropagation();
+        item.focus();
+        return;
+      }
+    }
+  }
+
+  onClick(event: Event): void {
+    const target = event.target instanceof Element ? event.target : null;
+    const item = target?.closest<HTMLElement>(MENU_ITEM_SELECTOR);
+    if (!item || !this.host.nativeElement.contains(item)) return;
+    if (
+      item.getAttribute('aria-disabled') === 'true' ||
+      item.hasAttribute('disabled') ||
+      item.hasAttribute('nostosMenuStepItem')
+    ) {
+      return;
+    }
+    this.popoverHost?.closeFromMenu('action');
+  }
+}
 
 @Component({
   selector: 'button[nostosMenuItem], a[nostosMenuItem]',
   standalone: true,
   imports: [NostosIconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  hostDirectives: [
-    {
-      directive: CdkMenuItem,
-      inputs: ['cdkMenuItemDisabled: disabled'],
-      outputs: ['cdkMenuItemTriggered: triggered'],
-    },
-  ],
   host: {
     class: 'nostos-menu-item',
+    role: 'menuitem',
     '[attr.type]': 'isLink ? null : "button"',
+    '[attr.aria-disabled]': 'disabled() ? "true" : null',
+    '[attr.tabindex]': 'disabled() ? -1 : null',
     '[class.nostos-menu-item--danger]': "tone() === 'danger'",
     '[class.nostos-menu-item--with-hint]': '!!hint()',
     '[class.nostos-menu-item--with-trailing]': '!!trailingIcon()',
+    '(click)': 'onClick($event)',
   },
   template: `
     @if (icon(); as name) {
@@ -122,6 +220,17 @@ export class MenuItemComponent {
    * not say what each choice is for ("Editions": group or split editions).
    */
   readonly hint = input<string | null>(null);
+  readonly disabled = input(false);
+  readonly triggered = output<void>();
+
+  onClick(event: Event): void {
+    if (this.disabled()) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    this.triggered.emit();
+  }
 }
 
 /**
@@ -141,18 +250,16 @@ export class MenuItemComponent {
   standalone: true,
   imports: [NostosIconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  hostDirectives: [
-    {
-      directive: CdkMenuItemRadio,
-      inputs: ['cdkMenuItemDisabled: disabled'],
-      outputs: ['cdkMenuItemTriggered: triggered'],
-    },
-  ],
   host: {
     class: 'nostos-menu-item nostos-menu-item--radio',
+    role: 'menuitemradio',
     type: 'button',
+    '[attr.aria-checked]': 'checked() ? "true" : "false"',
+    '[attr.aria-disabled]': 'disabled() ? "true" : null',
+    '[attr.tabindex]': 'disabled() ? -1 : null',
     '[class.nostos-menu-item--checked]': 'checked()',
     '[class.nostos-menu-item--with-hint]': '!!hint()',
+    '(click)': 'onClick($event)',
   },
   template: `
     <span class="nostos-menu-item__check" aria-hidden="true">
@@ -166,14 +273,19 @@ export class MenuItemComponent {
     }
   `,
 })
-export class MenuItemRadioComponent implements OnChanges {
+export class MenuItemRadioComponent {
   readonly checked = input(false);
   readonly hint = input<string | null>(null);
-  private readonly radio = inject(CdkMenuItemRadio, { self: true });
+  readonly disabled = input(false);
+  readonly triggered = output<void>();
 
-  /** The caller's state is the truth; the CDK only reflects it as aria-checked. */
-  ngOnChanges(): void {
-    this.radio.checked = this.checked();
+  onClick(event: Event): void {
+    if (this.disabled()) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    this.triggered.emit();
   }
 }
 
@@ -181,8 +293,7 @@ export class MenuItemRadioComponent implements OnChanges {
 @Directive({
   selector: '[nostosMenuGroup]',
   standalone: true,
-  hostDirectives: [CdkMenuGroup],
-  host: { class: 'nostos-menu-group' },
+  host: { class: 'nostos-menu-group', role: 'group' },
 })
 export class MenuGroupDirective {}
 
@@ -208,189 +319,174 @@ export class MenuSectionLabelDirective {}
 @Directive({
   selector: '[nostosMenuTriggerFor]',
   standalone: true,
-  providers: [
-    {
-      provide: MENU_SCROLL_STRATEGY,
-      useFactory: () => {
-        const host: HTMLElement = inject(ElementRef).nativeElement;
-        const zone = inject(NgZone);
-        const injector = inject(Injector);
-        // Resolved lazily: the trigger is what injects this token.
-        const close = () => zone.run(() => injector.get(CdkMenuTrigger).close());
-        return () => new FollowAnyScrollStrategy(host, zone, close);
-      },
-    },
-  ],
-  hostDirectives: [
-    {
-      directive: CdkMenuTrigger,
-      inputs: ['cdkMenuTriggerFor: nostosMenuTriggerFor'],
-      outputs: ['cdkMenuOpened: menuOpened', 'cdkMenuClosed: menuClosed'],
-    },
-  ],
+  host: {
+    'aria-haspopup': 'menu',
+    '[attr.aria-expanded]': 'isOpen()',
+    '(click)': 'onClick($event)',
+    '(pointerdown)': 'onPointerDown()',
+    '(keydown)': 'onKeydown($event)',
+  },
 })
-export class MenuTriggerDirective {
-  constructor() {
-    // A "more" button sits at the trailing edge of its row, so the menu hangs
-    // from that edge and opens inward. The CDK falls through the list when a
-    // position would leave the viewport.
-    const trigger = inject(CdkMenuTrigger);
-    trigger.menuPosition = MENU_POSITIONS;
-    // On phone width the menu opens as a bottom sheet with a transparent
-    // backdrop so an outside tap dismisses the sheet instead of activating
-    // whatever sits behind it. First open creates the OverlayRef via
-    // `_getOverlayConfig`; subsequent opens reuse it, so we sync the config
-    // synchronously on `opened` right before `CdkMenuTrigger` attaches it.
-    const getOverlayConfig = trigger['_getOverlayConfig'].bind(trigger);
-    trigger['_getOverlayConfig'] = () => {
-      const config = getOverlayConfig();
-      if (isPhoneViewport()) {
-        config.hasBackdrop = true;
-        config.backdropClass = SHEET_BACKDROP_CLASS;
-      }
-      return config;
-    };
-    // The overlay exists only once the CDK has attached it, which is right
-    // after `opened` fires; a microtask later it is there, before the first
-    // paint. Every open decides again, because the overlay is kept between
-    // opens and the viewport may have changed.
-    const overlay = inject(Overlay);
-    trigger.opened.subscribe(() => {
-      const sheet = isPhoneViewport();
-      const existingRef: OverlayRef | null = trigger['overlayRef'];
-      if (existingRef) {
-        const config = existingRef.getConfig();
-        config.hasBackdrop = sheet;
-        config.backdropClass = sheet ? SHEET_BACKDROP_CLASS : '';
-      }
-      queueMicrotask(() => {
-        const ref: OverlayRef | null = trigger['overlayRef'];
-        if (!ref) return;
-        const pane = ref.overlayElement;
-        clearSnap(pane);
-        if (sheet) {
-          ref.updatePositionStrategy(overlay.position().global().bottom('0').centerHorizontally());
-          ref.addPanelClass(SHEET_PANE);
-          return;
-        }
-        ref.removePanelClass(SHEET_PANE);
-        const strategy: FlexibleConnectedPositionStrategy = trigger['_getOverlayPositionStrategy']();
-        // Completes when the strategy is replaced or the overlay is disposed.
-        strategy.positionChanges.subscribe(() => snapToWholePixels(pane));
-        ref.updatePositionStrategy(strategy);
-        snapToWholePixels(pane);
-        if (typeof ResizeObserver === 'undefined') return;
-        // A menu that grows while open (the account menu's plan chip) moves its
-        // free edge, so it is snapped again; the observer ends with the menu.
-        const resize = new ResizeObserver(() => snapToWholePixels(pane));
-        resize.observe(pane);
-        ref
-          .detachments()
-          .pipe(take(1))
-          .subscribe(() => resize.disconnect());
-      });
-    });
-  }
-}
+export class MenuTriggerDirective implements OnDestroy {
+  readonly nostosMenuTriggerFor = input.required<TemplateRef<unknown>>();
+  readonly menuOpened = output<void>();
+  readonly menuClosed = output<void>();
 
-/**
- * Moves a popover pane onto whole pixels.
- *
- * The CDK places the pane exactly at its trigger, so a trigger on a fractional
- * pixel (the dock is centred with `translateX(-50%)`) leaves the pane there
- * too. While the entrance animation runs, the surface is its own compositor
- * layer at that fractional spot; when it ends, the browser paints it into the
- * page snapped to the pixel grid, and the content jumps by a pixel. On whole
- * pixels both draw the same thing.
- *
- * The nudge is a margin on both sides of each axis: it moves the pane whichever
- * edge the chosen position pins (`left` or `right`, flex start or end), and the
- * CDK never writes margins. A `translate` would not do: a fractional transform
- * is not snapped either, so the jump stays.
- */
-function snapToWholePixels(pane: HTMLElement): void {
-  clearSnap(pane);
-  const rect = pane.getBoundingClientRect();
-  const dx = Math.round(rect.left) - rect.left;
-  const dy = Math.round(rect.top) - rect.top;
-  if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return;
-  pane.style.margin = `${dy}px ${-dx}px ${-dy}px ${dx}px`;
-}
+  readonly isOpen = signal(false);
 
-function clearSnap(pane: HTMLElement): void {
-  pane.style.margin = '';
-}
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly viewContainer = inject(ViewContainerRef);
+  private readonly injector = inject(Injector);
+  private readonly document = inject(DOCUMENT);
 
-/** The overlay pane of a menu opened as a bottom sheet (shared with the settings panel). */
-const SHEET_PANE = 'nostos-sheet-pane';
+  private session: AnchoredPopoverSession | null = null;
+  private wrapper: HTMLDivElement | null = null;
+  private embeddedView: EmbeddedViewRef<unknown> | null = null;
+  private triggerPointerClosing = false;
 
-/** Transparent CDK backdrop that catches outside taps on a phone sheet without dimming. */
-const SHEET_BACKDROP_CLASS = 'cdk-overlay-transparent-backdrop';
-
-const MENU_POSITIONS: ConnectedPosition[] = [
-  { originX: 'end', originY: 'bottom', overlayX: 'end', overlayY: 'top', offsetY: 4 },
-  { originX: 'end', originY: 'top', overlayX: 'end', overlayY: 'bottom', offsetY: -4 },
-  { originX: 'start', originY: 'bottom', overlayX: 'start', overlayY: 'top', offsetY: 4 },
-  { originX: 'start', originY: 'top', overlayX: 'start', overlayY: 'bottom', offsetY: -4 },
-];
-
-/**
- * Keeps an open menu attached to its trigger through any scroll.
- *
- * The CDK's own reposition strategy only hears the window and containers
- * registered as `cdkScrollable`. Pages here scroll inside their own container
- * (`.layout-content` on book detail), so the menu stayed pinned to the viewport
- * while its trigger scrolled away. A capturing listener on the document hears
- * every scroll, whichever element owns it. Once the trigger leaves the viewport
- * the menu closes rather than hanging from nothing.
- */
-class FollowAnyScrollStrategy implements ScrollStrategy {
-  private overlayRef: OverlayRef | null = null;
-  private frame = 0;
-
-  constructor(
-    private readonly trigger: HTMLElement,
-    private readonly zone: NgZone,
-    private readonly close: () => void,
-  ) {}
-
-  attach(overlayRef: OverlayRef): void {
-    this.overlayRef = overlayRef;
+  ngOnDestroy(): void {
+    const session = this.session;
+    this.session = null;
+    session?.closeSilently();
+    this.wrapper?.remove();
+    this.wrapper = null;
+    try {
+      this.embeddedView?.destroy();
+    } catch {
+      // The view may already be destroyed with its owner.
+    }
+    this.embeddedView = null;
   }
 
-  enable(): void {
-    this.zone.runOutsideAngular(() =>
-      document.addEventListener('scroll', this.onScroll, { capture: true, passive: true }),
-    );
+  /** Programmatic close (e.g. the reader opening another tool): returns focus. */
+  close(): void {
+    this.requestClose('trigger');
   }
 
-  disable(): void {
-    document.removeEventListener('scroll', this.onScroll, { capture: true });
-    cancelAnimationFrame(this.frame);
-    this.frame = 0;
+  protected onPointerDown(): void {
+    this.triggerPointerClosing = this.isOpen();
   }
 
-  detach(): void {
-    this.disable();
-    this.overlayRef = null;
-  }
-
-  private readonly onScroll = (event: Event): void => {
-    // Scrolling a long menu's own list is not the page moving under it.
-    const pane = this.overlayRef?.overlayElement;
-    if (pane && event.target instanceof Node && pane.contains(event.target)) return;
-    if (this.frame) return;
-    this.frame = requestAnimationFrame(() => {
-      this.frame = 0;
-      if (!this.overlayRef) return;
-      const rect = this.trigger.getBoundingClientRect();
-      if (rect.bottom < 0 || rect.top > window.innerHeight) {
-        this.close();
+  protected onClick(event: MouseEvent): void {
+    if (this.triggerPointerClosing) {
+      this.triggerPointerClosing = false;
+      if (this.isOpen()) {
+        this.requestClose('trigger');
         return;
       }
-      this.overlayRef.updatePosition();
+    }
+    if (this.isOpen()) {
+      this.requestClose('trigger');
+      return;
+    }
+    if (event.defaultPrevented) return;
+    this.openMenu('first');
+  }
+
+  protected onKeydown(event: KeyboardEvent): void {
+    if (event.defaultPrevented) return;
+    if (event.key === 'Escape' && this.isOpen()) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.requestClose('escape');
+      return;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!this.isOpen()) this.openMenu(event.key === 'ArrowDown' ? 'first' : 'last');
+      else this.focusItem(event.key === 'ArrowDown' ? 'first' : 'last');
+    }
+  }
+
+  private openMenu(focus: 'first' | 'last'): void {
+    if (this.isOpen()) return;
+    const template = this.nostosMenuTriggerFor();
+    const document = this.document;
+    const wrapper = document.createElement('div');
+    const sheet = isPhoneViewport();
+    wrapper.className = sheet
+      ? 'nostos-popover nostos-menu-popover nostos-sheet-pane'
+      : 'nostos-popover nostos-menu-popover';
+    wrapper.setAttribute('popover', 'auto');
+
+    const menuHost: MenuPopoverHost = {
+      closeFromMenu: (reason) => this.requestClose(reason),
+    };
+    const viewInjector = Injector.create({
+      providers: [{ provide: MENU_POPOVER_HOST, useValue: menuHost }],
+      parent: this.injector,
     });
-  };
+    const view = this.viewContainer.createEmbeddedView(template, undefined, {
+      injector: viewInjector,
+    });
+    view.detectChanges();
+    this.wrapper = wrapper;
+    this.embeddedView = view;
+    for (const node of view.rootNodes) wrapper.appendChild(node);
+
+    const trigger = this.host.nativeElement;
+    // A modal <dialog> makes the rest of the page inert, so a menu opened from
+    // inside one mounts in that dialog and enters the top layer above it.
+    // Everywhere else it mounts at document level, as the shared overlay did.
+    const dialog = trigger.closest('dialog[open]');
+    (dialog ?? document.body).appendChild(wrapper);
+
+    this.isOpen.set(true);
+    const session = new AnchoredPopoverSession({
+      element: wrapper,
+      anchor: trigger,
+      placements: MENU_PLACEMENTS,
+      sheet,
+      closeOnAnchorOffscreen: true,
+      onDismiss: (reason) => this.finishClose(reason),
+    });
+    this.session = session;
+    session.open();
+    this.menuOpened.emit();
+    this.focusItem(focus);
+  }
+
+  private focusItem(which: 'first' | 'last'): void {
+    const items = enabledMenuItems(this.wrapper);
+    const target = which === 'first' ? items[0] : items[items.length - 1];
+    target?.focus();
+  }
+
+  private requestClose(reason: PopoverCloseReason): void {
+    if (!this.isOpen()) return;
+    const session = this.session;
+    if (session?.isOpen) {
+      session.dismiss(reason);
+      return;
+    }
+    this.finishClose(reason);
+  }
+
+  private finishClose(reason: PopoverCloseReason): void {
+    const wasOpen = this.isOpen();
+    this.triggerPointerClosing = false;
+    const wrapper = this.wrapper;
+    const view = this.embeddedView;
+    this.wrapper = null;
+    this.embeddedView = null;
+    this.session = null;
+    if (wrapper) wrapper.remove();
+    if (view) {
+      try {
+        view.destroy();
+      } catch {
+        // Already destroyed.
+      }
+    }
+    if (!wasOpen) return;
+    this.isOpen.set(false);
+    this.menuClosed.emit();
+    if (reason !== 'outside' && reason !== 'scroll') {
+      const trigger = this.host.nativeElement;
+      if (trigger.isConnected) trigger.focus({ preventScroll: true });
+    }
+  }
 }
 
 /** Everything a template needs to declare and open a menu. */

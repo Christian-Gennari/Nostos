@@ -41,7 +41,7 @@ describe('SettingsPopoverComponent', () => {
 
   const trigger = () => fixture.nativeElement.querySelector('#trigger') as HTMLButtonElement;
   const panel = () => document.querySelector('[data-testid="popover"]') as HTMLElement | null;
-  const pane = () => panel()?.closest('.cdk-overlay-pane') as HTMLElement | null;
+  const pane = () => panel()?.closest('.nostos-settings-popover-pane') as HTMLElement | null;
   const flush = () => new Promise<void>((resolve) => queueMicrotask(resolve));
 
   async function setup(phone = false): Promise<void> {
@@ -92,15 +92,18 @@ describe('SettingsPopoverComponent', () => {
     expect(panel()!.querySelector('.nostos-surface-heading')).toBeNull();
   });
 
-  it('opens on the overlay as a labelled, non-modal dialog and takes focus', async () => {
+  it('opens as a native auto popover wrapping a labelled, non-modal dialog and takes focus', async () => {
     await setup();
     await open();
     expect(panel()).not.toBeNull();
-    expect(fixture.nativeElement.contains(panel())).toBe(false);
+    expect(fixture.nativeElement.contains(panel())).toBe(true);
+    expect(pane()!.getAttribute('popover')).toBe('auto');
+    expect(pane()!.classList).toContain('nostos-popover');
     expect(panel()!.getAttribute('role')).toBe('dialog');
     expect(panel()!.getAttribute('aria-modal')).toBe('false');
     expect(panel()!.getAttribute('aria-label')).toBe('View settings');
     expect(pane()!.classList).toContain('nostos-settings-popover-pane--popover');
+    expect(pane()!.classList).not.toContain('nostos-sheet-pane');
     expect(document.activeElement?.id).toBe('first');
   });
 
@@ -160,8 +163,10 @@ describe('SettingsPopoverComponent', () => {
     await setup(true);
     await open();
     expect(pane()!.classList).toContain('nostos-sheet-pane');
+    expect(pane()!.classList).not.toContain('nostos-settings-popover-pane--popover');
 
     breakpoint.next({ matches: false });
+    fixture.detectChanges();
     expect(pane()!.classList).toContain('nostos-settings-popover-pane--popover');
     expect(pane()!.classList).not.toContain('nostos-sheet-pane');
   });

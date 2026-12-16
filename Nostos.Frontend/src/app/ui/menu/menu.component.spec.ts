@@ -1,5 +1,6 @@
 import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { vi } from 'vitest';
 
 import { NOSTOS_MENU } from './menu.component';
 
@@ -40,7 +41,8 @@ describe('Menu', () => {
 
   const trigger = (): HTMLButtonElement => fixture.nativeElement.querySelector('#trigger');
   const menu = (): HTMLElement | null => document.querySelector('.nostos-menu');
-  const backdrop = (): HTMLElement | null => document.querySelector('.cdk-overlay-backdrop');
+  const wrapper = (): HTMLElement | null =>
+    document.querySelector('.nostos-menu-popover') as HTMLElement | null;
   const items = (): HTMLButtonElement[] =>
     Array.from(document.querySelectorAll<HTMLButtonElement>('.nostos-menu-item'));
 
@@ -50,7 +52,11 @@ describe('Menu', () => {
     fixture.detectChanges();
   });
 
-  afterEach(() => document.querySelectorAll('.cdk-overlay-container').forEach((el) => el.remove()));
+  afterEach(() => {
+    fixture.destroy();
+    document.querySelectorAll('.nostos-menu-popover').forEach((el) => el.remove());
+    vi.restoreAllMocks();
+  });
 
   it('is closed until its trigger is used, and says so to assistive tech', () => {
     expect(menu()).toBeNull();
@@ -91,6 +97,7 @@ describe('Menu', () => {
     fixture.detectChanges();
 
     expect(fixture.componentInstance.log).toEqual([]);
+    expect(menu()).not.toBeNull();
   });
 
   it('marks a destructive item and renders icons, trailing icon, section label, and separator', () => {
@@ -112,14 +119,103 @@ describe('Menu', () => {
     expect(document.querySelector('hr.nostos-menu-separator')?.getAttribute('role')).toBe('separator');
   });
 
-  it('closes on Escape', () => {
+  it('closes on Escape and returns focus to its trigger', () => {
+    trigger().focus();
     trigger().click();
     fixture.detectChanges();
+    expect(document.activeElement).toBe(items()[0]);
 
-    menu()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }));
+    menu()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true, cancelable: true }));
     fixture.detectChanges();
 
     expect(menu()).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+    expect(trigger().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('moves through enabled items with arrows, Home/End and type-ahead, and closes on Tab', () => {
+    trigger().click();
+    fixture.detectChanges();
+    const enabled = () => items().filter((item) => item.getAttribute('aria-disabled') !== 'true');
+    expect(document.activeElement).toBe(enabled()[0]);
+
+    const press = (key: string) => {
+      (document.activeElement as HTMLElement).dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+      );
+      fixture.detectChanges();
+    };
+
+    press('ArrowDown');
+    expect(document.activeElement).toBe(enabled()[1]); // skips the disabled item
+    press('End');
+    expect(document.activeElement).toBe(enabled()[enabled().length - 1]);
+    press('Home');
+    expect(document.activeElement).toBe(enabled()[0]);
+    press('ArrowUp');
+    expect(document.activeElement).toBe(enabled()[enabled().length - 1]);
+    press('s');
+    expect(document.activeElement).toBe(enabled()[1]); // "Switch"
+
+    press('Tab');
+    expect(menu()).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+  });
+
+  it('opens as a native auto popover wrapper, mounts at document level, and uses the fallback coordinates', () => {
+    trigger().click();
+    fixture.detectChanges();
+
+    const host = wrapper()!;
+    expect(host.getAttribute('popover')).toBe('auto');
+    expect(host.classList).toContain('nostos-popover');
+    expect(host.classList).toContain('nostos-menu-popover');
+    expect(host.classList).toContain('nostos-popover--fallback-open');
+    expect(host.parentElement).toBe(document.body);
+    expect(host.style.left).toMatch(/px$/);
+    expect(host.style.top).toMatch(/px$/);
+  });
+
+  it('light-dismisses on an outside pointer press in the fallback path, but not inside the menu', () => {
+    trigger().click();
+    fixture.detectChanges();
+
+    items()[0].dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    fixture.detectChanges();
+    expect(menu()).not.toBeNull();
+
+    fixture.nativeElement.querySelector('#behind').dispatchEvent(
+      new PointerEvent('pointerdown', { bubbles: true }),
+    );
+    fixture.detectChanges();
+
+    expect(menu()).toBeNull();
+    expect(trigger().getAttribute('aria-expanded')).toBe('false');
+    expect(fixture.componentInstance.log).toEqual([]);
+  });
+
+  it('flips and aligns to the anchor edge when near the bottom and right of the viewport', () => {
+    const original = Element.prototype.getBoundingClientRect;
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      if (this === trigger()) {
+        return { top: 700, bottom: 740, left: 1160, right: 1260, width: 100, height: 40 } as DOMRect;
+      }
+      if (this.classList.contains('nostos-menu-popover')) {
+        return { top: 0, bottom: 100, left: 0, right: 200, width: 200, height: 100 } as DOMRect;
+      }
+      return original.call(this);
+    });
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
+
+    trigger().click();
+    fixture.detectChanges();
+
+    // Below the trigger it would overflow the bottom; flip above and keep the
+    // trailing edge aligned to the trigger (1260 - 200 = 1060, above: 700 - 4 - 100 = 596).
+    const host = wrapper()!;
+    expect(host.style.left).toBe('1060px');
+    expect(host.style.top).toBe('596px');
   });
 
   describe('at phone width', () => {
@@ -131,7 +227,7 @@ describe('Menu', () => {
       fixture.detectChanges();
       return Promise.resolve().then(() => {
         expect(menu()!.classList).toContain('nostos-surface');
-        expect(menu()!.closest('.nostos-sheet-pane')).toBeTruthy();
+        expect(wrapper()!.classList).toContain('nostos-sheet-pane');
 
         trigger().click();
         fixture.detectChanges();
@@ -142,26 +238,9 @@ describe('Menu', () => {
         fixture.detectChanges();
         return Promise.resolve().then(() => {
           expect(menu()).not.toBeNull();
-          expect(menu()!.closest('.nostos-sheet-pane')).toBeNull();
+          expect(wrapper()!.classList).not.toContain('nostos-sheet-pane');
         });
       });
-    });
-
-    it('attaches a transparent backdrop that closes the sheet without activating elements behind it', async () => {
-      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
-      trigger().click();
-      fixture.detectChanges();
-      await Promise.resolve();
-
-      const sheetBackdrop = backdrop();
-      expect(sheetBackdrop).not.toBeNull();
-      expect(sheetBackdrop!.classList).toContain('cdk-overlay-transparent-backdrop');
-
-      sheetBackdrop!.click();
-      fixture.detectChanges();
-
-      expect(menu()).toBeNull();
-      expect(fixture.componentInstance.log).toEqual([]);
     });
 
     it('closes on Escape and returns focus to the trigger', async () => {
@@ -177,14 +256,14 @@ describe('Menu', () => {
       expect(document.activeElement).toBe(trigger());
     });
 
-    it('creates no backdrop at wide viewport, then attaches one when reopened at phone width', async () => {
+    it('uses a sheet wrapper only when opened at phone width', async () => {
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
       trigger().click();
       fixture.detectChanges();
       await Promise.resolve();
 
       expect(menu()).not.toBeNull();
-      expect(backdrop()).toBeNull();
+      expect(wrapper()!.classList).not.toContain('nostos-sheet-pane');
 
       trigger().click();
       fixture.detectChanges();
@@ -195,44 +274,8 @@ describe('Menu', () => {
       fixture.detectChanges();
       await Promise.resolve();
 
-      expect(backdrop()).not.toBeNull();
-      expect(backdrop()!.classList).toContain('cdk-overlay-transparent-backdrop');
+      expect(wrapper()!.classList).toContain('nostos-sheet-pane');
     });
-  });
-
-  // A trigger on a fractional pixel (the centred dock) put the popover there
-  // too, and the content jumped a pixel when its entrance animation ended.
-  it('nudges a popover that lands between pixels onto whole pixels', async () => {
-    const real = Element.prototype.getBoundingClientRect;
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
-      this: Element,
-    ) {
-      if (!this.classList.contains('cdk-overlay-pane')) return real.call(this);
-      return {
-        left: 676.594,
-        top: 481.156,
-        right: 926.594,
-        bottom: 727,
-        width: 250,
-        height: 245.844,
-      } as DOMRect;
-    });
-
-    trigger().click();
-    fixture.detectChanges();
-    await Promise.resolve();
-
-    const pane = menu()!.closest<HTMLElement>('.cdk-overlay-pane')!;
-    const [top, right, bottom, left] = [
-      pane.style.marginTop,
-      pane.style.marginRight,
-      pane.style.marginBottom,
-      pane.style.marginLeft,
-    ].map(parseFloat);
-    expect(left).toBeCloseTo(0.406, 3);
-    expect(right).toBeCloseTo(-0.406, 3);
-    expect(top).toBeCloseTo(-0.156, 3);
-    expect(bottom).toBeCloseTo(0.156, 3);
   });
 
   // The page scrolls inside its own container, not the window, so the menu

@@ -1,6 +1,7 @@
-/* The settings panel (nostos-settings-popover). It renders in the CDK
-   overlay, so these rules are global. The pane is a column, so the panel
-   scrolls inside it once the overlay caps the pane at the viewport. */
+/* The settings panel (nostos-settings-popover). The wrapper is a native
+   popover in the top layer (the shared .nostos-popover reset lives in
+   styles.css), so these rules apply globally. The pane is a column, so the
+   panel scrolls inside it when the viewport caps the pane. */
 nostos-settings-popover {
   display: contents;
 }
@@ -8,6 +9,10 @@ nostos-settings-popover {
 .nostos-settings-popover-pane {
   display: flex;
   flex-direction: column;
+}
+
+.nostos-settings-popover-pane:not(.nostos-sheet-pane) {
+  max-height: calc(100dvh - 16px);
 }
 
 .nostos-settings-popover-panel {

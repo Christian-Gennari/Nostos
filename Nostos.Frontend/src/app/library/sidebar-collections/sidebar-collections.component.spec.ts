@@ -669,7 +669,7 @@ describe('SidebarCollections', () => {
       }
     });
 
-    it('keeps the drawer open when a row menu item inside the CDK overlay is chosen', async () => {
+    it('keeps the drawer open when a row menu item inside the top-layer popover is chosen', async () => {
       const originalWidth = window.innerWidth;
       Object.defineProperty(window, 'innerWidth', {
         value: 390,
@@ -678,7 +678,7 @@ describe('SidebarCollections', () => {
       });
 
       const overlay = document.createElement('div');
-      overlay.className = 'cdk-overlay-container';
+      overlay.className = 'nostos-popover nostos-menu-popover';
       const item = document.createElement('button');
       item.className = 'nostos-menu-item';
       overlay.appendChild(item);

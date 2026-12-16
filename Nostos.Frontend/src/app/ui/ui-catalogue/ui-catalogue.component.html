@@ -196,7 +196,13 @@
       <div class="catalogue-example">
         <span class="catalogue-label">Choices (menuitemradio)</span>
         <div class="catalogue-row">
-          <button appButton size="sm" type="button" [nostosMenuTriggerFor]="catalogueChoiceMenu">
+          <button
+            appButton
+            size="sm"
+            type="button"
+            data-testid="catalogue-choice-trigger"
+            [nostosMenuTriggerFor]="catalogueChoiceMenu"
+          >
             {{ catalogueChoice() }}
             <nostos-icon name="caret-down" [size]="12" />
           </button>
@@ -1031,12 +1037,21 @@
 
       <div class="catalogue-example">
         <span class="catalogue-label">Topic picker popover</span>
-        <button appButton variant="secondary" size="sm" type="button" (click)="catalogueTopicPickerOpen.set(!catalogueTopicPickerOpen())">
+        <button
+          #topicPickerTrigger
+          appButton
+          variant="secondary"
+          size="sm"
+          type="button"
+          data-testid="catalogue-topic-picker-trigger"
+          (click)="catalogueTopicPickerOpen.set(!catalogueTopicPickerOpen())"
+        >
           {{ catalogueTopicPickerOpen() ? 'Close the picker' : 'Add a topic' }}
         </button>
         @if (catalogueTopicPickerOpen()) {
           <div class="catalogue-topic-picker">
             <app-topic-picker-popover
+              [origin]="catalogueTopicPickerTrigger()?.nativeElement ?? null"
               [topics]="catalogueTopicChoices"
               [exclude]="['Habit']"
               (chosen)="catalogueTopicPickerOpen.set(false)"

@@ -158,6 +158,7 @@ export class UiCatalogueComponent {
   readonly catalogueRating = signal(4);
   readonly catalogueVolume = signal(60);
   readonly catalogueTopicPickerOpen = signal(false);
+  readonly catalogueTopicPickerTrigger = viewChild('topicPickerTrigger', { read: ElementRef<HTMLElement> });
   readonly catalogueTopicChoices = [
     { id: 't1', name: 'Virtue', usageCount: 12 },
     { id: 't2', name: 'Habit', usageCount: 3 },
