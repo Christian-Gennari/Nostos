@@ -117,9 +117,9 @@ export class ReadingList implements OnInit {
 
   readonly summary = computed(() => {
     const count = this.count();
-    if (count === 0) return 'Books you want to read. None of them has to be in your library.';
+    if (count === 0) return 'No books yet';
     const noun = count === 1 ? 'book' : 'books';
-    return `${count} ${noun} you want to read. None of them has to be in your library.`;
+    return `${count} ${noun}`;
   });
 
   // --- Quick add ---
@@ -268,13 +268,6 @@ export class ReadingList implements OnInit {
     const dismissed = this.dismissedSuggestions();
     return (entry.suggestedBooks ?? []).filter(
       (book) => !dismissed.has(`${entry.id}:${book.id}`),
-    );
-  }
-
-  suggestionCoverUrl(book: ReadingListSuggestedBook, width: number): string | null {
-    return coverImageUrl(
-      { coverUrl: book.coverUrl ?? null, coverVersion: book.coverVersion ?? null },
-      width,
     );
   }
 
