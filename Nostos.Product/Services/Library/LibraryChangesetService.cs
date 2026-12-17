@@ -1020,7 +1020,19 @@ public sealed class LibraryChangesetService(
                     }
                 }
                 if (!string.Equals(was.Description, snapshot.After.Description, StringComparison.Ordinal))
+                {
+                    // An update moved the editions that carried the book's
+                    // description along with it (BookUpdateMapping), so undo
+                    // moves them back; an edition's own blurb is untouched.
+                    var currentDescription = currentDetails.Description;
                     work.Description = was.Description;
+                    foreach (var edition in editions)
+                    {
+                        if (edition.Metadata.Description is not null
+                            && string.Equals(edition.Metadata.Description.Trim(), currentDescription?.Trim(), StringComparison.Ordinal))
+                            edition.Metadata.Description = was.Description;
+                    }
+                }
                 work.Rating = was.Rating;
                 work.IsFavorite = was.IsFavorite;
                 work.PersonalReview = was.PersonalReview;

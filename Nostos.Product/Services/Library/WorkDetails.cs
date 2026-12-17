@@ -55,12 +55,18 @@ public static class WorkDetails
         string? ResolveField(string? workValue, Func<BookModel, string?> read) =>
             !string.IsNullOrWhiteSpace(workValue) ? workValue : FromSource(read);
 
+        // Work.Title / Work.Author were written only when the work was created
+        // before #1922, so in an existing library they can be stale after a
+        // rename. The work's value counts only while some edition still carries
+        // it; otherwise the source edition's (a rename now writes both).
         var title = !string.IsNullOrWhiteSpace(work.Title)
+                && ordered.Any(edition => SameAfterTrim(edition.Title, work.Title))
             ? work.Title
             : source?.Title ?? work.Title;
         var author = !string.IsNullOrWhiteSpace(work.Author)
+                && ordered.Any(edition => SameAfterTrim(edition.Author, work.Author))
             ? work.Author
-            : source?.Author;
+            : source?.Author ?? work.Author;
 
         string? categories;
         if (!string.IsNullOrWhiteSpace(work.Categories))
@@ -86,7 +92,10 @@ public static class WorkDetails
             Categories: categories,
             Series: ResolveField(work.Series, edition => edition.Metadata.Series),
             VolumeNumber: ResolveField(work.VolumeNumber, edition => edition.Metadata.VolumeNumber),
-            FirstPublished: ResolveField(work.FirstPublished, edition => edition.Metadata.PublishedDate),
+            // First published is the work's own fact: an edition's published
+            // date says when THAT copy came out (a 2007 Penguin reprint), so it
+            // is never used as the book's first publication.
+            FirstPublished: string.IsNullOrWhiteSpace(work.FirstPublished) ? null : work.FirstPublished,
             SourceEdition: source);
     }
 
@@ -132,6 +141,9 @@ public static class WorkDetails
         || string.Equals(editionValue, bookValue, StringComparison.Ordinal)
             ? null
             : editionValue;
+
+    private static bool SameAfterTrim(string? left, string? right) =>
+        string.Equals(left?.Trim(), right?.Trim(), StringComparison.Ordinal);
 
     private static string? UnionCategories(IReadOnlyList<BookModel> editions)
     {

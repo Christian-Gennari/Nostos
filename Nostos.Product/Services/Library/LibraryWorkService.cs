@@ -197,7 +197,7 @@ public sealed class LibraryWorkService(LibraryMutationExecutor mutations)
             Categories = TakeWhenEditionHasNone(book.Metadata.Categories, oldDetails.Categories),
             Series = TakeWhenEditionHasNone(book.Metadata.Series, oldDetails.Series),
             VolumeNumber = TakeWhenEditionHasNone(book.Metadata.VolumeNumber, oldDetails.VolumeNumber),
-            FirstPublished = TakeWhenEditionHasNone(book.Metadata.PublishedDate, oldDetails.FirstPublished),
+            FirstPublished = oldDetails.FirstPublished,
         };
         db.Works.Add(newWork);
         book.Progress.Rating = 0;

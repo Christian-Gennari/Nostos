@@ -160,11 +160,8 @@ public static class BookUpdateMapping
             edition => edition.Metadata.VolumeNumber,
             (edition, value) => edition.Metadata.VolumeNumber = value,
             allEditions);
-        ApplyWorkDetail(patch.FirstPublished, resolved.FirstPublished,
-            value => work.FirstPublished = value,
-            edition => edition.Metadata.PublishedDate,
-            (edition, value) => edition.Metadata.PublishedDate = value,
-            allEditions);
+        if (patch.FirstPublished is not null)
+            work.FirstPublished = NullIfEmpty(patch.FirstPublished);
 
         // 3. Edition-owned metadata (owned type) — empty string clears the field.
         if (patch.Editor is not null)
@@ -260,8 +257,12 @@ public static class BookUpdateMapping
     /// Writes one book-level detail. Null leaves it alone. A value equal to
     /// what the book already resolves to is not written: whole-DTO clients send
     /// resolved fallbacks back and that must not turn a source edition's value
-    /// into the work's own. An empty string clears the work field and the
-    /// edition copies, so a fallback cannot resurrect the cleared value.
+    /// into the work's own. A new value (or an empty string, which clears)
+    /// writes the work, and every edition whose own value was the old book
+    /// value follows it, the same rule a rename uses: those copies were the
+    /// book's value, not the edition's, so they must neither resurface as
+    /// "About this edition" nor bring the old value back as a fallback. An
+    /// edition with a different value of its own (an audiobook's blurb) keeps it.
     /// </summary>
     private static void ApplyWorkDetail(
         string? incoming,
@@ -279,13 +280,11 @@ public static class BookUpdateMapping
             return;
 
         setWork(value);
-        if (value is null)
+        foreach (var edition in editions)
         {
-            foreach (var edition in editions)
-            {
-                if (getEdition(edition) is not null)
-                    setEdition(edition, null);
-            }
+            var own = getEdition(edition);
+            if (own is not null && SameAfterTrim(own, resolved))
+                setEdition(edition, value);
         }
     }
 
