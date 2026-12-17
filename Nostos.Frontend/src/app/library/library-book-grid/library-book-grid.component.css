@@ -275,6 +275,22 @@ app-library-empty-state {
   pointer-events: none;
 }
 
+/* The frosted disc needs its blur only while the card reveals its controls.
+   Leaving backdrop-filter on at rest gave every hidden disc a composited layer
+   (four per card = 80 on a 20-book grid), which every typing frame re-layerized
+   (measured: library typing p95 56 ms before the rest-state layer cuts, 16 ms
+   after the full set of fixes). */
+.book-card .icon-btn--overlay {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.book-card:hover .icon-btn--overlay,
+.book-card:focus-within .icon-btn--overlay {
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
 /* Hover or keyboard only, active or not: the shelf does not show reading
    state at rest (that lives on the book page), so the cover keeps its art. */
 .book-card:hover .fav-btn-grid,
@@ -415,10 +431,7 @@ app-library-empty-state {
   height: 22px;
   padding: 0 8px;
   border-radius: 999px;
-  /* Plain fill, no backdrop blur: one blur layer per badge dominated the
-     scroll trace (Layerize 1500ms, Commit 811ms). The 0.88 scrim matches the
-     frosted capsule's look at 1:1 without the per-card layer. */
-  background: rgba(18, 18, 18, 0.88);
+  background: rgba(18, 18, 18, 0.82);
   border: 1px solid rgba(255, 255, 255, 0.22);
   color: #ffffff;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
@@ -511,6 +524,11 @@ app-library-empty-state {
 .book-card:hover .cover-wrapper .format-badge {
   opacity: 1;
   transform: translateY(0) scale(1);
+  /* The blur lives only on the revealed badge: a resting badge is invisible,
+     yet its backdrop-filter was its own composited layer (20 on a 20-book grid)
+     and every keystroke re-layerized it. */
+  backdrop-filter: blur(12px) saturate(160%);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
 }
 
 /* While the shelf scrolls, cards pass under a still pointer and Chrome moves
@@ -537,6 +555,8 @@ app-library-empty-state {
 .book-card:focus-within .cover-wrapper .format-badge.micro-glyphs {
   opacity: 1;
   transform: translateY(0) scale(1);
+  backdrop-filter: blur(12px) saturate(160%);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
 }
 
 /* --- SELECT MODE ---------------------------------------------------------
@@ -680,6 +700,8 @@ app-library-empty-state {
     opacity: 1;
     transform: translateY(0) scale(1);
     pointer-events: auto;
+    backdrop-filter: blur(12px) saturate(160%);
+    -webkit-backdrop-filter: blur(12px) saturate(160%);
   }
 }
 

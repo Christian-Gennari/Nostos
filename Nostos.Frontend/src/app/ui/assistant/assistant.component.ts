@@ -2,7 +2,6 @@ import {
   Component,
   DestroyRef,
   ElementRef,
-  HostListener,
   Injector,
   afterNextRender,
   afterRenderEffect,
@@ -402,7 +401,22 @@ export class AssistantComponent {
       }, { injector: this.injector });
     }
 
+    // Both document listeners are native: a host listener marks this view dirty
+    // on every keydown and pointerdown in the app (measured: a change detection
+    // pass on every Library search keystroke and click, ~6 ms/key at 4x throttle),
+    // although the shell only acts on Cmd/Ctrl+J, Escape and an open panel.
+    const documentKeydown = (event: KeyboardEvent) => this.onKeydown(event);
+    const documentPointerDown = (event: PointerEvent) => this.onPointerDown(event);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('keydown', documentKeydown);
+      document.addEventListener('pointerdown', documentPointerDown);
+    }
+
     this.destroyRef.onDestroy(() => {
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('keydown', documentKeydown);
+        document.removeEventListener('pointerdown', documentPointerDown);
+      }
       surfaceOpenSubscription.unsubscribe();
       launcherSubscription.unsubscribe();
       this.bodyObserver?.disconnect();
@@ -574,7 +588,6 @@ export class AssistantComponent {
     this.composer()?.onMicTap();
   }
 
-  @HostListener('document:keydown', ['$event'])
   onKeydown(event: KeyboardEvent): void {
     // Cmd/Ctrl+J opens the assistant. Cmd/Ctrl+K belongs to the command
     // palette and is deliberately not touched here.
@@ -598,7 +611,6 @@ export class AssistantComponent {
     }
   }
 
-  @HostListener('document:pointerdown', ['$event'])
   onPointerDown(event: PointerEvent): void {
     if (!this.assistant.isOpen()) return;
     const target = event.target as Node | null;

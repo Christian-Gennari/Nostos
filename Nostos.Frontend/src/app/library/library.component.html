@@ -12,6 +12,7 @@
   <div class="library-right-side" [class.is-selecting]="selecting()" #resultsScroller>
     <app-library-toolbar
       [searchQuery]="searchQuery()"
+      [scrolled]="scrolled()"
       [activeSort]="activeSort()"
       [sortOptions]="sortOptions"
       [viewMode]="viewMode()"
@@ -20,7 +21,7 @@
       [sidebarExpanded]="sidebarExpanded()"
       [scopeLabel]="scopeLabel()"
       [chips]="activeFilterChips()"
-      (search)="onSearch($event)"
+      [searchHandler]="onSearch"
       (sortChanged)="setSort($event)"
       (viewModeChanged)="setViewMode($event)"
       (sidebarToggled)="toggleSidebar()"

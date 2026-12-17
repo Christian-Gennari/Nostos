@@ -10,6 +10,7 @@ import type { LibraryFilterChip } from './library-toolbar.component';
   template: `
     <app-library-toolbar
       [searchQuery]="search()"
+      [scrolled]="scrolled()"
       [activeSort]="sort()"
       [sortOptions]="sortOptions"
       [viewMode]="view()"
@@ -18,7 +19,7 @@ import type { LibraryFilterChip } from './library-toolbar.component';
       [sidebarExpanded]="sidebar()"
       [scopeLabel]="scope()"
       [chips]="chips()"
-      (search)="searches.push($event)"
+      [searchHandler]="onSearch"
       (sortChanged)="sorts.push($event)"
       (viewModeChanged)="views.push($event)"
       (sidebarToggled)="sidebarToggles.push(true)"
@@ -30,6 +31,7 @@ import type { LibraryFilterChip } from './library-toolbar.component';
 })
 class ToolbarHost {
   readonly search = signal('');
+  readonly scrolled = signal(false);
   readonly sort = signal('lastRead');
   readonly view = signal('grid');
   readonly selecting = signal(false);
@@ -45,6 +47,7 @@ class ToolbarHost {
     { value: 'grid', icon: 'squares-four', label: 'Grid view' },
   ] as const;
   readonly searches: Event[] = [];
+  readonly onSearch = (event: Event) => this.searches.push(event);
   readonly sorts: string[] = [];
   readonly views: string[] = [];
   readonly sidebarToggles: boolean[] = [];
@@ -111,6 +114,19 @@ describe('LibraryToolbar', () => {
 
     (el('.floating-toggle') as HTMLButtonElement).click();
     expect(host.sidebarToggles).toEqual([true]);
+  });
+
+  it('keeps the glass blur off the toolbar until results scroll under it', () => {
+    const header = el('.toolbar')!;
+    expect(header.classList.contains('is-scrolled')).toBe(false);
+
+    host.scrolled.set(true);
+    fixture.detectChanges();
+    expect(header.classList.contains('is-scrolled')).toBe(true);
+
+    host.scrolled.set(false);
+    fixture.detectChanges();
+    expect(header.classList.contains('is-scrolled')).toBe(false);
   });
 
   it('names the drawer opener for assistive tech and reflects whether the drawer is open', () => {

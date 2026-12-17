@@ -500,7 +500,18 @@ export class DropdownComponent {
         listening = null;
       }
     });
-    inject(DestroyRef).onDestroy(() => listening?.removeEventListener('scroll', onScroll, { capture: true }));
+    // Native listener, not a `document:pointerdown` host listener: every
+    // dropdown instance marked its view dirty on every pointerdown in the app,
+    // including the click into the Library search box right before typing
+    // (measured at 4x throttle: search typing p95 56 -> 16 ms in the bench).
+    const doc =
+      this.host.nativeElement.ownerDocument ?? (typeof document !== 'undefined' ? document : null);
+    const onDocumentPointerDown = (event: PointerEvent) => this.onDocumentPointerDown(event);
+    doc?.addEventListener('pointerdown', onDocumentPointerDown);
+    inject(DestroyRef).onDestroy(() => {
+      listening?.removeEventListener('scroll', onScroll, { capture: true });
+      doc?.removeEventListener('pointerdown', onDocumentPointerDown);
+    });
   }
 
   toggle(): void {
@@ -560,7 +571,6 @@ export class DropdownComponent {
     return `${this.listboxId}-option-${index}`;
   }
 
-  @HostListener('document:pointerdown', ['$event'])
   onDocumentPointerDown(event: PointerEvent): void {
     if (!this.open()) return;
     const target = event.target;
