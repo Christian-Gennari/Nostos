@@ -66,6 +66,17 @@ internal static class LaterBookColumns
             "ALTER TABLE \"Works\" ADD COLUMN \"IsFavorite\" INTEGER NOT NULL DEFAULT 0");
         await db.Database.ExecuteSqlRawAsync(
             "ALTER TABLE \"Works\" ADD COLUMN \"PersonalReview\" TEXT NULL");
+        await RestoreWorkDetailsAsync(db);
+    }
+
+    /// <summary>
+    /// AddWorkDetailsColumns (#1922): the book's own details live on the work,
+    /// and every book read joins its work.
+    /// </summary>
+    public static async Task RestoreWorkDetailsAsync(NostosDbContext db)
+    {
+        foreach (var column in new[] { "Subtitle", "Description", "Categories", "Series", "VolumeNumber", "FirstPublished" })
+            await db.Database.ExecuteSqlRawAsync($"ALTER TABLE \"Works\" ADD COLUMN \"{column}\" TEXT NULL");
     }
 
     /// <summary>

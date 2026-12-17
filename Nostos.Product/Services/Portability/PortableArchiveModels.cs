@@ -141,7 +141,17 @@ internal sealed record PortableWork(
     // rolled up on import instead (PortableLegacyBookValues).
     int Rating = 0,
     bool IsFavorite = false,
-    string? PersonalReview = null);
+    string? PersonalReview = null,
+    // What describes the book (#1922), the work's own columns. Appended and
+    // optional, no data version bump: an archive written before them imports
+    // with them unset and WorkDetails resolves the book's values from its
+    // editions. Edition metadata keeps travelling on PortableBookMetadata.
+    string? Subtitle = null,
+    string? Description = null,
+    string? Categories = null,
+    string? Series = null,
+    string? VolumeNumber = null,
+    string? FirstPublished = null);
 
 internal sealed record PortableBook(
     Guid Id,

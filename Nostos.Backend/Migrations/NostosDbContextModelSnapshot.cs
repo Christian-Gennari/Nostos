@@ -1961,7 +1961,16 @@ namespace Nostos.Backend.Migrations
                     b.Property<string>("Author")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Categories")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FirstPublished")
                         .HasColumnType("TEXT");
 
                     b.Property<bool>("IsFavorite")
@@ -1980,8 +1989,17 @@ namespace Nostos.Backend.Migrations
                     b.Property<int>("Rating")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("Series")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Subtitle")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Title")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("VolumeNumber")
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");

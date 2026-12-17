@@ -59,7 +59,13 @@ internal static class PortableLibrarySnapshot
                 x.CreatedAt,
                 x.Rating,
                 x.IsFavorite,
-                x.PersonalReview))
+                x.PersonalReview,
+                x.Subtitle,
+                x.Description,
+                x.Categories,
+                x.Series,
+                x.VolumeNumber,
+                x.FirstPublished))
             .ToList();
 
         var books = (await db.Books

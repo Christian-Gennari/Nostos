@@ -29,5 +29,13 @@ public interface IBookRepository
     /// </summary>
     Task<List<BookModel>> GetBooksWithFilesPageAsync(int skip, int take, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Every edition of the named works, batch-loaded so resolvers and
+    /// serializers (OPDS, the audiobook manifest) never query per book.
+    /// </summary>
+    Task<List<BookModel>> GetEditionsByWorkIdsAsync(
+        IReadOnlyCollection<Guid> workIds,
+        CancellationToken cancellationToken = default);
+
     Task UpdateAsync(BookModel book, CancellationToken cancellationToken = default);
 }

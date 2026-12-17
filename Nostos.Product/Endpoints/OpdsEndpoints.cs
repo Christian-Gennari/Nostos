@@ -6,6 +6,7 @@ using Nostos.Backend.Configuration;
 using Nostos.Backend.Data.Interfaces;
 using Nostos.Backend.Data.Models;
 using Nostos.Backend.Services;
+using Nostos.Backend.Services.Library;
 using Nostos.Shared.Dtos;
 
 namespace Nostos.Backend.Endpoints;
@@ -94,6 +95,12 @@ public static class OpdsEndpoints
                     ct
                 );
 
+                // Sibling editions for one batch, so the resolver reads the
+                // book's values without a query per entry on the page.
+                var workIds = books.Select(b => b.WorkId).Distinct().ToList();
+                var editionsByWork = (await bookRepo.GetEditionsByWorkIdsAsync(workIds, ct))
+                    .ToLookup(edition => edition.WorkId);
+
                 var selfUrl = GetAbsoluteUrl(context, options, PagePath(page));
 
                 var feed = new XElement(
@@ -135,7 +142,7 @@ public static class OpdsEndpoints
                 }
 
                 foreach (var book in books)
-                    feed.Add(BuildEntry(context, options, book));
+                    feed.Add(BuildEntry(context, options, book, editionsByWork[book.WorkId].ToList()));
 
                 return Results.Text(Serialize(feed), AcquisitionFeedType, Encoding.UTF8);
             }
@@ -265,26 +272,33 @@ public static class OpdsEndpoints
         return routes;
     }
 
-    private static XElement BuildEntry(HttpContext context, OpdsOptions options, BookModel book)
+    private static XElement BuildEntry(
+        HttpContext context,
+        OpdsOptions options,
+        BookModel book,
+        IReadOnlyList<BookModel> editions)
     {
+        var work = book.Work ?? throw new InvalidOperationException(
+            $"Book {book.Id} was serialized to OPDS without its Work loaded.");
+        var details = WorkDetails.Resolve(work, WorkDetails.AllEditions(book, editions));
         var entry = new XElement(
             Atom + "entry",
-            new XElement(Atom + "title", book.Title),
+            new XElement(Atom + "title", details.Title),
             new XElement(Atom + "id", $"urn:uuid:{book.Id}"),
             new XElement(Atom + "updated", Timestamp(book.CreatedAt)),
             new XElement(Atom + "published", Timestamp(book.CreatedAt))
         );
 
-        if (!string.IsNullOrWhiteSpace(book.Author))
-            entry.Add(new XElement(Atom + "author", new XElement(Atom + "name", book.Author)));
+        if (!string.IsNullOrWhiteSpace(details.Author))
+            entry.Add(new XElement(Atom + "author", new XElement(Atom + "name", details.Author)));
 
-        if (!string.IsNullOrWhiteSpace(book.Metadata.Description))
+        if (!string.IsNullOrWhiteSpace(details.Description))
         {
             entry.Add(
                 new XElement(
                     Atom + "content",
                     new XAttribute("type", "text"),
-                    book.Metadata.Description
+                    details.Description
                 )
             );
         }

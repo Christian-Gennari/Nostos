@@ -58,7 +58,10 @@ public record EditionSummaryDto(
     // APPENDED. True when the edition has a saved place (a paper book's page
     // has no percentage without a page count), so a client can tell the
     // edition is in progress without the location itself.
-    bool HasPlace = false
+    bool HasPlace = false,
+    // APPENDED (#1922). The cover cache-buster of this edition, null when it
+    // has no cover; lets the cover stack cache and tell a missing cover apart.
+    string? CoverVersion = null
 );
 
 public record BookDto(
@@ -125,7 +128,18 @@ public record BookDto(
     string? EditionReview = null,
     // APPENDED. The speed this audiobook plays at, saved with its reading
     // position so another device opens at it. Null until one is chosen.
-    double? PlaybackRate = null
+    double? PlaybackRate = null,
+    // APPENDED (#1922). The existing Title, Author, Subtitle, Description,
+    // Categories, Series and VolumeNumber above are the BOOK's resolved values
+    // (the work's, else the source edition's). These are this edition's own
+    // title/subtitle/blurb when they differ from the book's; null means equal
+    // (or none). FirstPublished is the book's value; EditionCoverUrl is this
+    // edition's cover URL (CoverUrl stays the edition's too).
+    string? EditionDescription = null,
+    string? EditionSubtitle = null,
+    string? EditionTitle = null,
+    string? FirstPublished = null,
+    string? EditionCoverUrl = null
 );
 
 /// <summary>
@@ -234,7 +248,14 @@ public record UpdateBookDto(
     int? EditionRating = null,
     // APPENDED. This edition's own review, an exception to the book's: an
     // empty string clears it, null leaves it.
-    string? EditionReview = null
+    string? EditionReview = null,
+    // APPENDED (#1922). FirstPublished writes the book's (work's) value;
+    // EditionDescription / EditionSubtitle write THIS edition's own blurb and
+    // subtitle. Null leaves them unchanged (old clients that do not send the
+    // appended fields never wipe the edition's own values).
+    string? FirstPublished = null,
+    string? EditionDescription = null,
+    string? EditionSubtitle = null
 );
 
 public record UpdateProgressDto(string Location, int Percentage, double? PlaybackRate = null);

@@ -123,6 +123,11 @@ public sealed class BookTrackUploadStagingTests : IDisposable
             CancellationToken cancellationToken = default) =>
             Task.FromResult(new List<BookModel>());
 
+        public Task<List<BookModel>> GetEditionsByWorkIdsAsync(
+            IReadOnlyCollection<Guid> workIds,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new List<BookModel>());
+
         public Task UpdateAsync(BookModel book, CancellationToken cancellationToken = default)
         {
             Updated.Add(book);

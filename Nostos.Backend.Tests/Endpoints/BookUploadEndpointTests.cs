@@ -1034,6 +1034,11 @@ public sealed class BookUploadEndpointTests
             CancellationToken cancellationToken = default) =>
             inner.GetBooksWithFilesPageAsync(skip, take, cancellationToken);
 
+        public Task<List<BookModel>> GetEditionsByWorkIdsAsync(
+            IReadOnlyCollection<Guid> workIds,
+            CancellationToken cancellationToken = default) =>
+            inner.GetEditionsByWorkIdsAsync(workIds, cancellationToken);
+
         public Task UpdateAsync(BookModel book, CancellationToken cancellationToken = default)
         {
             faults.RowUpdates += 1;

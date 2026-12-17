@@ -23,7 +23,9 @@ public class BookRepository : IBookRepository
 
     public async Task<BookModel?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        return await _db.Books.FindAsync([id], cancellationToken);
+        // A LINQ query (not Find) so the Work auto-include applies: resolvers
+        // and manifest writers read the book's values from its work.
+        return await _db.Books.SingleOrDefaultAsync(b => b.Id == id, cancellationToken);
     }
 
     public async Task<IReadOnlyDictionary<Guid, int>> CountEditionsByWorkAsync(
@@ -61,6 +63,24 @@ public class BookRepository : IBookRepository
             .ThenBy(b => b.Id)
             .Skip(skip)
             .Take(take)
+            .Select(BookReadShapes.WithoutLocations)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<List<BookModel>> GetEditionsByWorkIdsAsync(
+        IReadOnlyCollection<Guid> workIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (workIds.Count == 0)
+            return [];
+
+        var ids = workIds.Where(id => id != Guid.Empty).Distinct().ToList();
+        if (ids.Count == 0)
+            return [];
+
+        return await _db.Books
+            .AsNoTracking()
+            .Where(b => ids.Contains(b.WorkId))
             .Select(BookReadShapes.WithoutLocations)
             .ToListAsync(cancellationToken);
     }

@@ -267,6 +267,35 @@ public sealed class OpdsEndpointTests : IClassFixture<LibraryEndpointFactory>
             .NotBeNull();
     }
 
+    [Fact]
+    public async Task Feed_uses_the_resolved_book_title_and_description_not_one_edition_metadata()
+    {
+        var source = await SeedFileBackedBookAsync(
+            "ebook",
+            "Shared Title",
+            "book.epub",
+            description: "Shared description",
+            createdAt: new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        var edition = await SeedFileBackedBookAsync(
+            "audiobook",
+            "Edition Title",
+            "book.m4b",
+            description: "Edition's own description",
+            createdAt: new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc));
+
+        var link = await Client.PostAsJsonAsync(
+            $"/api/books/{edition}/work/link",
+            new LinkWorkDto(source));
+        link.EnsureSuccessStatusCode();
+
+        var entry = EntryFor(await GetFeedAsync(), edition);
+
+        entry.Element(Atom + "title")!.Value.Should().Be("Shared Title",
+            "OPDS uses the book's resolved title (the work's)");
+        entry.Element(Atom + "content")!.Value.Should().Be("Shared description",
+            "OPDS uses the resolver's source-edition description, not this edition's own blurb");
+    }
+
     // ------------------------------------------------------------------
     // Eligibility and URLs
     // ------------------------------------------------------------------

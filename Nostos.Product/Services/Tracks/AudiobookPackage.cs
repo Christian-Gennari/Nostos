@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Nostos.Backend.Data.Interfaces;
 using Nostos.Backend.Data.Models;
+using Nostos.Backend.Services.Library;
 
 namespace Nostos.Backend.Services;
 
@@ -31,8 +32,12 @@ public static class AudiobookManifest
         Func<BookTrack, string> trackHref,
         string? coverHref,
         string? coverType,
-        string? selfHref = null)
+        string? selfHref = null,
+        IReadOnlyList<BookModel>? editions = null)
     {
+        var work = book.Work ?? throw new InvalidOperationException(
+            $"Book {book.Id} was written to an audiobook manifest without its Work loaded.");
+        var details = WorkDetails.Resolve(work, WorkDetails.AllEditions(book, editions));
         using var buffer = new MemoryStream();
         using (var json = new Utf8JsonWriter(buffer, WriterOptions))
         {
@@ -43,15 +48,15 @@ public static class AudiobookManifest
             json.WriteString("@type", "http://schema.org/Audiobook");
             json.WriteString("conformsTo", Profile);
             json.WriteString("identifier", $"urn:uuid:{book.Id}");
-            json.WriteString("title", book.Title);
-            WriteOptional(json, "subtitle", book.Metadata.Subtitle);
-            WriteOptional(json, "author", book.Author);
+            json.WriteString("title", details.Title);
+            WriteOptional(json, "subtitle", details.Subtitle);
+            WriteOptional(json, "author", details.Author);
             WriteOptional(json, "narrator", (book as AudioBookModel)?.Narrator);
             WriteOptional(json, "translator", book.Metadata.Translator);
             WriteOptional(json, "language", book.Metadata.Language);
             WriteOptional(json, "publisher", book.Metadata.Publisher);
             WriteOptional(json, "published", book.Metadata.PublishedDate);
-            WriteOptional(json, "description", book.Metadata.Description);
+            WriteOptional(json, "description", details.Description);
             json.WriteNumber("duration", Seconds(BookTrackList.TotalDurationMs(tracks)));
             json.WriteEndObject();
 
@@ -264,12 +269,14 @@ public sealed class AudiobookPackageService(
             track => AudiobookPackageNaming.TrackEntryName(track, tracks.Count));
 
         var cover = await ReadCoverAsync(bookId, ct);
+        var editions = await books.GetEditionsByWorkIdsAsync([book.WorkId], ct);
         var manifest = AudiobookManifest.Write(
             book,
             tracks,
             track => AudiobookPackageNaming.RelativeHref(entryNames[track.Number]),
             cover?.EntryName,
-            cover?.ContentType);
+            cover?.ContentType,
+            editions: editions);
 
         entries.Add(new StoredZipEntry(
             AudiobookManifest.ManifestEntryName, manifest.LongLength, Crc32.Compute(manifest), manifest));
@@ -311,13 +318,15 @@ public sealed class AudiobookPackageService(
             return null;
 
         var hasCover = !string.IsNullOrWhiteSpace(book.FileDetails.CoverFileName);
+        var editions = await books.GetEditionsByWorkIdsAsync([book.WorkId], ct);
         return AudiobookManifest.Write(
             book,
             tracks,
             trackUrl,
             hasCover ? coverUrl : null,
             hasCover ? MediaTypeMap.ForCover(book.FileDetails.CoverFileName!) : null,
-            selfUrl);
+            selfUrl,
+            editions);
     }
 
     private async Task<PackageCover?> ReadCoverAsync(Guid bookId, CancellationToken ct)

@@ -154,6 +154,12 @@ public sealed class PortableCompletenessInventoryTests
                     "Rating",
                     "IsFavorite",
                     "PersonalReview",
+                    "Subtitle",
+                    "Description",
+                    "Categories",
+                    "Series",
+                    "VolumeNumber",
+                    "FirstPublished",
                 ],
                 excluded:
                 [

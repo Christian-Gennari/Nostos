@@ -946,36 +946,96 @@ public sealed class LibraryChangesetService(
             }
 
             // 4. Book fields return to what they were, where nobody changed them since.
+            //    Title, author, description, rating, favourite and review are the
+            //    book's (the work's); the edition keeps its own progress and rating.
             var editedIds = undo.Books.Select(b => b.BookId).ToList();
-            var edited = await db.Books.Where(b => editedIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, token);
+            var editedList = await db.Books.Where(b => editedIds.Contains(b.Id)).ToListAsync(token);
+            var edited = editedList.ToDictionary(b => b.Id);
+            var editedWorkIds = editedList.Select(b => b.WorkId).Distinct().ToList();
+            var trackedWorkEditions = editedWorkIds.Count == 0
+                ? []
+                : await db.Books.Where(b => editedWorkIds.Contains(b.WorkId)).ToListAsync(token);
+            var editionsByWork = editedList.Concat(trackedWorkEditions)
+                .GroupBy(b => b.WorkId)
+                .ToDictionary(
+                    group => group.Key,
+                    group => group.GroupBy(b => b.Id).Select(byId => byId.First()).ToList());
             foreach (var snapshot in undo.Books)
             {
                 if (!edited.TryGetValue(snapshot.BookId, out var book))
                     continue;
 
-                var now = new BookFieldsState(book.Title, book.Author, book.Metadata.Description,
-                    book.Work!.Rating, book.Work.IsFavorite, book.Work.PersonalReview,
+                var work = book.Work ?? throw new InvalidOperationException(
+                    $"Book {book.Id} was loaded for undo without its Work.");
+                var editions = editionsByWork.GetValueOrDefault(book.WorkId) ?? [book];
+                var currentDetails = WorkDetails.Resolve(work, editions);
+                var now = new BookFieldsState(
+                    currentDetails.Title, currentDetails.Author, currentDetails.Description,
+                    work.Rating, work.IsFavorite, work.PersonalReview,
                     book.Progress.FinishedAt, book.Progress.ProgressPercent,
                     snapshot.After.EditionRating is null ? null : book.Progress.Rating);
-                // Rating, favourite and review are the book's, so two editions of one
-                // work share them: when an earlier snapshot of this same undo already
-                // put them back, that is not an edit made after the changeset.
-                var bookValuesNow = (now.Rating, now.IsFavorite, now.PersonalReview);
-                var bookValuesOk = bookValuesNow == (snapshot.After.Rating, snapshot.After.IsFavorite, snapshot.After.PersonalReview)
-                    || bookValuesNow == (snapshot.Before.Rating, snapshot.Before.IsFavorite, snapshot.Before.PersonalReview);
-                if (!bookValuesOk || now with { Rating = snapshot.After.Rating, IsFavorite = snapshot.After.IsFavorite, PersonalReview = snapshot.After.PersonalReview } != snapshot.After)
+                // The book's identity and values are shared by every edition of one
+                // work: when an earlier snapshot of this same undo already put them
+                // back, that is not an edit made after the changeset.
+                var sharedNow = (now.Title, now.Author, now.Description,
+                    now.Rating, now.IsFavorite, now.PersonalReview);
+                var sharedAfter = (snapshot.After.Title, snapshot.After.Author, snapshot.After.Description,
+                    snapshot.After.Rating, snapshot.After.IsFavorite, snapshot.After.PersonalReview);
+                var sharedBefore = (snapshot.Before.Title, snapshot.Before.Author, snapshot.Before.Description,
+                    snapshot.Before.Rating, snapshot.Before.IsFavorite, snapshot.Before.PersonalReview);
+                var sharedOk = sharedNow == sharedAfter || sharedNow == sharedBefore;
+                if (!sharedOk || now with
+                {
+                    Title = snapshot.After.Title,
+                    Author = snapshot.After.Author,
+                    Description = snapshot.After.Description,
+                    Rating = snapshot.After.Rating,
+                    IsFavorite = snapshot.After.IsFavorite,
+                    PersonalReview = snapshot.After.PersonalReview,
+                } != snapshot.After)
                 {
                     conflicts.Add($"Kept \"{book.Title}\" as it is: it was edited after this was applied.");
                     continue;
                 }
 
                 var was = snapshot.Before;
-                book.Title = was.Title;
-                book.Author = was.Author;
-                book.Metadata.Description = was.Description;
-                book.Work.Rating = was.Rating;
-                book.Work.IsFavorite = was.IsFavorite;
-                book.Work.PersonalReview = was.PersonalReview;
+                if (!string.Equals(was.Title, snapshot.After.Title, StringComparison.Ordinal))
+                {
+                    var currentTitle = currentDetails.Title;
+                    work.Title = was.Title;
+                    foreach (var edition in editions)
+                    {
+                        if (string.Equals(edition.Title?.Trim(), currentTitle?.Trim(), StringComparison.Ordinal))
+                            edition.Title = was.Title;
+                    }
+                }
+                if (!string.Equals(was.Author, snapshot.After.Author, StringComparison.Ordinal))
+                {
+                    var currentAuthor = currentDetails.Author;
+                    work.Author = was.Author;
+                    foreach (var edition in editions)
+                    {
+                        if (string.Equals(edition.Author?.Trim(), currentAuthor?.Trim(), StringComparison.Ordinal))
+                            edition.Author = was.Author;
+                    }
+                }
+                if (!string.Equals(was.Description, snapshot.After.Description, StringComparison.Ordinal))
+                {
+                    // An update moved the editions that carried the book's
+                    // description along with it (BookUpdateMapping), so undo
+                    // moves them back; an edition's own blurb is untouched.
+                    var currentDescription = currentDetails.Description;
+                    work.Description = was.Description;
+                    foreach (var edition in editions)
+                    {
+                        if (edition.Metadata.Description is not null
+                            && string.Equals(edition.Metadata.Description.Trim(), currentDescription?.Trim(), StringComparison.Ordinal))
+                            edition.Metadata.Description = was.Description;
+                    }
+                }
+                work.Rating = was.Rating;
+                work.IsFavorite = was.IsFavorite;
+                work.PersonalReview = was.PersonalReview;
                 book.Progress.FinishedAt = was.FinishedAt;
                 book.Progress.ProgressPercent = was.ProgressPercent;
                 if (was.EditionRating is { } editionRating) book.Progress.Rating = editionRating;

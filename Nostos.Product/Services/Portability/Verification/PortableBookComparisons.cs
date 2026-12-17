@@ -37,6 +37,30 @@ internal static class PortableBookComparisons
             nameof(PortableWork.PersonalReview),
             Ef(("WorkModel", nameof(WorkModel.PersonalReview))),
             (context, failures) => CompareField(failures, "work", context.Row.Id, nameof(PortableWork.PersonalReview), context.Row.PersonalReview, context.Expected.PersonalReview)),
+        Entry<WorkContext>(
+            nameof(PortableWork.Subtitle),
+            Ef(("WorkModel", nameof(WorkModel.Subtitle))),
+            (context, failures) => CompareField(failures, "work", context.Row.Id, nameof(PortableWork.Subtitle), context.Row.Subtitle, context.Expected.Subtitle)),
+        Entry<WorkContext>(
+            nameof(PortableWork.Description),
+            Ef(("WorkModel", nameof(WorkModel.Description))),
+            (context, failures) => CompareField(failures, "work", context.Row.Id, nameof(PortableWork.Description), context.Row.Description, context.Expected.Description)),
+        Entry<WorkContext>(
+            nameof(PortableWork.Categories),
+            Ef(("WorkModel", nameof(WorkModel.Categories))),
+            (context, failures) => CompareField(failures, "work", context.Row.Id, nameof(PortableWork.Categories), context.Row.Categories, context.Expected.Categories)),
+        Entry<WorkContext>(
+            nameof(PortableWork.Series),
+            Ef(("WorkModel", nameof(WorkModel.Series))),
+            (context, failures) => CompareField(failures, "work", context.Row.Id, nameof(PortableWork.Series), context.Row.Series, context.Expected.Series)),
+        Entry<WorkContext>(
+            nameof(PortableWork.VolumeNumber),
+            Ef(("WorkModel", nameof(WorkModel.VolumeNumber))),
+            (context, failures) => CompareField(failures, "work", context.Row.Id, nameof(PortableWork.VolumeNumber), context.Row.VolumeNumber, context.Expected.VolumeNumber)),
+        Entry<WorkContext>(
+            nameof(PortableWork.FirstPublished),
+            Ef(("WorkModel", nameof(WorkModel.FirstPublished))),
+            (context, failures) => CompareField(failures, "work", context.Row.Id, nameof(PortableWork.FirstPublished), context.Row.FirstPublished, context.Expected.FirstPublished)),
     ];
 
     internal static readonly IReadOnlyList<ComparisonEntry<BookContext>> BookComparisons =

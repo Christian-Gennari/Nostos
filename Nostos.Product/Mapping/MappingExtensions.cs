@@ -2,6 +2,7 @@ using Nostos.Backend.Services;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nostos.Backend.Data.Models;
+using Nostos.Backend.Services.Library;
 using Nostos.Backend.Services.Notes;
 using Nostos.Shared.Dtos;
 
@@ -25,7 +26,10 @@ public static class MappingExtensions
     /// one should pass it, so the warning reaches the host's logging pipeline
     /// instead of a console logger created outside DI (issue #1612).
     /// </param>
-    public static BookDto ToDto(this BookModel model, ILogger? logger = null)
+    public static BookDto ToDto(
+        this BookModel model,
+        ILogger? logger = null,
+        IReadOnlyList<BookModel>? editions = null)
     {
         // The book's rating, favourite and review live on its work. A book mapped
         // without it would silently report rating 0, so fail loudly instead:
@@ -33,6 +37,12 @@ public static class MappingExtensions
         // must set it.
         var work = model.Work ?? throw new InvalidOperationException(
             $"Book {model.Id} was mapped without its Work loaded. The book's rating, favourite and review live on the work.");
+
+        // The book's descriptive values are resolved once from the work and all
+        // its editions (WorkDetails.Resolve); the edition's own values travel
+        // alongside as appended exceptions.
+        var workBooks = WorkDetails.AllEditions(model, editions);
+        var details = WorkDetails.Resolve(work, workBooks);
 
         // 1. Access FileDetails for file-related info
         string? coverUrl = model.FileDetails.CoverFileName is null
@@ -90,35 +100,29 @@ public static class MappingExtensions
             }
         }
 
-        var workBooks = model.Work?.Books?.ToList();
-        if (workBooks is not null && workBooks.All(b => b.Id != model.Id))
-            workBooks.Add(model);
-
-        var otherEditions = workBooks is null
-            ? null
-            : workBooks
-                .Where(b => b.Id != model.Id)
-                .Select(ToEditionSummary)
-                .ToList();
+        var otherEditions = workBooks
+            .Where(b => b.Id != model.Id)
+            .Select(ToEditionSummary)
+            .ToList();
 
         // Use Named Arguments to prevent argument order mismatches
         return new BookDto(
             Id: model.Id,
-            Title: model.Title,
-            Author: model.Author, // Root Property
-            // --- MAPPED FROM METADATA ---
-            Subtitle: model.Metadata.Subtitle,
+            Title: details.Title,
+            Author: details.Author,
+            // --- MAPPED FROM METADATA (book-resolved; edition-only fields kept) ---
+            Subtitle: details.Subtitle,
             Editor: model.Metadata.Editor,
             Translator: model.Metadata.Translator,
-            Description: model.Metadata.Description,
+            Description: details.Description,
             Publisher: model.Metadata.Publisher,
             PlaceOfPublication: model.Metadata.PlaceOfPublication,
             PublishedDate: model.Metadata.PublishedDate,
             Edition: model.Metadata.Edition,
             Language: model.Metadata.Language,
-            Categories: model.Metadata.Categories,
-            Series: model.Metadata.Series,
-            VolumeNumber: model.Metadata.VolumeNumber,
+            Categories: details.Categories,
+            Series: details.Series,
+            VolumeNumber: details.VolumeNumber,
             // --- POLYMORPHIC FIELDS ---
             Type: type,
             Isbn: isbn,
@@ -166,7 +170,14 @@ public static class MappingExtensions
             CoverVersion: coverUrl is null ? null : model.FileDetails.CoverVersion,
             EditionRating: model.Progress.Rating,
             EditionReview: model.Progress.PersonalReview,
-            PlaybackRate: model.Progress.PlaybackRate
+            PlaybackRate: model.Progress.PlaybackRate,
+            EditionDescription: WorkDetails.OwnValue(model.Metadata.Description, details.Description),
+            EditionSubtitle: WorkDetails.OwnValue(model.Metadata.Subtitle, details.Subtitle),
+            EditionTitle: string.Equals(model.Title, details.Title, StringComparison.Ordinal)
+                ? null
+                : model.Title,
+            FirstPublished: details.FirstPublished,
+            EditionCoverUrl: coverUrl
         );
     }
 
@@ -219,7 +230,10 @@ public static class MappingExtensions
             PublishedDate: model.Metadata.PublishedDate,
             Rating: model.Progress.Rating,
             PersonalReview: model.Progress.PersonalReview,
-            HasPlace: model.Progress.LastLocation != null);
+            HasPlace: model.Progress.LastLocation != null,
+            CoverVersion: model.FileDetails.CoverFileName is null
+                ? null
+                : model.FileDetails.CoverVersion);
     }
 
     public static NoteDto ToDto(this NoteModel model) =>

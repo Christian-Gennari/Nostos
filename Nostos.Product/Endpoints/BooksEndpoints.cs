@@ -161,7 +161,10 @@ public static class BooksEndpoints
                     Rating: dto.Rating, IsFavorite: dto.IsFavorite,
                     PersonalReview: dto.PersonalReview, FinishedAt: dto.FinishedAt,
                     IsFinished: dto.IsFinished,
-                    EditionRating: dto.EditionRating, EditionReview: dto.EditionReview);
+                    EditionRating: dto.EditionRating, EditionReview: dto.EditionReview,
+                    FirstPublished: dto.FirstPublished,
+                    EditionDescription: dto.EditionDescription,
+                    EditionSubtitle: dto.EditionSubtitle);
 
                 var result = await library.UpdateBookAsync(request, ct);
                 return LibraryHttpMapper.MapError(result) ?? Results.Ok(result.Data);

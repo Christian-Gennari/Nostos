@@ -198,7 +198,7 @@ public sealed class LibraryReadService(
                 {
                     var primary = pageBooks[id];
                     var allEditions = siblingsByWork.GetValueOrDefault(primary.WorkId) ?? [primary];
-                    return primary.ToDto() with
+                    return primary.ToDto(editions: allEditions) with
                     {
                         WorkId = primary.WorkId,
                         EditionCount = allEditions.Count,
@@ -287,7 +287,7 @@ public sealed class LibraryReadService(
             var dtoList = items.Select(b =>
             {
                 var siblings = pageSiblingsByWork.GetValueOrDefault(b.WorkId) ?? [b];
-                return b.ToDto() with
+                return b.ToDto(editions: siblings) with
                 {
                     WorkId = b.WorkId,
                     EditionCount = siblings.Count,
@@ -430,7 +430,7 @@ public sealed class LibraryReadService(
             .Select(BookReadShapes.WithoutLocations)
             .ToListAsync(ct);
 
-        var dto = book.ToDto() with
+        var dto = book.ToDto(editions: siblings) with
         {
             WorkId = book.WorkId,
             EditionCount = siblings.Count,
@@ -516,9 +516,16 @@ public sealed class LibraryReadService(
             return new LibraryResolveResult(LibraryResolution.IdentityConflict);
 
         if (isbnMatch is not null)
-            return new LibraryResolveResult(LibraryResolution.ExactMatch, isbnMatch.ToDto());
+        {
+            var editions = await WorkEditionsQuery.ForWorkAsync(db, isbnMatch.WorkId, ct);
+            return new LibraryResolveResult(LibraryResolution.ExactMatch, isbnMatch.ToDto(editions: editions));
+        }
+
         if (asinMatch is not null)
-            return new LibraryResolveResult(LibraryResolution.ExactMatch, asinMatch.ToDto());
+        {
+            var editions = await WorkEditionsQuery.ForWorkAsync(db, asinMatch.WorkId, ct);
+            return new LibraryResolveResult(LibraryResolution.ExactMatch, asinMatch.ToDto(editions: editions));
+        }
 
         // 2. Title/author resolution (in-memory; personal library scale).
         //    Exact matching requires BOTH title and author: a title-only
@@ -538,7 +545,11 @@ public sealed class LibraryReadService(
                 : [];
 
             if (exact.Count == 1)
-                return new LibraryResolveResult(LibraryResolution.ExactMatch, exact[0].ToDto());
+            {
+                var editions = all.Where(b => b.WorkId == exact[0].WorkId).ToList();
+                return new LibraryResolveResult(LibraryResolution.ExactMatch,
+                    exact[0].ToDto(editions: editions));
+            }
 
             if (exact.Count > 1)
             {
