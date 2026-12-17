@@ -121,6 +121,23 @@ public sealed class BookDetailsAcrossEditionsTests : IClassFixture<SqliteTestFix
     }
 
     [Fact]
+    public async Task Writing_the_source_editions_own_blurb_keeps_the_books_description()
+    {
+        var h = Harness();
+        var epub = await CreateAsync(h, "ebook", "The Republic", "Plato", description: "Jowett's translation.");
+        var audio = await CreateAsync(h, "audiobook", "The Republic", "Plato");
+
+        // A lookup run from the EPUB fills its "About this edition" text.
+        await h.Service.UpdateBookAsync(new LibraryUpdateBookRequest(
+            Client, Key(), epub, EditionDescription: "Provider blurb for this printing."));
+
+        var e = await GetAsync(h, epub);
+        (e.Description, e.EditionDescription).Should().Be(("Jowett's translation.", "Provider blurb for this printing."));
+        (await GetAsync(h, audio)).Description.Should().Be("Jowett's translation.",
+            "the book keeps the description it showed");
+    }
+
+    [Fact]
     public async Task Renaming_the_book_renames_the_editions_that_carried_the_title_and_the_work()
     {
         var h = Harness();

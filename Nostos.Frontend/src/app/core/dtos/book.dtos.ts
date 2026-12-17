@@ -59,6 +59,8 @@ export interface EditionSummaryDto {
   personalReview?: string | null;
   /** The edition has a saved place (a paper page has no percentage without a page count). */
   hasPlace?: boolean;
+  /** Appended (#1922). This edition's cover cache token; null when it has no cover. */
+  coverVersion?: string | null;
 }
 
 export interface Book {
@@ -144,6 +146,19 @@ export interface Book {
    * (lastLocation, chapters) stay in seconds across the whole book.
    */
   tracks?: BookTrack[] | null;
+
+  /**
+   * Appended (#1922). title, author, subtitle, description, categories, series
+   * and volumeNumber above are the BOOK's values (shared by every edition).
+   * These are this edition's own title, subtitle and blurb when they differ
+   * from the book's (null means equal, or none). firstPublished is the book's.
+   * editionCoverUrl is this edition's cover, like coverUrl.
+   */
+  editionDescription?: string | null;
+  editionSubtitle?: string | null;
+  editionTitle?: string | null;
+  firstPublished?: string | null;
+  editionCoverUrl?: string | null;
 }
 
 /**
@@ -288,6 +303,13 @@ export interface UpdateBookDto {
   editionReview?: string | null;
   finishedAt?: string | null;
   isFinished?: boolean;
+  /**
+   * Appended (#1922). firstPublished writes the book's value; editionDescription
+   * and editionSubtitle write this edition's own. Omitted leaves them; '' clears.
+   */
+  firstPublished?: string | null;
+  editionDescription?: string | null;
+  editionSubtitle?: string | null;
 }
 
 export interface UpdateProgressDto {

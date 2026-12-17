@@ -183,10 +183,24 @@ public static class BookUpdateMapping
         // and subtitle. A missing (null) appended field means "unchanged", so
         // an older client that does not send them never wipes what the edition
         // already has. An empty string clears the edition's own value.
+        //
+        // When the book has no value of its own, it shows the source edition's.
+        // Writing that edition's own value must not silently change the book,
+        // so the book's current value is kept on the work first.
         if (patch.EditionDescription is not null)
-            model.Metadata.Description = NullIfEmpty(patch.EditionDescription);
+        {
+            var own = NullIfEmpty(patch.EditionDescription);
+            KeepBookValue(work.Description, resolved.Description, own, model.Metadata.Description,
+                value => work.Description = value);
+            model.Metadata.Description = own;
+        }
         if (patch.EditionSubtitle is not null)
-            model.Metadata.Subtitle = NullIfEmpty(patch.EditionSubtitle);
+        {
+            var own = NullIfEmpty(patch.EditionSubtitle);
+            KeepBookValue(work.Subtitle, resolved.Subtitle, own, model.Metadata.Subtitle,
+                value => work.Subtitle = value);
+            model.Metadata.Subtitle = own;
+        }
 
         // 4. The book's values (rating, favourite, review) are the work's,
         //    shared by every edition; the edition's own rating and review are
@@ -286,6 +300,24 @@ public static class BookUpdateMapping
             if (own is not null && SameAfterTrim(own, resolved))
                 setEdition(edition, value);
         }
+    }
+
+    /// <summary>
+    /// Pins the book's resolved value onto the work before an edition's own
+    /// value changes, when the book had none of its own and the value it shows
+    /// is the one about to change (the edition is the source).
+    /// </summary>
+    private static void KeepBookValue(
+        string? workValue,
+        string? resolved,
+        string? newEditionValue,
+        string? oldEditionValue,
+        Action<string?> setWork)
+    {
+        if (!string.IsNullOrWhiteSpace(workValue) || string.IsNullOrWhiteSpace(resolved))
+            return;
+        if (SameAfterTrim(oldEditionValue, resolved) && !SameAfterTrim(newEditionValue, resolved))
+            setWork(resolved);
     }
 
     private static bool SameAfterTrim(string? left, string? right) =>
