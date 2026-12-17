@@ -231,7 +231,14 @@ public partial class BookLookupService(IHttpClientFactory httpClientFactory, ILo
                 if (response is not null
                     && response.TryGetValue(key, out var item)
                     && !string.IsNullOrWhiteSpace(item.Title))
-                    return MapOpenLibraryBook(item, isbn);
+                {
+                    var dto = MapOpenLibraryBook(item, isbn);
+                    var workKey = await ResolveLegacyWorkKeyAsync(client, item, ct);
+                    var firstPublished = await FetchFirstPublishedAsync(client, workKey, ct);
+                    return firstPublished is null
+                        ? dto
+                        : dto with { FirstPublished = firstPublished };
+                }
             }
             else if (legacyResponse.StatusCode != HttpStatusCode.NotFound)
             {
@@ -293,7 +300,132 @@ public partial class BookLookupService(IHttpClientFactory httpClientFactory, ILo
             return null;
         }
 
-        return MapCanonicalOpenLibraryBook(canonical, isbn);
+        var canonicalDto = MapCanonicalOpenLibraryBook(canonical, isbn);
+        var canonicalFirstPublished = await FetchFirstPublishedAsync(
+            client,
+            FirstWorkKey(canonical.Works),
+            ct
+        );
+        return canonicalFirstPublished is null
+            ? canonicalDto
+            : canonicalDto with { FirstPublished = canonicalFirstPublished };
+    }
+
+    /// <summary>
+    /// The legacy jscmd=data record has no <c>works</c> list (verified against
+    /// a live response) but carries the Open Library edition <c>key</c>
+    /// (<c>/books/OL…M</c>). That edition record does carry
+    /// <c>works: [{ key: "/works/OL…W" }]</c>, which is the work whose
+    /// FirstPublished the lookup reports.
+    /// </summary>
+    private async Task<string?> ResolveLegacyWorkKeyAsync(
+        HttpClient client,
+        OpenLibraryBook item,
+        CancellationToken ct
+    )
+    {
+        var direct = FirstWorkKey(item.Works);
+        if (direct is not null)
+            return direct;
+
+        var editionPath = OpenLibraryPath(item.Key);
+        if (editionPath is null)
+            return null;
+
+        try
+        {
+            using var response = await client.GetAsync(
+                $"https://openlibrary.org{editionPath}.json",
+                ct
+            );
+            if (!response.IsSuccessStatusCode)
+            {
+                logger.LogDebug(
+                    "Open Library edition lookup returned {StatusCode} for {EditionKey}",
+                    (int)response.StatusCode,
+                    item.Key
+                );
+                return null;
+            }
+
+            var edition =
+                await response.Content.ReadFromJsonAsync<OpenLibraryEditionRecord>(
+                    cancellationToken: ct
+                );
+            return FirstWorkKey(edition?.Works);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug(ex, "Open Library edition lookup failed for {EditionKey}", item.Key);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Reads the Open Library work record for <c>first_publish_date</c>. The
+    /// work is an extra, best-effort request: a missing key, a 404/500 or a
+    /// provider timeout only leaves FirstPublished empty. It must never fail
+    /// the lookup, drop edition data or mark the outcome Failed.
+    /// </summary>
+    private async Task<string?> FetchFirstPublishedAsync(
+        HttpClient client,
+        string? workKey,
+        CancellationToken ct
+    )
+    {
+        var workPath = OpenLibraryPath(workKey);
+        if (workPath is null)
+            return null;
+
+        try
+        {
+            using var response = await client.GetAsync(
+                $"https://openlibrary.org{workPath}.json",
+                ct
+            );
+            if (!response.IsSuccessStatusCode)
+            {
+                logger.LogDebug(
+                    "Open Library work lookup returned {StatusCode} for {WorkKey}",
+                    (int)response.StatusCode,
+                    workKey
+                );
+                return null;
+            }
+
+            var work = await response.Content.ReadFromJsonAsync<OpenLibraryWorkRecord>(
+                cancellationToken: ct
+            );
+            var firstPublished = work?.FirstPublishDate?.Trim();
+            return string.IsNullOrWhiteSpace(firstPublished) ? null : firstPublished;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug(ex, "Open Library work lookup failed for {WorkKey}", workKey);
+            return null;
+        }
+    }
+
+    private static string? FirstWorkKey(IEnumerable<OlKey>? works) =>
+        works?
+            .Select(work => work.Key?.Trim())
+            .FirstOrDefault(key => !string.IsNullOrWhiteSpace(key));
+
+    private static string? OpenLibraryPath(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+            return null;
+
+        var trimmed = key.Trim();
+        return trimmed.StartsWith('/') ? trimmed : $"/{trimmed}";
     }
 
     private static HttpRequestException CreateOpenLibraryFallbackFailure(
@@ -437,6 +569,8 @@ record GoogleVolumeInfo(
 
 record OpenLibraryBook(
     [property: System.Text.Json.Serialization.JsonPropertyName("title")] string? Title,
+    [property: System.Text.Json.Serialization.JsonPropertyName("key")] string? Key,
+    [property: System.Text.Json.Serialization.JsonPropertyName("works")] List<OlKey>? Works,
     [property: System.Text.Json.Serialization.JsonPropertyName("subtitle")] string? Subtitle,
     [property: System.Text.Json.Serialization.JsonPropertyName("authors")] List<OlName>? Authors,
     [property: System.Text.Json.Serialization.JsonPropertyName("publishers")]
@@ -468,7 +602,18 @@ record OpenLibraryCanonicalBook(
     [property: System.Text.Json.Serialization.JsonPropertyName("languages")]
         List<OlKey>? Languages,
     [property: System.Text.Json.Serialization.JsonPropertyName("subjects")]
-        List<string>? Subjects
+        List<string>? Subjects,
+    [property: System.Text.Json.Serialization.JsonPropertyName("works")]
+        List<OlKey>? Works
+);
+
+record OpenLibraryEditionRecord(
+    [property: System.Text.Json.Serialization.JsonPropertyName("works")] List<OlKey>? Works
+);
+
+record OpenLibraryWorkRecord(
+    [property: System.Text.Json.Serialization.JsonPropertyName("first_publish_date")]
+        string? FirstPublishDate
 );
 
 record OpenLibraryCanonicalAuthor(
