@@ -6,7 +6,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { of } from 'rxjs';
 
 import { BookDetail } from './book-detail.component';
@@ -123,6 +123,301 @@ describe('BookDetail across editions', () => {
       if (!request.cancelled) request.flush([]);
     });
     httpMock.verify();
+  });
+
+  // ── Hero and cover stack (issue #1923) ─────────────────────────────────────
+
+  /** A three-plus edition book whose editions carry covers from the #1922 contract. */
+  function stackedBook(overrides: Partial<Book> = {}): Book {
+    return twoEditions({
+      coverUrl: '/api/books/b1/cover',
+      coverVersion: 'v1',
+      workId: 'w1',
+      editionCount: 5,
+      otherEditions: [
+        { ...audioSummary, id: 'b2', type: 'audiobook', coverVersion: 'v2' },
+        { ...audioSummary, id: 'b3', type: 'physical', fileName: null, coverVersion: 'v3' },
+        { ...audioSummary, id: 'b4', type: 'ebook', fileName: 'notes.pdf', coverVersion: 'v4' },
+        { ...audioSummary, id: 'b5', type: 'ebook', fileName: 'plain.epub', coverVersion: null },
+      ],
+      ...overrides,
+    });
+  }
+
+  describe('hero and cover stack', () => {
+    it('shows the book subtitle and author in the hero, never the edition translator or editor', async () => {
+      await setup(
+        twoEditions({ subtitle: 'A Novel', translator: 'Desmond Lee', editor: 'Edith Hamilton' }),
+      );
+
+      const hero = el().querySelector('.book-hero') as HTMLElement;
+      expect(hero.querySelector('.book-subtitle')?.textContent?.trim()).toBe('A Novel');
+      expect(hero.querySelector('.hero-contributors')).toBeNull();
+      expect(hero.textContent).not.toContain('Desmond Lee');
+      expect(hero.textContent).not.toContain('Edith Hamilton');
+
+      const edition = el().querySelector('[data-testid="this-edition"]') as HTMLElement;
+      expect(edition.textContent).toContain('Translator');
+      expect(edition.textContent).toContain('Desmond Lee');
+      expect(edition.textContent).toContain('Editor');
+      expect(edition.textContent).toContain('Edith Hamilton');
+    });
+
+    it('shows the active edition in front and up to two sibling covers with covers behind it', async () => {
+      await setup(stackedBook());
+
+      const front = el().querySelector('.cover-frame img') as HTMLImageElement;
+      expect(front.getAttribute('src')).toBe('/api/books/b1/cover?v=v1');
+
+      const backs = Array.from(el().querySelectorAll('button.cover-back')) as HTMLButtonElement[];
+      expect(backs.length).toBe(2);
+      expect(backs.map((b) => b.getAttribute('aria-label'))).toEqual([
+        'Switch to Audiobook',
+        'Switch to PDF',
+      ]);
+      expect(backs.map((b) => b.querySelector('img')?.getAttribute('src'))).toEqual([
+        '/api/books/b2/cover?v=v2',
+        '/api/books/b4/cover?v=v4',
+      ]);
+
+      // 14px per step up and to the right; the nearest is brightest.
+      expect(backs[0].style.left).toBe('14px');
+      expect(backs[0].style.top).toBe('14px');
+      expect(backs[0].classList.contains('cover-back--1')).toBe(true);
+      expect(backs[1].style.left).toBe('28px');
+      expect(backs[1].style.top).toBe('0px');
+      expect(backs[1].classList.contains('cover-back--2')).toBe(true);
+      expect(el().querySelector('.cover-card')!.classList.contains('has-stack')).toBe(true);
+    });
+
+    it('draws no stack for a single-edition book or one with no sibling cover', async () => {
+      await setup({ ...epub, otherEditions: [], editionCount: 1 });
+
+      expect(el().querySelector('button.cover-back')).toBeNull();
+      expect(el().querySelector('.cover-card')!.classList.contains('has-stack')).toBe(false);
+      expect(el().querySelector<HTMLElement>('.cover-stack')!.style.getPropertyValue('--cover-stack-shift')).toBe('0px');
+    });
+
+    it('switches to the edition behind a back cover through the router', async () => {
+      const router = TestBed.inject(Router);
+      const navigateSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+      await setup(stackedBook());
+
+      const back = el().querySelector('button.cover-back') as HTMLButtonElement;
+      expect(back.tagName).toBe('BUTTON');
+      back.click();
+
+      expect(navigateSpy).toHaveBeenCalledWith(['/library', 'b2']);
+    });
+
+    it('moves the chosen cover to the front with a View Transition when supported', async () => {
+      const router = TestBed.inject(Router);
+      const navigateSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+      const updates: Array<() => void | Promise<void>> = [];
+      const start = vi.fn((update: () => void | Promise<void>) => {
+        updates.push(update);
+        return {
+          finished: Promise.resolve(),
+          ready: Promise.resolve(),
+          updateCallbackDone: Promise.resolve(),
+        } as unknown as ViewTransition;
+      });
+      Object.defineProperty(document, 'startViewTransition', { configurable: true, value: start });
+      try {
+        await setup(stackedBook());
+        const back = el().querySelector('button.cover-back') as HTMLButtonElement;
+        back.click();
+
+        expect(start).toHaveBeenCalledTimes(1);
+        const result = updates[0]();
+        expect(navigateSpy).toHaveBeenCalledWith(['/library', 'b2']);
+        component.store.book.set({
+          ...stackedBook(),
+          id: 'b2',
+          type: 'audiobook',
+          fileName: null,
+          coverUrl: '/api/books/b2/cover',
+          coverVersion: 'v2',
+          otherEditions: [
+            { ...audioSummary, id: 'b1', type: 'ebook', fileName: 'mountain.epub', coverVersion: 'v1' },
+            { ...audioSummary, id: 'b3', type: 'physical', fileName: null, coverVersion: 'v3' },
+            { ...audioSummary, id: 'b4', type: 'ebook', fileName: 'notes.pdf', coverVersion: 'v4' },
+            { ...audioSummary, id: 'b5', type: 'ebook', fileName: 'plain.epub', coverVersion: null },
+          ],
+        });
+        fixture.detectChanges();
+        await result;
+        // View-transition names ride on the cover layers.
+        expect(el().querySelector<HTMLElement>('.cover-frame')!.style.getPropertyValue('view-transition-name')).toBe('cover-b2');
+      } finally {
+        delete (document as unknown as { startViewTransition?: unknown }).startViewTransition;
+      }
+    });
+
+    it('swaps plainly under prefers-reduced-motion', async () => {
+      const router = TestBed.inject(Router);
+      const navigateSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+      const start = vi.fn();
+      Object.defineProperty(document, 'startViewTransition', { configurable: true, value: start });
+      const originalMatchMedia = window.matchMedia;
+      window.matchMedia = ((query: string) => ({
+        matches: query.includes('prefers-reduced-motion'),
+        media: query,
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      })) as unknown as typeof window.matchMedia;
+      try {
+        await setup(stackedBook());
+        (el().querySelector('button.cover-back') as HTMLButtonElement).click();
+
+        expect(start).not.toHaveBeenCalled();
+        expect(navigateSpy).toHaveBeenCalledWith(['/library', 'b2']);
+      } finally {
+        delete (document as unknown as { startViewTransition?: unknown }).startViewTransition;
+        if (originalMatchMedia) window.matchMedia = originalMatchMedia;
+        else delete (window as unknown as { matchMedia?: unknown }).matchMedia;
+      }
+    });
+
+    it('follows the front cover with the hero art and resets its loaded state on a switch', async () => {
+      await setup(stackedBook());
+      const firstArt = el().querySelector('.hero-art img') as HTMLImageElement;
+      expect(firstArt.getAttribute('src')).toContain('/api/books/b1/cover/thumbnail?width=640&v=v1');
+
+      firstArt.dispatchEvent(new Event('error'));
+      fixture.detectChanges();
+      expect(el().querySelector('.book-hero')!.classList.contains('no-art')).toBe(true);
+
+      component.store.book.set({
+        ...stackedBook(),
+        id: 'b2',
+        type: 'audiobook',
+        fileName: null,
+        coverUrl: '/api/books/b2/cover',
+        coverVersion: 'v2',
+      });
+      fixture.detectChanges();
+      fixture.detectChanges();
+
+      const nextArt = el().querySelector('.hero-art img') as HTMLImageElement;
+      expect(nextArt.getAttribute('src')).toContain('/api/books/b2/cover/thumbnail?width=640&v=v2');
+      expect(el().querySelector('.book-hero')!.classList.contains('no-art')).toBe(false);
+    });
+  });
+
+  // ── Details rail and About this edition (issue #1923) ───────────────────────
+
+  describe('About the book / This edition', () => {
+    it('shows About this edition only when the edition has its own blurb', async () => {
+      await setup(twoEditions({ description: 'The book blurb', editionDescription: null }));
+
+      expect(el().querySelector('[data-testid="about-this-edition"]')).toBeNull();
+      expect(el().querySelector('#synopsis-text')?.textContent).toContain('The book blurb');
+
+      fixture.destroy();
+      await setup(twoEditions({ description: 'The book blurb', editionDescription: 'The audio blurb' }));
+
+      const about = el().querySelector('[data-testid="about-this-edition"]') as HTMLElement;
+      expect(about).toBeTruthy();
+      expect(about.textContent).toContain('About this edition');
+      expect(about.textContent).toContain('The audio blurb');
+      expect(about.closest('[data-testid="this-edition"]')).toBeTruthy();
+      expect(el().querySelector('#synopsis-text')?.textContent).toContain('The book blurb');
+      expect(el().querySelector('#synopsis-text')?.textContent).not.toContain('The audio blurb');
+    });
+
+    it('collapses a long About this edition blurb with Show all / Show less', async () => {
+      await setup(twoEditions({ editionDescription: 'A long edition blurb. '.repeat(60) }));
+
+      const about = el().querySelector('[data-testid="about-this-edition"]') as HTMLElement;
+      expect(about.classList.contains('expanded')).toBe(false);
+      const toggle = about.querySelector('.edition-about-toggle') as HTMLButtonElement;
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+      expect(toggle.getAttribute('aria-controls')).toBe('edition-description-text');
+      expect(about.querySelector('#edition-description-text')).toBeTruthy();
+      expect(about.querySelector('.fade-overlay')).toBeTruthy();
+      expect(toggle.textContent).toContain('Show all');
+
+      toggle.click();
+      fixture.detectChanges();
+
+      expect(about.classList.contains('expanded')).toBe(true);
+      expect(toggle.getAttribute('aria-expanded')).toBe('true');
+      expect(about.querySelector('.fade-overlay')).toBeNull();
+      expect(toggle.textContent).toContain('Show less');
+    });
+
+    it('puts the edition-specific metadata, title, subtitle and collections in This edition', async () => {
+      await setup(
+        twoEditions({
+          type: 'audiobook',
+          editionTitle: 'Der Zauberberg',
+          editionSubtitle: 'Second edition, revised',
+          edition: '2nd edition',
+          translator: 'Desmond Lee',
+          narrator: 'Michael Scott',
+          duration: '11h 2m',
+          publishedDate: '2024',
+          publisher: 'Strelbytskyy Multimedia Publishing',
+          placeOfPublication: 'Kyiv',
+          asin: 'B0TESTASIN',
+          language: 'en',
+          collectionIds: ['c1'],
+        }),
+      );
+      component.store.collections.set([{ id: 'c1', name: 'Philosophy' } as never]);
+      fixture.detectChanges();
+
+      const edition = el().querySelector('[data-testid="this-edition"]') as HTMLElement;
+      for (const value of [
+        'Der Zauberberg',
+        'Second edition, revised',
+        '2nd edition',
+        'Desmond Lee',
+        'Michael Scott',
+        '11h 2m',
+        '2024',
+        'Strelbytskyy Multimedia Publishing',
+        'Kyiv',
+        'B0TESTASIN',
+        'EN',
+        'Philosophy',
+      ]) {
+        expect(edition.textContent).toContain(value);
+      }
+      expect(edition.textContent).not.toContain('First published');
+    });
+
+    it('renders This edition directly above the body on phone and in the rail on desktop', async () => {
+      await setup(twoEditions({ publisher: 'Penguin Classics', pageCount: 416 }));
+
+      const desktopSide = el().querySelector('.detail-side') as HTMLElement;
+      expect(desktopSide.querySelector('[data-testid="this-edition"]')).toBeTruthy();
+      const about = desktopSide.querySelector('[data-testid="about-book"]')!;
+      const edition = desktopSide.querySelector('[data-testid="this-edition"]')!;
+      expect(about.compareDocumentPosition(edition)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+
+      component.compactLayout.set(true);
+      fixture.detectChanges();
+
+      const container = el().querySelector('.container.lg') as HTMLElement;
+      const above = container.querySelector('.edition-above-body') as HTMLElement;
+      expect(above).toBeTruthy();
+      expect(above.querySelector('[data-testid="this-edition"]')).toBeTruthy();
+      const grid = container.querySelector('.detail-grid') as HTMLElement;
+      expect(above.compareDocumentPosition(grid)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(grid.querySelector('[data-testid="this-edition"]')).toBeNull();
+      expect(grid.querySelector('[data-testid="about-book"]')).toBeTruthy();
+
+      component.compactLayout.set(false);
+      fixture.detectChanges();
+      expect(el().querySelector('.edition-above-body')).toBeNull();
+      expect(el().querySelector('.detail-side [data-testid="this-edition"]')).toBeTruthy();
+    });
   });
 
   // ── Status ──────────────────────────────────────────────────────────────────

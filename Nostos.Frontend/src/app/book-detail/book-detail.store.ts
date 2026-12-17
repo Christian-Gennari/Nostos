@@ -114,25 +114,30 @@ export class BookDetailStore {
   // --- ACTIONS ---
 
   loadAllData(id: string) {
-    // Reset state for new book. Another edition of the same book keeps the feed:
-    // it is the book's notes, whichever edition is on screen.
+    // Reset state for new book. Another edition of the same book keeps the
+    // page and its notes feed: it is the same book, whichever edition is on
+    // screen, so only the edition-specific parts change when the sibling lands.
     const current = this.book();
+    let background = false;
     if (current?.id !== id) {
       const sameWork = !!current?.otherEditions?.some((edition) => edition.id === id);
-      this.book.set(null);
-      if (!sameWork) {
+      if (sameWork) {
+        background = true;
+        this.error.set(null);
+      } else {
+        this.book.set(null);
         this.notes.set([]);
         this.notesScope = null;
+        this.error.set(null);
+        this.loading.set(true);
       }
-      this.error.set(null);
-      this.loading.set(true);
     }
 
     // The notes start with the book rather than after it. They are first asked
     // for by the book's own id; whether those are the right ones depends on
     // whether it has other editions, which only the book says (see `loadBook`).
     if (this.notesScope === null) this.prefetchNotes(id);
-    this.loadBook(id);
+    this.loadBook(id, { background });
     this.loadCollections();
   }
 
@@ -142,14 +147,24 @@ export class BookDetailStore {
     this.loadBook(id);
   }
 
+  /**
+   * Only the latest book request may land: a rapid edition switch can answer
+   * out of order, and the page must show the edition the URL names last.
+   */
+  private bookRequestSeq = 0;
+
   loadBook(id: string, options: { background?: boolean } = {}) {
+    const seq = ++this.bookRequestSeq;
     if (!options.background) this.loading.set(true);
 
     this.booksService
       .get(id)
-      .pipe(finalize(() => this.loading.set(false)))
+      .pipe(finalize(() => {
+        if (seq === this.bookRequestSeq) this.loading.set(false);
+      }))
       .subscribe({
         next: (data) => {
+          if (seq !== this.bookRequestSeq) return;
           this.book.set(data);
           // The book says which notes are its own: keep the ones already on the
           // way, or ask again if it has editions (or linking or splitting
@@ -160,6 +175,7 @@ export class BookDetailStore {
           if (data.status === 1 || data.status === 2) this.imports.ensureConnected();
         },
         error: () => {
+          if (seq !== this.bookRequestSeq) return;
           this.dropPrefetchedNotes(id);
           this.error.set('Book not found');
           this.toast.error('Book not found');

@@ -88,13 +88,56 @@ import { NOSTOS_MENU } from '../ui/menu/menu.component';
 import { DropdownComponent, type DropdownOption } from '../ui/dropdown/dropdown.component';
 import { EditionSwitcherComponent, type EditionRatingAction } from '../ui/edition-switcher/edition-switcher.component';
 import { buildEditionSwitchOptions, editionRatingNoun } from './edition-switch-options';
-import { coverImageUrl } from '../core/cover-url';
+import { coverImageUrl, editionCoverImageUrl } from '../core/cover-url';
 import { parsePaperPage, readPaperPage } from './paper-page-progress';
 import { UNKNOWN_AUTHOR, UNKNOWN_BOOK, formatOf, formatOfConcept, type BookFormat } from '../core/book-format';
 
 /** An edition as the notes filter and the switcher name it: "Ebook · 2nd edition". */
 function editionOptionName(option: { format: string; detail: string | null }): string {
   return option.detail ? `${option.format} · ${option.detail}` : option.format;
+}
+
+/** The offset of each cover behind the front one on the book page. */
+export const COVER_STACK_STEP_PX = 14;
+/** At most two covers show behind the front one; the switcher lists the rest. */
+export const COVER_STACK_MAX_BACK = 2;
+
+/** The book page's single-column layout breakpoint (matches stylesheet 900px). */
+const COMPACT_LAYOUT_QUERY = '(max-width: 900px)';
+
+/** A cover behind the front cover, and where it sits in the stack. */
+export interface CoverBackLayer {
+  id: string;
+  src: string;
+  /** "Audiobook" / "Ebook · 2nd edition" — names the edition for assistive tech. */
+  name: string;
+  title: string | null;
+  format: ReturnType<typeof bookCoverFormat>;
+  /** 1 = nearest behind the front, 2 = furthest. */
+  depth: number;
+  leftPx: number;
+  topPx: number;
+  viewTransitionName: string;
+}
+
+/** A valid CSS custom-ident for `view-transition-name`, unique per edition. */
+function coverViewTransitionName(id: string): string {
+  return `cover-${id.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+}
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+  );
+}
+
+function isCompactLayout(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (typeof window.matchMedia === 'function') {
+    return window.matchMedia(COMPACT_LAYOUT_QUERY).matches;
+  }
+  return window.innerWidth <= 900;
 }
 
 interface StatusConfirmCopy {
@@ -186,6 +229,9 @@ export class BookDetail implements OnInit, OnDestroy {
   });
   // Local UI State
   isDescriptionExpanded = signal(false);
+
+  /** The edition's own blurb ("About this edition") opens independently of the synopsis. */
+  readonly isEditionDescriptionExpanded = signal(false);
 
   /**
    * A long notes feed shows only its latest notes until asked (issue #1062):
@@ -315,6 +361,21 @@ export class BookDetail implements OnInit, OnDestroy {
     if (book) this.preferences.setActiveEditionId(book.workId, book.id);
     });
 
+    // A long edition blurb starts collapsed again on the next edition; the hero
+    // art's loaded/failed state is keyed to its URL, so it resets by itself.
+    effect(() => {
+      const id = this.store.book()?.id ?? null;
+      if (id === this.heroArtBookId) return;
+      this.heroArtBookId = id;
+      untracked(() => this.isEditionDescriptionExpanded.set(false));
+    });
+
+    if (this.compactLayoutMedia?.addEventListener) {
+      const onChange = (event: MediaQueryListEvent) => this.compactLayout.set(event.matches);
+      this.compactLayoutMedia.addEventListener('change', onChange);
+      this.destroyRef.onDestroy(() => this.compactLayoutMedia?.removeEventListener('change', onChange));
+    }
+
     // Ask Nostos and the recent list name the open book from the one this page
     // already read, instead of each reading it again.
     effect(() => {
@@ -356,11 +417,145 @@ export class BookDetail implements OnInit, OnDestroy {
   /** The format a cover-less book's placeholder names. */
   readonly coverFormat = computed(() => bookCoverFormat(this.store.book()));
 
+  /**
+   * The covers behind the active edition on the book page: up to two siblings
+   * that have a cover, ordered stably (format, then id) and offset 14px per
+   * step up and to the right. The active edition is always the front cover, so
+   * a single-edition book (or one without sibling covers) draws no stack.
+   */
+  readonly coverBackLayers = computed<CoverBackLayer[]>(() => {
+    const book = this.store.book();
+    if (!book) return [];
+    const names = new Map(
+      this.editionSwitchOptions().map((option) => [option.id, editionOptionName(option)]),
+    );
+    const siblings = (book.otherEditions ?? [])
+      .filter((edition) => edition.id !== book.id && !!edition.coverVersion)
+      .map((edition) => ({ edition, ...formatOf(edition) }))
+      .sort(
+        (a, b) => a.format.localeCompare(b.format) || a.edition.id.localeCompare(b.edition.id),
+      )
+      .slice(0, COVER_STACK_MAX_BACK);
+    const count = siblings.length;
+    return siblings.map(({ edition, format }, index) => {
+      const depth = index + 1;
+      return {
+        id: edition.id,
+        src: editionCoverImageUrl(edition.id, edition.coverVersion)!,
+        name: names.get(edition.id) ?? format,
+        title: edition.title ?? book.title,
+        format: bookCoverFormat(edition),
+        depth,
+        leftPx: depth * COVER_STACK_STEP_PX,
+        topPx: (count - depth) * COVER_STACK_STEP_PX,
+        viewTransitionName: coverViewTransitionName(edition.id),
+      };
+    });
+  });
+
+  /** How far the stack shifts up/right, as a CSS length (0px for a single cover). */
+  readonly coverStackShift = computed(
+    () => `${this.coverBackLayers().length * COVER_STACK_STEP_PX}px`,
+  );
+
+  /** The front cover's stable View Transition name (follows the edition). */
+  readonly frontCoverTransitionName = computed(() => {
+    const id = this.store.book()?.id;
+    return id ? coverViewTransitionName(id) : null;
+  });
+
+  /** Editions summary for the About the book block: count plus their names. */
+  readonly editionsSummary = computed(() => {
+    const options = this.editionSwitchOptions();
+    if (options.length === 0) return '1 edition';
+    return `${options.length} ${options.length === 1 ? 'edition' : 'editions'}: ${options
+      .map(editionOptionName)
+      .join(', ')}`;
+  });
+
+  /** The pages/duration figure for this edition, or null when unset. */
+  readonly editionExtent = computed<string | null>(() => {
+    const book = this.store.book();
+    if (!book) return null;
+    if (this.isAudioBook(book)) return book.duration?.trim() || null;
+    return book.pageCount ? String(book.pageCount) : null;
+  });
+
+  /** This edition's ISBN or ASIN, labelled by format, or null when unset. */
+  readonly editionIdentifier = computed<{ label: 'ASIN' | 'ISBN'; value: string } | null>(() => {
+    const book = this.store.book();
+    if (!book) return null;
+    const audio = this.isAudioBook(book);
+    const value = (audio ? book.asin : book.isbn)?.trim();
+    return value ? { label: audio ? 'ASIN' : 'ISBN', value } : null;
+  });
+
+  /** True when This edition has at least one row to show (empty rows are hidden). */
+  readonly hasEditionRows = computed(() => {
+    const book = this.store.book();
+    if (!book) return false;
+    return !!(
+      book.editionTitle ||
+      book.editionSubtitle ||
+      book.edition ||
+      book.translator ||
+      book.editor ||
+      (this.isAudioBook(book) && book.narrator) ||
+      book.publisher ||
+      book.placeOfPublication ||
+      this.editionIdentifier() ||
+      book.language ||
+      book.source ||
+      this.collectionNames().length
+    );
+  });
+
+  /** This edition's own blurb, shown only when it differs from the book's. */
+  readonly editionDescription = computed(() => {
+    const description = this.store.book()?.editionDescription;
+    return description?.trim() ? description : null;
+  });
+
+  /** Collection names for this edition's row (unknown ids are skipped). */
+  readonly collectionNames = computed(() => {
+    const book = this.store.book();
+    return book ? this.getCollectionNames(book) : [];
+  });
+
+  /** Phone-width layout (<= 900px) moves "This edition" under the action strip. */
+  private readonly compactLayoutMedia =
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia(COMPACT_LAYOUT_QUERY)
+      : null;
+  readonly compactLayout = signal(this.compactLayoutMedia?.matches ?? isCompactLayout());
+
+  /** Previous edition whose "About this edition" expansion was reset. */
+  private heroArtBookId: string | null | undefined = undefined;
+
   /** The delete confirmation's words; a linked book is only removed from Nostos. */
   deleteCopy = computed(() => bookDeleteCopy(this.store.book()?.title, this.isLinkedExternally()));
 
+  /**
+   * URL for the hero band's art layers. Prefers the 640px thumbnail: the art is
+   * defocused to the point where detail is irrelevant, and this keeps two
+   * full-bleed layers cheap. Null when the book has no cover, which drops the
+   * band back to a gradient.
+   */
+  readonly heroArtUrl = computed<string | null>(() => coverImageUrl(this.store.book(), 640));
+
+  /**
+   * The hero art's state is keyed to the URL that reported it: switching to
+   * another edition changes the cover URL, so the new art starts fresh (not
+   * failed and not already faded in) without any reset bookkeeping.
+   */
+  private readonly heroArtFailedUrl = signal<string | null>(null);
+  private readonly heroArtLoadedUrl = signal<string | null>(null);
+
   /** True when the hero's decorative cover art failed to load — the band falls back to flat colour. */
-  heroArtFailed = signal(false);
+  readonly heroArtFailed = computed(() => {
+    const url = this.heroArtUrl();
+    return !!url && this.heroArtFailedUrl() === url;
+  });
 
   /**
    * True once the hero art has painted, so the band can fade it in.
@@ -371,26 +566,21 @@ export class BookDetail implements OnInit, OnDestroy {
    * than as the entrance. On localhost the file is ready before the first frame,
    * so the defect is invisible there and only shows up on a real device.
    */
-  heroArtLoaded = signal(false);
-
-  /** True once the stage cover has painted, for the same reason as above. */
+  readonly heroArtLoaded = computed(() => {
+    const url = this.heroArtUrl();
+    return !!url && this.heroArtLoadedUrl() === url;
+  });
 
   onHeroArtError(): void {
-    this.heroArtFailed.set(true);
+    const url = this.heroArtUrl();
+    if (url) this.heroArtFailedUrl.set(url);
   }
 
   onHeroArtLoad(): void {
-    this.heroArtLoaded.set(true);
+    const url = this.heroArtUrl();
+    if (url) this.heroArtLoadedUrl.set(url);
   }
 
-
-  /**
-   * URL for the hero band's art layers. Prefers the 640px thumbnail: the art is
-   * defocused to the point where detail is irrelevant, and this keeps two
-   * full-bleed layers cheap. Null when the book has no cover, which drops the
-   * band back to a gradient.
-   */
-  readonly heroArtUrl = computed<string | null>(() => coverImageUrl(this.store.book(), 640));
 
   /** The full-size cover, under its version so the browser can keep it. */
   readonly coverSrc = computed<string | null>(() => coverImageUrl(this.store.book()));
@@ -1043,8 +1233,57 @@ export class BookDetail implements OnInit, OnDestroy {
   // --- Navigation & Helpers ---
 
   switchEdition(id: string): void {
-    this.preferences.setActiveEditionId(this.store.book()?.workId, id);
-    void this.router.navigate(['/library', id]);
+    const current = this.store.book();
+    if (current?.id === id) return;
+    this.preferences.setActiveEditionId(current?.workId, id);
+    const sameWork = !!current?.otherEditions?.some((edition) => edition.id === id);
+    const canTransition =
+      sameWork &&
+      typeof document !== 'undefined' &&
+      typeof document.startViewTransition === 'function' &&
+      !prefersReducedMotion();
+    if (!canTransition) {
+      void this.router.navigate(['/library', id]);
+      return;
+    }
+    // The old page is captured now; the callback navigates and holds the old
+    // snapshot until the sibling edition has landed and rendered, so the chosen
+    // cover can move to the front (named layers morph; the rest swaps).
+    const arrived = this.waitForBookId(id);
+    document.startViewTransition(async () => {
+      const navigation = this.router.navigate(['/library', id]);
+      await Promise.allSettled([navigation, arrived]);
+    });
+  }
+
+  /** Resolves once the store shows the edition with this id (or fails/times out). */
+  private waitForBookId(id: string): Promise<void> {
+    return new Promise((resolve) => {
+      const started = Date.now();
+      const check = () => {
+        if (
+          this.store.book()?.id === id ||
+          this.store.error() !== null ||
+          Date.now() - started > 4000
+        ) {
+          // One frame lets Angular paint the new edition before the browser
+          // captures it. The timer still resolves in a hidden tab, where rAF
+          // never fires.
+          if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => resolve());
+          }
+          setTimeout(resolve, 50);
+          return;
+        }
+        setTimeout(check, 16);
+      };
+      check();
+    });
+  }
+
+  /** Expand/collapse the edition's own blurb ("About this edition"). */
+  toggleEditionDescription(): void {
+    this.isEditionDescriptionExpanded.update((expanded) => !expanded);
   }
 
   getEditionLabel(book: Book): string {

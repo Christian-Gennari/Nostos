@@ -39,8 +39,12 @@
 
         <div class="hero-copy">
           <div class="hero-eyebrow">
-            {{ isAudioBook(store.book()) ? 'Audiobook' : 'Book' }}
-            @if (store.book()?.publisher) { · {{ store.book()?.publisher }} }
+            @if ((store.book()?.otherEditions?.length ?? 0) > 0) {
+              Book · {{ (store.book()?.editionCount ?? (store.book()?.otherEditions?.length ?? 0) + 1) }} editions
+            } @else {
+              {{ isAudioBook(store.book()) ? 'Audiobook' : 'Book' }}
+              @if (store.book()?.publisher) { · {{ store.book()?.publisher }} }
+            }
           </div>
 
           <h1 class="book-title">{{ store.book()?.title }}</h1>
@@ -52,13 +56,6 @@
           @if (store.book()?.author || !isLinkedExternally()) {
           <h2 class="book-author">{{ store.book()?.author || unknownAuthor }}</h2>
           }
-
-          @if (store.book()?.editor || store.book()?.translator) {
-          <div class="hero-contributors">
-            @if (store.book()?.editor) { <span>Edited by {{ store.book()?.editor }}</span> }
-            @if (store.book()?.translator) { <span>Translated by {{ store.book()?.translator }}</span> }
-          </div>
-          }
         </div>
       </div>
     </section>
@@ -66,17 +63,50 @@
     <!-- ── Stage: the sharp cover hangs over the fade, controls sit beside it ── -->
     <div class="hero-stage">
       <div class="stage-inner">
-        <aside class="cover-card">
-          <div class="cover-frame">
-            <nostos-book-cover
-              class="cover-img"
-              size="fill"
-              reveal="fade"
-              loading="eager"
-              [src]="store.book()?.coverUrl ? coverSrc() : null"
-              [bookTitle]="store.book()?.title"
-              [format]="coverFormat()"
-            />
+        <aside class="cover-card" [class.has-stack]="coverBackLayers().length > 0">
+          <div class="cover-stack" [style.--cover-stack-shift]="coverStackShift()">
+            <!-- The filtered group holds ONLY the cover layers: ONE drop-shadow
+                 follows the union outline of the stack. The hover overlay lives
+                 beside it, never inside the filtered subtree (see .cover-card's
+                 compositing note). -->
+            <div class="cover-stack-art">
+              @for (layer of coverBackLayers(); track layer.id) {
+              <button
+                type="button"
+                class="cover-back"
+                [class.cover-back--1]="layer.depth === 1"
+                [class.cover-back--2]="layer.depth === 2"
+                [style.left.px]="layer.leftPx"
+                [style.top.px]="layer.topPx"
+                [style.view-transition-name]="layer.viewTransitionName"
+                [attr.aria-label]="'Switch to ' + layer.name"
+                [title]="'Switch to ' + layer.name"
+                (click)="switchEdition(layer.id)"
+              >
+                <nostos-book-cover
+                  size="fill"
+                  reveal="none"
+                  loading="eager"
+                  [src]="layer.src"
+                  [bookTitle]="layer.title"
+                  [format]="layer.format"
+                  [decorative]="true"
+                />
+              </button>
+              }
+
+              <div class="cover-frame" [style.view-transition-name]="frontCoverTransitionName()">
+                <nostos-book-cover
+                  class="cover-img"
+                  size="fill"
+                  reveal="fade"
+                  loading="eager"
+                  [src]="coverSrc()"
+                  [bookTitle]="store.book()?.title"
+                  [format]="coverFormat()"
+                />
+              </div>
+            </div>
 
             <div class="cover-overlay">
               <button
@@ -429,6 +459,14 @@
 
     <!-- ── Body ─────────────────────────────────────────────────────────────── -->
     <div class="container lg">
+      <!-- Phone (<= 900px): the part that changes on a switch sits right under
+           the action strip, ahead of the synopsis and notes. One template,
+           rendered in one of the two places by layout. -->
+      @if (compactLayout()) {
+      <div class="edition-above-body">
+        <ng-container *ngTemplateOutlet="thisEditionBlock"></ng-container>
+      </div>
+      }
       <div class="detail-grid">
         <div class="detail-main">
           <div class="synopsis-metadata-block" [class.expanded]="isDescriptionExpanded()">
@@ -646,128 +684,213 @@
         <aside class="detail-side">
           <!-- The rail always carries the book's details, so the two-column body
                never leaves an empty 320px gutter. -->
-          <div class="details-card">
-            <h4 class="details-title">Details</h4>
-
-            <div class="meta-strip">
-              <div class="meta-strip-item">
-                <nostos-icon
-                  [name]="isAudioBook(store.book()) ? 'clock' : 'stack'"
-                  [size]="16"></nostos-icon>
-                <div class="meta-strip-text">
-                  <span class="meta-strip-label">{{
-                    isAudioBook(store.book()) ? 'Duration' : 'Pages'
-                  }}</span>
-                  <span class="meta-strip-value">{{
-                    (isAudioBook(store.book()) ? store.book()?.duration : store.book()?.pageCount) ||
-                      '—'
-                  }}</span>
-                </div>
-              </div>
-
-              <div class="meta-strip-item">
-                <nostos-icon name="calendar-blank" [size]="16"></nostos-icon>
-                <div class="meta-strip-text">
-                  <span class="meta-strip-label">Published</span>
-                  <span class="meta-strip-value">{{ store.book()?.publishedDate || '—' }}</span>
-                </div>
-              </div>
-            </div>
-
+          <section class="details-card about-book" data-testid="about-book">
+            <h4 class="details-title">About the book</h4>
             <div class="meta-grid">
-              @if (store.book()?.source; as source) {
+              @if (store.book()?.firstPublished; as firstPublished) {
               <div class="meta-item full-width">
-                <span class="label"
-                  ><nostos-icon name="globe" [size]="12"></nostos-icon> Source</span
-                >
-                <span class="value">
-                  @if (source.sourceUrl) {
-                  <a [href]="source.sourceUrl" target="_blank" rel="noopener noreferrer">{{
-                    source.providerDisplayName
-                  }}</a>
-                  } @else { {{ source.providerDisplayName }} }
-                  <!-- The source's own rights wording, quoted rather than asserted. -->
-                  @if (source.rightsStatement) {
-                  <span class="source-rights-note">{{ source.rightsStatement }}</span>
-                  }
-                </span>
+                <span class="label">First published</span>
+                <span class="value">{{ firstPublished }}</span>
               </div>
-              } @if (store.book()?.series) {
+              }
+              @if (store.book()?.series; as series) {
               <div class="meta-item full-width">
                 <span class="label">Series</span>
                 <span class="value">
-                  {{ store.book()?.series }}
-                  {{ store.book()?.volumeNumber ? '#' + store.book()?.volumeNumber : '' }}
+                  {{ series }}
+                  @if (store.book()?.volumeNumber) { #{{ store.book()?.volumeNumber }} }
                 </span>
-              </div>
-              } @if (isAudioBook(store.book()) && store.book()?.narrator) {
-              <div class="meta-item full-width">
-                <span class="label"
-                  ><nostos-icon name="microphone" [size]="12"></nostos-icon> Narrator</span
-                >
-                <span class="value">{{ store.book()?.narrator }}</span>
               </div>
               }
-              <div class="meta-item">
-                <span class="label"
-                  ><nostos-icon name="buildings" [size]="12"></nostos-icon> Publisher</span
-                >
-                <span class="value">{{ store.book()?.publisher || '—' }}</span>
-              </div>
-
-              <div class="meta-item">
-                <span class="label"
-                  ><nostos-icon name="map-pin" [size]="12"></nostos-icon> Location</span
-                >
-                <span class="value">{{ store.book()?.placeOfPublication || '—' }}</span>
-              </div>
-
-              <div class="meta-item">
-                <span class="label">Edition</span>
-                <span class="value">{{ store.book()?.edition || '—' }}</span>
-              </div>
-
-              <div class="meta-item">
-                <span class="label"
-                  ><nostos-icon name="hash" [size]="12"></nostos-icon>
-                  {{ isAudioBook(store.book()) ? 'ASIN' : 'ISBN' }}
-                </span>
-                <span class="value">
-                  {{ (isAudioBook(store.book()) ? store.book()?.asin : store.book()?.isbn) || '—' }}
-                </span>
-              </div>
-
-              <div class="meta-item">
-                <span class="label">Language</span>
-                <span class="value">{{ store.book()?.language || '—' | uppercase }}</span>
-              </div>
-
-              @if(store.book()?.categories) {
+              @if (store.book()?.categories; as categories) {
               <div class="meta-item full-width">
                 <span class="label">Genres</span>
                 <div class="value tag-list">
-                  @for(cat of store.book()?.categories?.split(','); track cat) {
+                  @for (cat of categories.split(','); track cat) {
                   <app-topic-chip [name]="cat.trim()" [icon]="null" />
                   }
                 </div>
               </div>
-              } @if((store.book()?.collectionIds?.length || 0) > 0) {
-              <div class="meta-item full-width">
-                <span class="label">Collections</span>
-                <div class="value tag-list">
-                  <!-- Renders EVERY membership, not just the first: the rail used
-                       to show one name because the model only held one. -->
-                  @for (name of getCollectionNames(store.book()!); track name) {
-                  <app-topic-chip [name]="name" [icon]="null" />
-                  }
-                </div>
-              </div>
               }
+              <div class="meta-item full-width">
+                <span class="label">Editions</span>
+                <span class="value">{{ editionsSummary() }}</span>
+              </div>
             </div>
-          </div>
+          </section>
+
+          @if (!compactLayout()) {
+          <ng-container *ngTemplateOutlet="thisEditionBlock"></ng-container>
+          }
         </aside>
       </div>
     </div>
+
+    <ng-template #thisEditionBlock>
+      <section class="details-card this-edition" data-testid="this-edition">
+        <h4 class="details-title">This edition</h4>
+
+        @if (editionExtent() || store.book()?.publishedDate) {
+        <div class="meta-strip">
+          @if (editionExtent(); as extent) {
+          <div class="meta-strip-item">
+            <nostos-icon
+              [name]="isAudioBook(store.book()) ? 'clock' : 'stack'"
+              [size]="16"></nostos-icon>
+            <div class="meta-strip-text">
+              <span class="meta-strip-label">{{
+                isAudioBook(store.book()) ? 'Duration' : 'Pages'
+              }}</span>
+              <span class="meta-strip-value">{{ extent }}</span>
+            </div>
+          </div>
+          }
+          @if (store.book()?.publishedDate; as published) {
+          <div class="meta-strip-item">
+            <nostos-icon name="calendar-blank" [size]="16"></nostos-icon>
+            <div class="meta-strip-text">
+              <span class="meta-strip-label">Published</span>
+              <span class="meta-strip-value">{{ published }}</span>
+            </div>
+          </div>
+          }
+        </div>
+        }
+
+        @if (hasEditionRows()) {
+        <div class="meta-grid">
+          @if (store.book()?.editionTitle; as editionTitle) {
+          <div class="meta-item full-width">
+            <span class="label">Title</span>
+            <span class="value">{{ editionTitle }}</span>
+          </div>
+          }
+          @if (store.book()?.editionSubtitle; as editionSubtitle) {
+          <div class="meta-item full-width">
+            <span class="label">Subtitle</span>
+            <span class="value">{{ editionSubtitle }}</span>
+          </div>
+          }
+          @if (store.book()?.edition; as statement) {
+          <div class="meta-item">
+            <span class="label">Edition</span>
+            <span class="value">{{ statement }}</span>
+          </div>
+          }
+          @if (store.book()?.translator; as translator) {
+          <div class="meta-item">
+            <span class="label">Translator</span>
+            <span class="value">{{ translator }}</span>
+          </div>
+          }
+          @if (store.book()?.editor; as editor) {
+          <div class="meta-item">
+            <span class="label">Editor</span>
+            <span class="value">{{ editor }}</span>
+          </div>
+          }
+          @if (isAudioBook(store.book())) {
+          @if (store.book()?.narrator; as narrator) {
+          <div class="meta-item full-width">
+            <span class="label"
+              ><nostos-icon name="microphone" [size]="12"></nostos-icon> Narrator</span
+            >
+            <span class="value">{{ narrator }}</span>
+          </div>
+          }
+          }
+          @if (store.book()?.publisher; as publisher) {
+          <div class="meta-item">
+            <span class="label"
+              ><nostos-icon name="buildings" [size]="12"></nostos-icon> Publisher</span
+            >
+            <span class="value">{{ publisher }}</span>
+          </div>
+          }
+          @if (store.book()?.placeOfPublication; as place) {
+          <div class="meta-item">
+            <span class="label"
+              ><nostos-icon name="map-pin" [size]="12"></nostos-icon> Location</span
+            >
+            <span class="value">{{ place }}</span>
+          </div>
+          }
+          @if (editionIdentifier(); as ident) {
+          <div class="meta-item">
+            <span class="label"
+              ><nostos-icon name="hash" [size]="12"></nostos-icon> {{ ident.label }}</span
+            >
+            <span class="value">{{ ident.value }}</span>
+          </div>
+          }
+          @if (store.book()?.language; as language) {
+          <div class="meta-item">
+            <span class="label">Language</span>
+            <span class="value">{{ language | uppercase }}</span>
+          </div>
+          }
+          @if (collectionNames().length > 0) {
+          <div class="meta-item full-width">
+            <span class="label">Collections</span>
+            <div class="value tag-list">
+              <!-- Renders EVERY membership, not just the first: the rail used
+                   to show one name because the model only held one. -->
+              @for (name of collectionNames(); track name) {
+              <app-topic-chip [name]="name" [icon]="null" />
+              }
+            </div>
+          </div>
+          }
+          @if (store.book()?.source; as source) {
+          <div class="meta-item full-width">
+            <span class="label"
+              ><nostos-icon name="globe" [size]="12"></nostos-icon> Source</span
+            >
+            <span class="value">
+              @if (source.sourceUrl) {
+              <a [href]="source.sourceUrl" target="_blank" rel="noopener noreferrer">{{
+                source.providerDisplayName
+              }}</a>
+              } @else { {{ source.providerDisplayName }} }
+              <!-- The source's own rights wording, quoted rather than asserted. -->
+              @if (source.rightsStatement) {
+              <span class="source-rights-note">{{ source.rightsStatement }}</span>
+              }
+            </span>
+          </div>
+          }
+        </div>
+        }
+
+        @if (editionDescription(); as about) {
+        <div
+          class="edition-about"
+          data-testid="about-this-edition"
+          [class.expanded]="isEditionDescriptionExpanded()"
+        >
+          <h5 class="details-title edition-about-title">About this edition</h5>
+          <div class="edition-about-body">
+            <p id="edition-description-text" class="edition-description-text">{{ about }}</p>
+            @if (!isEditionDescriptionExpanded()) {
+            <div class="fade-overlay"></div>
+            }
+          </div>
+          <button
+            type="button"
+            appButton
+            variant="link"
+            class="expand-btn edition-about-toggle"
+            [attr.aria-expanded]="isEditionDescriptionExpanded()"
+            aria-controls="edition-description-text"
+            (click)="toggleEditionDescription()"
+          >
+            {{ isEditionDescriptionExpanded() ? 'Show less' : 'Show all' }}
+            <nostos-icon class="icon" name="caret-down" [size]="12" [class.rotated]="isEditionDescriptionExpanded()" />
+          </button>
+        </div>
+        }
+      </section>
+    </ng-template>
     }
   </div>
 

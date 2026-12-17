@@ -661,6 +661,9 @@ export const PRODUCT_BUTTONS = new Map(Object.entries({
   // A related note is a full-width reading row under the open note, the same
   // shape as the Brain list's rows rather than a filled button.
   'src/app/brain/brain-note-detail.component.html': ['related-row'],
+  // A back cover in the book page's cover stack: the whole cover image is the
+  // control that switches to that edition (issue #1923), sized by the stack.
+  'src/app/book-detail/book-detail.component.html': ['cover-back'],
   'src/app/writing-studio/writing-studio.component.html': ['editor-desk-telemetry', 'tab-btn', 'toggle-opt', 'list-item',
     // The open writing's title is the control: it reads as the heading and
     // opens the shared inline rename (the same shape as the Brain's topic title).

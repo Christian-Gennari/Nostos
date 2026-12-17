@@ -296,8 +296,10 @@ for (const f of files) {
    action pill carried an `rgba(0, 0, 0, 0.08)` shadow.
    Lowered 34 -> 31 by the reader-surfaces pass: the PDF page edge's Light
    outline and shadow, and the pdf.js sidebar's drop shadow, are now the
-   theme's --border-color, --shadow-md and --shadow-glass-lg. */
-const LITERAL_COLOUR_BUDGET = 31;
+   theme's --border-color, --shadow-md and --shadow-glass-lg.
+   Lowered 31 -> 30 when the Book Detail hero's translator/editor line moved to
+   This edition (#1923): its rgba() ink went with it. */
+const LITERAL_COLOUR_BUDGET = 30;
 
 {
   const ALLOW = [
@@ -1056,8 +1058,10 @@ const PRODUCT_RAW_BUTTON_CLASSES = new Map([
     // and 'edition-select-card' (the rail's edition rows are status, not controls),
     // and 'edition-chip' (the hero switcher is `nostos-edition-switcher`, #1086)
     // and 'edition-section-action' (the rail's editions card is gone).
+    // 'cover-back' is a back cover in the cover stack: the whole cover image is
+    // the control that switches to that edition (#1923), sized by the stack.
     new Set(['btn-back', 'cover-overlay-btn',
-      'expand-btn'])],
+      'expand-btn', 'cover-back'])],
   ['src/app/book-detail/editions-modal/editions-modal.component.html',
     new Set(['manage-member-action'])],
   ['src/app/reader/reader-shell.component.html',

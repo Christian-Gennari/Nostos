@@ -1050,7 +1050,7 @@ describe('BookDetail reset progress', () => {
   });
 
   it('does not display the uploaded file name in the meta strip', async () => {
-    await setup(readableBook({ fileName: 'book.m4b' }));
+    await setup(readableBook({ fileName: 'book.m4b', pageCount: 304 }));
     const metaStrip = fixture.nativeElement.querySelector('.meta-strip');
     expect(metaStrip).toBeTruthy();
     expect(metaStrip.textContent).not.toContain('File');
@@ -1158,12 +1158,83 @@ describe('BookDetail reset progress', () => {
     const side = fixture.nativeElement.querySelector('.detail-side') as HTMLElement | null;
     expect(side).toBeTruthy();
 
-    // The editions block is conditional and absent for single-edition books, so
-    // without the details card the rail would be an empty 320px gutter — which is
-    // exactly the "empty right column" defect this layout exists to fix.
-    expect(side!.querySelector('.details-card')).toBeTruthy();
-    expect(side!.textContent).toContain('Publisher');
-    expect(side!.querySelector('.meta-strip')).toBeTruthy();
+    // The rail splits into About the book and This edition, and never renders
+    // as an empty 320px gutter. Empty rows are hidden rather than shown as '—'.
+    expect(side!.querySelector('[data-testid="about-book"]')).toBeTruthy();
+    expect(side!.querySelector('[data-testid="this-edition"]')).toBeTruthy();
+    expect(side!.textContent).toContain('About the book');
+    expect(side!.textContent).toContain('This edition');
+    expect(side!.textContent).not.toContain('—');
+  });
+
+  it('shows the details rail rows only when they have a value', async () => {
+    await setup(
+      readableBook({
+        coverUrl: '/api/books/b1/cover',
+        firstPublished: 'c. 375 BCE',
+        categories: 'Philosophy, Classics',
+        series: 'The Dialogues',
+        volumeNumber: '2',
+        edition: '2nd edition',
+        editionTitle: 'The Republic, Revisited',
+        editionSubtitle: 'Second edition, revised',
+        translator: 'Desmond Lee',
+        editor: 'Edith Hamilton',
+        pageCount: 416,
+        publishedDate: '2003',
+        publisher: 'Penguin Classics',
+        placeOfPublication: 'London',
+        isbn: '9780140455113',
+        language: 'en',
+      }),
+    );
+
+    const about = fixture.nativeElement.querySelector('[data-testid="about-book"]') as HTMLElement;
+    expect(about.textContent).toContain('About the book');
+    expect(about.textContent).toContain('First published');
+    expect(about.textContent).toContain('c. 375 BCE');
+    expect(about.textContent).toContain('Genres');
+    expect(about.textContent).toContain('The Dialogues');
+    expect(about.textContent).toContain('#2');
+    expect(about.textContent).toContain('Editions');
+    expect(about.textContent).toContain('1 edition');
+    expect(about.textContent).not.toContain('Publisher');
+    expect(about.textContent).not.toContain('Translator');
+
+    const edition = fixture.nativeElement.querySelector('[data-testid="this-edition"]') as HTMLElement;
+    expect(edition.textContent).toContain('This edition');
+    expect(edition.querySelector('.meta-strip')?.textContent).toContain('Pages');
+    expect(edition.querySelector('.meta-strip')?.textContent).toContain('416');
+    expect(edition.querySelector('.meta-strip')?.textContent).toContain('Published');
+    expect(edition.querySelector('.meta-strip')?.textContent).toContain('2003');
+    for (const value of [
+      'The Republic, Revisited',
+      'Second edition, revised',
+      '2nd edition',
+      'Desmond Lee',
+      'Edith Hamilton',
+      'Penguin Classics',
+      'London',
+      '9780140455113',
+      'EN',
+    ]) {
+      expect(edition.textContent).toContain(value);
+    }
+    expect(edition.textContent).not.toContain('First published');
+    expect(edition.textContent).not.toContain('Genres');
+  });
+
+  it('hides empty details rows instead of rendering dashes', async () => {
+    await setup(readableBook({ coverUrl: '/api/books/b1/cover' }));
+
+    const side = fixture.nativeElement.querySelector('.detail-side') as HTMLElement;
+    const labels = Array.from(side.querySelectorAll('.meta-item .label')).map((l) =>
+      l.textContent?.trim(),
+    );
+    for (const label of ['Publisher', 'Location', 'Edition', 'ISBN', 'ASIN', 'Language', 'Translator', 'Editor']) {
+      expect(labels).not.toContain(label);
+    }
+    expect(side.querySelector('.meta-strip')).toBeNull();
   });
 
   it('moves the details out of the synopsis card and into the rail', async () => {
