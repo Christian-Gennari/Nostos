@@ -43,7 +43,7 @@ public static class WorkDetails
             .GroupBy(edition => edition.Id)
             .Select(group => group.First())
             .OrderBy(edition => edition.CreatedAt)
-            .ThenBy(edition => edition.Id.ToString("D"), StringComparer.Ordinal)
+            .ThenBy(edition => edition.Id)
             .ToList();
 
         var source = ordered.FirstOrDefault(edition => !string.IsNullOrWhiteSpace(edition.Metadata.Description))

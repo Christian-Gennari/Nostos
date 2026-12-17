@@ -494,6 +494,58 @@ public sealed class McpHttpTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_app_reads_and_updates_the_books_details_across_its_editions()
+    {
+        var first = await _http.PostAsJsonAsync("/api/books", new
+        {
+            type = "physical",
+            title = "Shared Work",
+            author = "Test Author",
+            description = "Edition's own description",
+            forceCreate = true,
+        });
+        first.EnsureSuccessStatusCode();
+        var firstId = (await first.Content.ReadFromJsonAsync<BookDto>())!.Id;
+
+        var second = await _http.PostAsJsonAsync("/api/books", new
+        {
+            type = "ebook",
+            title = "Shared Work",
+            author = "Test Author",
+            forceCreate = true,
+        });
+        second.EnsureSuccessStatusCode();
+        var secondId = (await second.Content.ReadFromJsonAsync<BookDto>())!.Id;
+        (await _http.PostAsJsonAsync(
+            $"/api/books/{secondId}/work/link", new LinkWorkDto(firstId))).EnsureSuccessStatusCode();
+        await using (var db = await Contexts().CreateDbContextAsync())
+        {
+            var firstRow = await db.Books.SingleAsync(b => b.Id == firstId);
+            firstRow.CreatedAt = DateTime.UtcNow.AddDays(-1);
+            var secondRow = await db.Books.SingleAsync(b => b.Id == secondId);
+            secondRow.CreatedAt = DateTime.UtcNow;
+            await db.SaveChangesAsync();
+        }
+
+        var before = await CallAsync("get_book", new() { ["bookId"] = secondId });
+        before.GetProperty("description").GetString().Should().Be("Edition's own description",
+            "the book falls back to its source edition");
+
+        var updated = await CallAsync("update_book", new()
+        {
+            ["bookId"] = secondId,
+            ["description"] = "Book description",
+            ["replace"] = true,
+        });
+        updated.GetProperty("changed").EnumerateArray()
+            .Should().ContainSingle(c => c.GetProperty("field").GetString() == "description");
+
+        var after = await CallAsync("get_book", new() { ["bookId"] = firstId });
+        after.GetProperty("description").GetString().Should().Be("Book description",
+            "the description lives on the book (the work), so every edition shows it");
+    }
+
+    [Fact]
     public async Task A_book_added_with_a_cover_url_has_the_cover_the_app_shows()
     {
         _factory.ProviderContent.Respond = _ => Image(CoverPng);
