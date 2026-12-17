@@ -1,5 +1,4 @@
 import { Routes } from '@angular/router';
-import { WorkspaceLayout } from './layout/workspace-layout/workspace-layout.component';
 import { secondBrainRedirect } from './brain/brain-redirect';
 
 export const routes: Routes = [
@@ -47,10 +46,15 @@ export const routes: Routes = [
       import('./pair/pair-approve-redirect.page').then((m) => m.PairApproveRedirectPage),
   },
 
-  // Wrap ONLY library + brain inside workspace layout
+  // Wrap ONLY library + brain inside workspace layout. Lazy so the dock, menu
+  // and popover (they are ~26 kB brotli of main.js) do not load on routes
+  // outside the workspace (reader, pair, start).
   {
     path: '',
-    component: WorkspaceLayout,
+    loadComponent: () =>
+      import('./layout/workspace-layout/workspace-layout.component').then(
+        (m) => m.WorkspaceLayout,
+      ),
     children: [
       {
         path: 'library',
