@@ -22,3 +22,17 @@ export function coverImageUrl(
   const query = params.toString();
   return query ? `${path}?${query}` : path;
 }
+
+/**
+ * The cover URL of a sibling edition named only by its id and cover version.
+ * `coverVersion` null means the edition has no cover at all (the server omits
+ * it for a coverless edition), so there is nothing to request.
+ */
+export function editionCoverImageUrl(
+  editionId: string,
+  coverVersion: string | null | undefined,
+  width?: number,
+): string | null {
+  if (!coverVersion) return null;
+  return coverImageUrl({ coverUrl: `/api/books/${editionId}/cover`, coverVersion }, width);
+}

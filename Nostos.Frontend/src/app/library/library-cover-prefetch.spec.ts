@@ -80,4 +80,34 @@ describe('LibraryCoverPrefetcher', () => {
 
     expect(requested).toEqual([]);
   });
+
+  it('warms the first two siblings’ hero art too, skipping coverless editions', () => {
+    new LibraryCoverPrefetcher().prefetch({
+      ...covered,
+      otherEditions: [
+        { id: 'sib-1', type: 'audiobook', coverVersion: 'v1' },
+        { id: 'sib-2', type: 'physical', coverVersion: null },
+        { id: 'sib-3', type: 'ebook', coverVersion: 'v3' },
+        { id: 'sib-4', type: 'ebook', coverVersion: 'v4' },
+      ],
+    } as unknown as Book);
+
+    vi.advanceTimersByTime(HERO_PREFETCH_INTENT_MS);
+    expect(requested).toEqual([
+      '/api/books/b1/cover/thumbnail?width=640',
+      '/api/books/sib-1/cover/thumbnail?width=640&v=v1',
+      '/api/books/sib-3/cover/thumbnail?width=640&v=v3',
+    ]);
+  });
+
+  it('fetches a sibling’s hero art at once on a tap when it is the only cover', () => {
+    hover = false;
+    new LibraryCoverPrefetcher().prefetch({
+      ...covered,
+      coverUrl: null,
+      otherEditions: [{ id: 'sib-1', type: 'audiobook', coverVersion: 'v1' }],
+    } as unknown as Book);
+
+    expect(requested).toEqual(['/api/books/sib-1/cover/thumbnail?width=640&v=v1']);
+  });
 });
