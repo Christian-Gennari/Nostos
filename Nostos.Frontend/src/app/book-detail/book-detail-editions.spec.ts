@@ -9,7 +9,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { of } from 'rxjs';
 
-import { BookDetail } from './book-detail.component';
+import { BookDetail, COVER_LIFT_MS, COVER_PULL_MS } from './book-detail.component';
 import type { Book, EditionSummaryDto } from '../core/dtos/book.dtos';
 import { brainReads, notesPage } from './book-detail.testing';
 
@@ -225,8 +225,22 @@ describe('BookDetail across editions', () => {
       Object.defineProperty(document, 'startViewTransition', { configurable: true, value: start });
       try {
         await setup(stackedBook());
+        vi.useFakeTimers();
         const back = el().querySelector('button.cover-back') as HTMLButtonElement;
         back.click();
+        fixture.detectChanges();
+
+        // The card shuffle: out from behind the stack, onto it, then the move.
+        expect(back.classList).toContain('cover-back--pulled');
+        expect(back.classList).not.toContain('cover-back--lifted');
+        expect(start).not.toHaveBeenCalled();
+        // A second click while the card is out is ignored.
+        (el().querySelectorAll('button.cover-back')[1] as HTMLButtonElement).click();
+        await vi.advanceTimersByTimeAsync(COVER_PULL_MS);
+        fixture.detectChanges();
+        expect(back.classList).toContain('cover-back--lifted');
+        expect(start).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(COVER_LIFT_MS);
 
         expect(start).toHaveBeenCalledTimes(1);
         const result = updates[0]();
@@ -246,10 +260,20 @@ describe('BookDetail across editions', () => {
           ],
         });
         fixture.detectChanges();
+        // The transition holds the old page until the new edition has painted.
+        await vi.advanceTimersByTimeAsync(100);
         await result;
         // View-transition names ride on the cover layers.
         expect(el().querySelector<HTMLElement>('.cover-frame')!.style.getPropertyValue('view-transition-name')).toBe('cover-b2');
+        // The cover left behind goes straight behind the new front one, so no
+        // cover crosses another on the way; the card is back in the stack.
+        const backs = Array.from(el().querySelectorAll<HTMLElement>('button.cover-back'));
+        expect(backs.map((b) => b.style.getPropertyValue('view-transition-name'))).toEqual(['cover-b1', 'cover-b4']);
+        expect(backs[0].classList).toContain('cover-back--1');
+        expect(el().querySelector('.cover-back--pulled')).toBeNull();
+        expect(navigateSpy).toHaveBeenCalledTimes(1);
       } finally {
+        vi.useRealTimers();
         delete (document as unknown as { startViewTransition?: unknown }).startViewTransition;
       }
     });
