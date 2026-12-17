@@ -785,7 +785,10 @@ internal static class TransferAdmissionRetry
     /// as each other and conflict again on every retry.
     /// </summary>
     internal static TimeSpan Backoff(int attempt) =>
-        RetryDelay * attempt + RetryDelay * Random.Shared.NextDouble();
+        // Whole ticks, rounded down: TimeSpan * double rounds to the nearest
+        // tick, so a draw near 1.0 gave exactly one more RetryDelay.
+        RetryDelay * attempt
+        + TimeSpan.FromTicks((long)(RetryDelay.Ticks * Random.Shared.NextDouble()));
 
     /// <summary>
     /// SQLite 5/6 (busy/locked) and PostgreSQL 40001/40P01
