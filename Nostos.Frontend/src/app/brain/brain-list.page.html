@@ -121,9 +121,11 @@
         }
       </div>
 
-      @if (place() === 'topic' && topic(); as current) {
-      <app-topic-kind-picker class="topic-kind" [topic]="current" />
-      <app-brain-topic-words class="topic-words" [topic]="current" />
+      @defer (when place() === 'topic') {
+        @if (place() === 'topic' && topic(); as current) {
+        <app-topic-kind-picker class="topic-kind" [topic]="current" />
+        <app-brain-topic-words class="topic-words" [topic]="current" />
+        }
       }
 
       @if (place() === 'topic' && related().length) {
@@ -147,8 +149,10 @@
 
       <!-- Read-only, in the Often with row's style: writings reach a topic only
            through the notes they cite (issue #1162). -->
-      @if (place() === 'topic') {
-      <app-brain-topic-used-in class="often-with" [usage]="writingUsage()" />
+      @defer (when place() === 'topic') {
+        @if (place() === 'topic') {
+        <app-brain-topic-used-in class="often-with" [usage]="writingUsage()" />
+        }
       }
 
       @if (withTopic(); as other) {
@@ -257,12 +261,14 @@
     <aside class="brain-detail-pane" role="region" aria-label="Selected note" tabindex="-1" #detailPane
       [attr.aria-busy]="noteLoading()" (keydown.escape)="focusList()">
       @if (selectedNote(); as current) {
-      <app-brain-note-detail
-        [note]="current"
-        [showMoreFromBook]="!bookId()"
-        (moreFromBook)="moreFromBook(current)"
-        (relatedChosen)="selectNote($event)"
-      />
+      @defer (when selectedNote()) {
+        <app-brain-note-detail
+          [note]="current"
+          [showMoreFromBook]="!bookId()"
+          (moreFromBook)="moreFromBook(current)"
+          (relatedChosen)="selectNote($event)"
+        />
+      }
       } @else {
       <header class="note-detail-head-empty" aria-hidden="true"></header>
       @if (noteLoading()) {
@@ -315,5 +321,7 @@
 }
 }
 
-<app-brain-note-dialogs />
+@defer (when dialogsWanted()) {
+  <app-brain-note-dialogs />
+}
 

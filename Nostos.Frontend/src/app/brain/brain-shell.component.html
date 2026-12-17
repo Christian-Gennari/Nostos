@@ -10,25 +10,27 @@
 
 @if (actions.mergeSource(); as source) {
   @if (!actions.mergeConfirming()) {
-  <app-modal-shell [isOpen]="true" maxWidth="440px" [ariaLabel]="'Merge ' + source.name + ' into another topic'"
-    (closed)="actions.closeMerge()">
-    <app-brain-topic-picker
-      role="dialog"
-      label="Choose a topic to merge into"
-      [heading]="'Merge “' + source.name + '” into…'"
-      closeLabel="Close"
-      searchLabel="Search topics to merge into"
-      confirmLabel="Continue"
-      [candidates]="actions.mergeCandidates()"
-      [selectedId]="actions.mergeTargetId()"
-      [confirmDisabled]="!actions.mergeTarget()"
-      [query]="actions.mergeQuery()"
-      (queryChange)="actions.mergeQuery.set($event)"
-      (chosen)="actions.mergeTargetId.set($event)"
-      (confirmed)="actions.confirmMergeTarget()"
-      (closed)="actions.closeMerge()"
-    />
-  </app-modal-shell>
+  @defer (when actions.mergeSource()) {
+    <app-modal-shell [isOpen]="true" maxWidth="440px" [ariaLabel]="'Merge ' + source.name + ' into another topic'"
+      (closed)="actions.closeMerge()">
+      <app-brain-topic-picker
+        role="dialog"
+        label="Choose a topic to merge into"
+        [heading]="'Merge “' + source.name + '” into…'"
+        closeLabel="Close"
+        searchLabel="Search topics to merge into"
+        confirmLabel="Continue"
+        [candidates]="actions.mergeCandidates()"
+        [selectedId]="actions.mergeTargetId()"
+        [confirmDisabled]="!actions.mergeTarget()"
+        [query]="actions.mergeQuery()"
+        (queryChange)="actions.mergeQuery.set($event)"
+        (chosen)="actions.mergeTargetId.set($event)"
+        (confirmed)="actions.confirmMergeTarget()"
+        (closed)="actions.closeMerge()"
+      />
+    </app-modal-shell>
+  }
   }
 }
 

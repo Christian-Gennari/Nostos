@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 
 import type { TopicDto } from '../core/services/topics.service';
@@ -48,10 +48,77 @@ export class BrainSidebarComponent {
    */
   readonly expanded = this.preferences.sidebarExpanded;
 
+  /**
+   * Fine-pointer rows show their rename/delete overlay on hover or focus and
+   * hide the touch menu in CSS; touch rows are the reverse. Rendering only the
+   * one the pointer can use keeps the other's icon components out of the
+   * initial change-detection pass. Without matchMedia, as in jsdom, the touch
+   * menu is rendered.
+   */
+  private readonly finePointer = signal(matchesFinePointer());
+  private readonly activeTopicId = signal<string | null>(null);
   readonly sortOptions = [
     { value: 'usage', label: 'Most used' },
     { value: 'az', label: 'A–Z' },
   ] satisfies readonly DropdownOption[];
+
+  constructor() {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const media = window.matchMedia(FINE_POINTER_QUERY);
+    this.finePointer.set(media.matches);
+    const onChange = (event: MediaQueryListEvent) => {
+      this.finePointer.set(event.matches);
+      this.activeTopicId.set(null);
+    };
+    media.addEventListener('change', onChange);
+    inject(DestroyRef).onDestroy(() => media.removeEventListener('change', onChange));
+  }
+
+  showFineActions(topicId: string): boolean {
+    return this.finePointer() && this.activeTopicId() === topicId;
+  }
+
+  showTouchMenu(): boolean {
+    return !this.finePointer();
+  }
+
+  onListMouseOver(event: MouseEvent): void {
+    if (!this.finePointer()) return;
+    const row = this.rowShell(event.target);
+    if (!row) return;
+    const id = row.dataset['topicShell'];
+    if (id) this.activeTopicId.set(id);
+  }
+
+  onListMouseOut(event: MouseEvent): void {
+    if (!this.finePointer()) return;
+    const row = this.rowShell(event.target);
+    const id = row?.dataset['topicShell'];
+    if (!row || !id || this.activeTopicId() !== id) return;
+    if (event.relatedTarget instanceof Node && row.contains(event.relatedTarget)) return;
+    if (row.contains(document.activeElement)) return;
+    this.activeTopicId.set(null);
+  }
+
+  onListFocusIn(event: FocusEvent): void {
+    if (!this.finePointer()) return;
+    const id = this.rowShell(event.target)?.dataset['topicShell'];
+    if (id) this.activeTopicId.set(id);
+  }
+
+  onListFocusOut(event: FocusEvent): void {
+    if (!this.finePointer()) return;
+    const row = this.rowShell(event.target);
+    const id = row?.dataset['topicShell'];
+    if (!row || !id || this.activeTopicId() !== id) return;
+    if (event.relatedTarget instanceof Node && row.contains(event.relatedTarget)) return;
+    if (row.matches(':hover')) return;
+    this.activeTopicId.set(null);
+  }
+
+  private rowShell(target: EventTarget | null): HTMLElement | null {
+    return target instanceof Element ? target.closest<HTMLElement>('[data-topic-shell]') : null;
+  }
 
   setSort(value: string): void {
     if (isTopicSort(value)) this.state.setTopicSort(value);
@@ -65,4 +132,12 @@ export class BrainSidebarComponent {
   isRenaming(topic: TopicDto): boolean {
     return this.actions.renameId() === topic.id && this.actions.renameSurface() === 'sidebar';
   }
+}
+
+const FINE_POINTER_QUERY = '(hover: hover) and (pointer: fine)';
+
+function matchesFinePointer(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia(FINE_POINTER_QUERY).matches
+    : false;
 }

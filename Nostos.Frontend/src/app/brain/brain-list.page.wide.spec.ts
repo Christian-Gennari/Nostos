@@ -185,8 +185,9 @@ describe('BrainListPage — wide list and detail (#1531)', () => {
     }));
   });
 
-  it('restores the note in the URL beside its list, with the filters still applied', () => {
+  it('restores the note in the URL beside its list, with the filters still applied', async () => {
     setQuery({ q: 'note', note: 'today-b' });
+    await fixture.whenStable();
 
     expect((el().querySelector('#brain-search') as HTMLInputElement).value).toBe('note');
     expect(rows().map((row) => row.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false']);
