@@ -294,7 +294,9 @@ describe('LibraryBookGrid', () => {
     host.books.set([book()]);
     fixture.detectChanges();
 
-    el('.book-card')!.dispatchEvent(new Event('mouseenter'));
+    el('.book-card')!.dispatchEvent(
+      new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body }),
+    );
 
     expect(host.hovers.map((b) => b.id)).toEqual(['b1']);
   });

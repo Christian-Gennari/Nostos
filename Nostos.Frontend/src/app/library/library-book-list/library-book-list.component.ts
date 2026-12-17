@@ -2,13 +2,23 @@
  * Copyright (C) 2026 Christian Gennari
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  ElementRef,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import type { Book } from '../../core/dtos/book.dtos';
 import type { ImportActivity } from '../../core/dtos/import.dtos';
 import { importStageLabel } from '../../core/dtos/import.dtos';
 import { LibraryPreferencesService } from '../../core/services/library-preferences.service';
 import { ImportService } from '../../core/services/import.service';
+import { LibraryCoverPrefetcher } from '../library-cover-prefetch';
 import { CheckboxDirective } from '../../ui/check/check.directive';
 import {
   BookCoverComponent,
@@ -77,6 +87,49 @@ export class LibraryBookList {
   private readonly preferences = inject(LibraryPreferencesService);
   private readonly imports = inject(ImportService);
   private readonly router = inject(Router);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly coverPrefetch = inject(LibraryCoverPrefetcher, { optional: true });
+
+  constructor() {
+    // Same delegation as the grid: hover must not schedule Angular change
+    // detection on every row the pointer crosses while scrolling.
+    const host = this.host.nativeElement;
+    const enter = (event: MouseEvent) => {
+      const hit = this.hoverTarget(event);
+      if (hit) {
+        this.coverPrefetch?.prefetch(hit.book);
+        this.hoverStarted.emit(hit.book);
+      }
+    };
+    const leave = (event: MouseEvent) => {
+      if (host.closest('.is-scrolling')) return;
+      const row = (event.target as Element | null)?.closest?.('.table-row') as HTMLElement | null;
+      if (!row) return;
+      const related = event.relatedTarget;
+      if (related instanceof Node && row.contains(related)) return;
+      this.coverPrefetch?.cancel();
+      this.hoverEnded.emit();
+    };
+    host.addEventListener('mouseover', enter, { passive: true });
+    host.addEventListener('mouseout', leave, { passive: true });
+    inject(DestroyRef).onDestroy(() => {
+      host.removeEventListener('mouseover', enter);
+      host.removeEventListener('mouseout', leave);
+    });
+  }
+
+  /** The row and book under a pointer event, when the pointer just entered it. */
+  private hoverTarget(event: MouseEvent): { book: Book; row: HTMLElement } | null {
+    // Rows crossing a still pointer while the list scrolls are not a hover.
+    if (this.host.nativeElement.closest('.is-scrolling')) return null;
+    const row = (event.target as Element | null)?.closest?.('.table-row') as HTMLElement | null;
+    if (!row) return null;
+    const related = event.relatedTarget;
+    if (related instanceof Node && row.contains(related)) return null;
+    const id = row.dataset['bookId'];
+    const book = id ? this.books().find((b) => b.id === id) : undefined;
+    return book ? { book, row } : null;
+  }
 
   /** The edition a glyph is previewing as the front cover, per row id. */
   private readonly stackFront = signal<ReadonlyMap<string, string>>(new Map());
@@ -161,6 +214,7 @@ export class LibraryBookList {
 
   /** A glyph hover/focus brings its edition's cover to the front of the stack. */
   previewEdition(book: Book, editionId: string): void {
+    if (this.host.nativeElement.closest('.is-scrolling')) return;
     const current = this.stackFront();
     if (editionId === book.id) {
       if (!current.has(book.id)) return;

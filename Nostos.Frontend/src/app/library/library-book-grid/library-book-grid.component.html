@@ -1,5 +1,5 @@
 @for (book of books(); track book.id) {
-<div class="book-card" [class.is-importing]="book.status === 1 || book.status === 2" [class.is-failed]="book.status === 3" [class.is-selected]="selected().has(book.id)" (click)="bookPressed.emit(book)" [attr.draggable]="isSelectable(book)" (dragstart)="onCardDragStart(book, $event)" (pointerup)="onGlyphPointerUp()" (mouseenter)="hoverStarted.emit(book)" (mouseleave)="hoverEnded.emit()">
+<div class="book-card" [attr.data-book-id]="book.id" [class.is-importing]="book.status === 1 || book.status === 2" [class.is-failed]="book.status === 3" [class.is-selected]="selected().has(book.id)" (click)="bookPressed.emit(book)" [attr.draggable]="isSelectable(book)" (dragstart)="onCardDragStart(book, $event)" (pointerup)="onGlyphPointerUp()">
   <div class="cover-wrapper" [class.is-stack]="hasStack(book)" [attr.data-stack-depth]="hasStack(book) ? stackDepth(book) : null">
     @if (selecting() && isSelectable(book)) {
     <input type="checkbox" appCheckbox class="select-check" [checked]="selected().has(book.id)"

@@ -42,6 +42,14 @@
   border-bottom-color: transparent;
 }
 
+/* Rows crossing a still pointer while the list scrolls are not a hover; keep
+   the hover look instant so no transition starts on every crossing (see the
+   grid's matching rule). */
+:host-context(.is-scrolling) .table-row,
+:host-context(.is-scrolling) .table-row .icon-btn {
+  transition: none !important;
+}
+
 /* The hover cluster, revealed by the row's hover. It hangs off the row's right
    edge on purpose: it floats over the Date column, so it costs the grid nothing.
 

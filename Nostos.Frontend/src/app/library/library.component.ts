@@ -154,6 +154,7 @@ function prefersReducedMotion(): boolean {
   ],
   templateUrl: './library.component.html',
   styleUrls: ['./library.component.css'],
+  providers: [LibraryCoverPrefetcher],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Library implements OnInit, OnDestroy {
@@ -339,7 +340,20 @@ export class Library implements OnInit, OnDestroy {
   private readonly router = inject(Router);
 
   /** Hero art, warmed on hover so the detail page's band paints at once. */
-  private readonly coverPrefetch = new LibraryCoverPrefetcher();
+  private readonly coverPrefetch = inject(LibraryCoverPrefetcher);
+
+  /**
+   * True for a beat after the last scroll event, while the shelf carries
+   * `.is-scrolling`. The wheel moves cards under a still pointer, so Chrome
+   * re-evaluates `:hover` on every card that crosses it; without this every
+   * crossing started a lift/fade transition and invalidated the card's style
+   * (measured 7400 -> 4710 style-recalc elements and 900 -> 240ms
+   * UpdateLayoutTree over one scroll pass). Hover styles still apply at once;
+   * only the transition is skipped while the content is moving.
+   */
+  private scrolling = false;
+  private scrollTimer: ReturnType<typeof setTimeout> | null = null;
+  private detachScrollListeners: (() => void) | null = null;
 
   /**
    * What the selection controller needs from this page. The controller owns the
@@ -412,6 +426,29 @@ export class Library implements OnInit, OnDestroy {
     // as long as the library is mounted so a filter that returns a short or empty
     // result set cannot make the whole page jump sideways by 8px.
     this.document.body?.classList.add('nostos-library');
+
+    // Passive scroll listeners (desktop scroller and phone body) mark the
+    // results column while the list is moving; see `scrolling`.
+    afterNextRender(() => {
+      const scroller = this.resultsScroller?.nativeElement;
+      const body = this.document.body;
+      const onScroll = () => {
+        if (!scroller) return;
+        this.coverPrefetch.cancel();
+        if (!this.scrolling) {
+          this.scrolling = true;
+          scroller.classList.add('is-scrolling');
+        }
+        if (this.scrollTimer !== null) clearTimeout(this.scrollTimer);
+        this.scrollTimer = setTimeout(() => this.endScrolling(), 120);
+      };
+      scroller?.addEventListener('scroll', onScroll, { passive: true });
+      body?.addEventListener('scroll', onScroll, { passive: true });
+      this.detachScrollListeners = () => {
+        scroller?.removeEventListener('scroll', onScroll);
+        body?.removeEventListener('scroll', onScroll);
+      };
+    });
 
     // An import that finishes while the user is looking at the library is patched
     // into the list in place — the one book the server named, not a refetch. The
@@ -517,9 +554,22 @@ export class Library implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.deleteLookup?.unsubscribe();
+    this.detachScrollListeners?.();
+    this.detachScrollListeners = null;
+    this.endScrolling();
     this.coverPrefetch.destroy();
     this.document.body?.classList.remove('nostos-library');
     this.keepList();
+  }
+
+  private endScrolling(): void {
+    if (this.scrollTimer !== null) {
+      clearTimeout(this.scrollTimer);
+      this.scrollTimer = null;
+    }
+    if (!this.scrolling) return;
+    this.scrolling = false;
+    this.resultsScroller?.nativeElement.classList.remove('is-scrolling');
   }
 
   /** Puts the list left earlier back on screen, if it answers the same query. */

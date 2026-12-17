@@ -47,8 +47,8 @@ app-library-empty-state {
   justify-content: center;
   gap: 8px;
   background: var(--overlay-heavy);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  /* No backdrop-filter: one per card was a composited layer on every failed
+     import. The heavy scrim already hides the cover enough at 1:1. */
   color: var(--color-text-main);
   pointer-events: none;
 }
@@ -140,14 +140,13 @@ app-library-empty-state {
     transform var(--motion-base) var(--ease-out),
     box-shadow var(--motion-base) var(--ease-out),
     border-color var(--motion-base) var(--ease-out);
-  /* IMPORTANT: Only use translateZ on hover if possible,
-       but keeping it here to prevent paint flashing. */
-  transform: translateZ(0);
-  /* `transform` makes this an atomic stacking context, so no child of the
-     cover (the corner toggles, the hover actions, the checkbox) can ever paint
-     above the card's stretched link on its own z-index. Lift the whole cover
-     above the link instead, and let the art fall through to it: the frame is
-     not a click target itself, only its controls are. */
+  /* No standing `translateZ(0)`: it promoted every cover to its own
+     composited layer (measured ~225 layers on a full shelf; Layerize 1500ms and
+     Commit 811ms over 4s of wheel scrolling). The positioned `z-index: 1`
+     already makes this an atomic stacking context, so no child of the cover
+     (the corner toggles, the hover actions, the checkbox) can ever paint above
+     the card's stretched link; the hover/active `transform` below still
+     composites only the one card being pointed at. */
   z-index: 1;
   pointer-events: none;
 }
@@ -416,9 +415,10 @@ app-library-empty-state {
   height: 22px;
   padding: 0 8px;
   border-radius: 999px;
-  background: rgba(18, 18, 18, 0.82);
-  backdrop-filter: blur(12px) saturate(160%);
-  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  /* Plain fill, no backdrop blur: one blur layer per badge dominated the
+     scroll trace (Layerize 1500ms, Commit 811ms). The 0.88 scrim matches the
+     frosted capsule's look at 1:1 without the per-card layer. */
+  background: rgba(18, 18, 18, 0.88);
   border: 1px solid rgba(255, 255, 255, 0.22);
   color: #ffffff;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
@@ -511,6 +511,19 @@ app-library-empty-state {
 .book-card:hover .cover-wrapper .format-badge {
   opacity: 1;
   transform: translateY(0) scale(1);
+}
+
+/* While the shelf scrolls, cards pass under a still pointer and Chrome moves
+   `:hover` from card to card. The hover look still applies at once, but its
+   lift, shadow and overlay transitions do not run for each crossing — those
+   invalidated the card's style and promoted a layer per crossing (measured
+   900 -> 240ms UpdateLayoutTree over one scroll pass). */
+:host-context(.is-scrolling) .book-card .cover-wrapper,
+:host-context(.is-scrolling) .book-card .actions-overlay,
+:host-context(.is-scrolling) .book-card .action-circle,
+:host-context(.is-scrolling) .book-card .format-badge,
+:host-context(.is-scrolling) .book-card .icon-btn {
+  transition: none !important;
 }
 
 /* The glyph buttons opt into the pointer only with the revealed capsule, so an

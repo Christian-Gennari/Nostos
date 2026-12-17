@@ -2,6 +2,7 @@
  * Copyright (C) 2026 Christian Gennari
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
+import { Injectable } from '@angular/core';
 import { coverImageUrl, editionCoverImageUrl } from '../core/cover-url';
 import type { Book } from '../core/dtos/book.dtos';
 
@@ -41,6 +42,7 @@ function canHover(): boolean {
  * in-flight map belongs to the shelf that is on screen, and a root singleton would
  * carry one library's covers into the next mount (and into every test).
  */
+@Injectable()
 export class LibraryCoverPrefetcher {
   /** Hero art in flight, keyed by URL, so a hover does not re-request it. */
   private readonly prefetched = new Map<string, HTMLImageElement>();

@@ -7,7 +7,7 @@
 </div>
 
 @for (book of books(); track book.id) {
-<div class="table-row" [class.is-importing]="book.status === 1 || book.status === 2" [class.is-failed]="book.status === 3" [class.is-selected]="selected().has(book.id)" (click)="bookPressed.emit(book)" [attr.draggable]="isSelectable(book)" (dragstart)="onCardDragStart(book, $event)" (pointerup)="onGlyphPointerUp()" (mouseenter)="hoverStarted.emit(book)" (mouseleave)="hoverEnded.emit()">
+<div class="table-row" [attr.data-book-id]="book.id" [class.is-importing]="book.status === 1 || book.status === 2" [class.is-failed]="book.status === 3" [class.is-selected]="selected().has(book.id)" (click)="bookPressed.emit(book)" [attr.draggable]="isSelectable(book)" (dragstart)="onCardDragStart(book, $event)" (pointerup)="onGlyphPointerUp()">
   <div class="col title">
     @if (selecting() && isSelectable(book)) {
     <input type="checkbox" appCheckbox class="select-check" [checked]="selected().has(book.id)"

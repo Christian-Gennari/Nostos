@@ -156,8 +156,10 @@ export type IconButtonSurface = 'plain' | 'overlay';
         border: 1px solid var(--cover-disc-border);
         color: var(--cover-disc-ink);
         box-shadow: var(--cover-disc-shadow);
-        backdrop-filter: blur(6px);
-        -webkit-backdrop-filter: blur(6px);
+        /* No backdrop blur: each overlay disc became its own composited layer
+           even while hidden, leaving ~159 layers per scroll frame on the
+           Library grid. --cover-disc-bg is already 0.90-0.92 opaque, so the
+           flat fill reads the same at 1:1. */
         transition:
           background-color 0.15s ease,
           color 0.15s ease,
