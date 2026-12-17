@@ -452,6 +452,33 @@ app-library-empty-state {
   padding: 0 7px;
 }
 
+/* Everything drawn ON the cover (hover scrim, status overlays, progress, the
+   corner discs, the select box) belongs to the FRONT cover, which sits at the
+   bottom-left of the wrapper and stops short of its top and right edges by the
+   stack offset. Without this the scrim fills the whole wrapper and shows as a
+   grey frame around the stack. */
+.cover-wrapper.is-stack .actions-overlay,
+.cover-wrapper.is-stack .import-status-overlay,
+.cover-wrapper.is-stack .cover-progress {
+  inset: var(--stack-offset) var(--stack-offset) 0 0;
+  border-radius: var(--radius-lg, 8px);
+}
+
+.cover-wrapper.is-stack .cover-progress {
+  bottom: auto;
+  border-radius: var(--radius-lg, 8px) var(--radius-lg, 8px) 0 0;
+}
+
+.cover-wrapper.is-stack .finished-btn-grid,
+.cover-wrapper.is-stack .fav-btn-grid,
+.cover-wrapper.is-stack .select-check {
+  top: calc(var(--stack-offset) + 8px);
+}
+
+.cover-wrapper.is-stack .fav-btn-grid {
+  right: calc(var(--stack-offset) + 8px);
+}
+
 /* A stacked card's badge sits on the FRONT cover, which stops short of the
    wrapper's right edge by the stack offset. */
 .cover-wrapper.is-stack .format-badge {
