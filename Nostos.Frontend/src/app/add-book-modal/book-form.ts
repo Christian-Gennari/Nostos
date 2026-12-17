@@ -40,6 +40,9 @@ export interface BookForm {
   categories: string | null;
   series: string | null;
   volumeNumber: string | null;
+  firstPublished: string | null;
+  editionDescription: string | null;
+  editionSubtitle: string | null;
   collectionIds: string[];
 
   personalReview: string | null;
