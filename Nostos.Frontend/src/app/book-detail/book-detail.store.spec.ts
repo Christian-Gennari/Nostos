@@ -262,13 +262,15 @@ describe('BookDetailStore', () => {
       expect(store.notes().map((n) => n.id)).toEqual(['n1']);
     });
 
-    it('keeps the notes when another edition of the same work is opened', () => {
+    it('keeps the page and the notes when another edition of the same work is opened', () => {
       open(MULTI_EDITION_BOOK, [note('n1')]);
       expect(store.notes().map((n) => n.id)).toEqual(['n1']);
 
       store.loadAllData('e2');
-      expect(store.book()).toBeNull();
-      expect(store.loading()).toBe(true);
+      // Another edition of the same book: the page stays as it was while the
+      // sibling loads in the background — no blank page, no loading flag.
+      expect(store.book()?.id).toBe('b1');
+      expect(store.loading()).toBe(false);
       expect(store.notes().map((n) => n.id)).toEqual(['n1']);
 
       const edition: Book = {
@@ -277,12 +279,93 @@ describe('BookDetailStore', () => {
         workId: 'w1',
         otherEditions: [{ ...EDITION, id: 'b1' }],
       };
-      httpMock.expectOne('/api/books/e2').flush(edition);
+      const request = httpMock.expectOne('/api/books/e2');
+      expect(store.loading()).toBe(false);
+      expect(store.book()?.id).toBe('b1');
+      request.flush(edition);
       httpMock.expectOne('/api/collections').flush([]);
 
+      expect(store.book()?.id).toBe('e2');
+      expect(store.loading()).toBe(false);
       // Same work, so the feed is already the right one.
       expect(store.notes().map((n) => n.id)).toEqual(['n1']);
       httpMock.expectNone((request) => request.url === '/api/notes');
+    });
+
+    it('ignores a stale edition response when rapid switches land out of order', () => {
+      const threeEditions: Book = {
+        ...BOOK,
+        workId: 'w1',
+        editionCount: 3,
+        otherEditions: [
+          { ...EDITION, id: 'e2' },
+          { ...EDITION, id: 'e3' },
+        ],
+      };
+      open(threeEditions, [note('n1')]);
+
+      store.loadAllData('e2');
+      const stale = httpMock.expectOne('/api/books/e2');
+      store.loadAllData('e3');
+      const latest = httpMock.expectOne('/api/books/e3');
+      expect(store.book()?.id).toBe('b1');
+      expect(store.loading()).toBe(false);
+
+      // The earlier request lands late and must not replace the book.
+      stale.flush({
+        ...BOOK,
+        id: 'e2',
+        title: 'Stale edition',
+        workId: 'w1',
+        otherEditions: [{ ...EDITION, id: 'b1' }],
+      });
+      expect(store.book()?.id).toBe('b1');
+
+      latest.flush({
+        ...BOOK,
+        id: 'e3',
+        title: 'Latest edition',
+        workId: 'w1',
+        otherEditions: [{ ...EDITION, id: 'b1' }],
+      });
+      httpMock.match('/api/collections').forEach((request) => request.flush([]));
+
+      expect(store.book()?.id).toBe('e3');
+      expect(store.book()?.title).toBe('Latest edition');
+      expect(store.loading()).toBe(false);
+      expect(store.notes().map((n) => n.id)).toEqual(['n1']);
+    });
+
+    it('ignores a failure from a superseded edition request', () => {
+      const threeEditions: Book = {
+        ...BOOK,
+        workId: 'w1',
+        editionCount: 3,
+        otherEditions: [
+          { ...EDITION, id: 'e2' },
+          { ...EDITION, id: 'e3' },
+        ],
+      };
+      open(threeEditions);
+
+      store.loadAllData('e2');
+      const stale = httpMock.expectOne('/api/books/e2');
+      store.loadAllData('e3');
+      const latest = httpMock.expectOne('/api/books/e3');
+
+      stale.flush({ error: 'boom' }, { status: 500, statusText: 'Server Error' });
+      expect(store.error()).toBeNull();
+      expect(store.book()?.id).toBe('b1');
+
+      latest.flush({
+        ...BOOK,
+        id: 'e3',
+        workId: 'w1',
+        otherEditions: [{ ...EDITION, id: 'b1' }],
+      });
+      httpMock.match('/api/collections').forEach((request) => request.flush([]));
+      expect(store.book()?.id).toBe('e3');
+      expect(toast.toasts().map((t) => t.message)).not.toContain('Book not found');
     });
 
     it('refreshes quietly in the background and keeps the page on a failed read', () => {

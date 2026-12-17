@@ -248,14 +248,6 @@
   color: rgba(255, 255, 255, 0.82);
   margin-bottom: 0.85rem;
 }
-.hero-contributors {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem 1.2rem;
-  font-size: 0.9rem;
-  color: rgba(255, 255, 255, 0.72);
-  margin-top: 0.5rem;
-}
 /* "← Library" is the shared .back-link (styles.css); on the band it reads in
    the band's light ink, and its hover ground is a light wash, not the page's. */
 .book-hero .btn-back {
@@ -289,22 +281,75 @@
 }
 .cover-card {
   position: relative;
-  /* Deliberately NO `filter: drop-shadow()` here.
-     A filter forces the browser to render this whole subtree into an offscreen
-     buffer — and a buffer is a RECTANGLE — then composite it back with the shadow
-     applied. That buffer's colour is near-black (rgba(24,16,11)) and it reaches
-     x462, which is 2px from the Listen button at x460. A composited child inside
-     a filtered ancestor is a known conflict (the filter needs group rendering,
-     the child wants its own layer), and `.cover-overlay` animates `opacity`, so
-     the buffer could be composited stale as a faint near-black rectangle over the
-     action row. Any repaint next to it exposed it; re-rasterising the buffer
-     cleared it — which is exactly why it vanished when the cover was hovered and
-     not otherwise.
-     The shadow now lives on `.cover-frame` as a box-shadow. `.cover-frame` is a
-     plain rounded rectangle (aspect-ratio 2/3, border-radius 8px, overflow
-     hidden), so a box-shadow renders the same for this shape and creates no
-     offscreen buffer at all — removing the failure mode and the per-repaint cost
-     of rendering the subtree offscreen. */
+  /* Deliberately NO `filter` on `.cover-card` (or on any ancestor of
+     `.cover-overlay`). A filter forces the browser to render the whole subtree
+     into an offscreen buffer — a RECTANGLE — and compositing an animated child
+     (`.cover-overlay` animates `opacity` and `visibility`) inside a filtered
+     ancestor is a known conflict: the buffer could be composited stale as a
+     faint near-black rectangle over the action row beside it.
+     For a single edition the shadow stays on `.cover-frame` as a box-shadow:
+     a plain rounded rectangle (aspect-ratio 2/3, border-radius 8px, overflow
+     hidden), which creates no offscreen buffer.
+     For a stack the ONE drop-shadow lives on `.cover-stack-art`, the group that
+     holds ONLY the cover layers. `.cover-overlay` is a SIBLING of that group,
+     so it is never inside the filtered subtree. Keep it that way. */
+}
+.cover-stack {
+  position: relative;
+  --cover-stack-shift: 0px;
+  --cover-stack-step: 14px;
+  margin-bottom: 1rem;
+}
+.cover-stack-art {
+  position: relative;
+  /* Padding reserves the space the stacked covers peek out into, so the front
+     cover shrinks to keep the stack inside the grid column. */
+  padding-top: var(--cover-stack-shift);
+  padding-right: var(--cover-stack-shift);
+  width: 100%;
+  box-sizing: border-box;
+}
+/* One shadow for the whole stack; the group follows the union outline. */
+.cover-card.has-stack .cover-stack-art {
+  filter: drop-shadow(var(--cover-shadow));
+}
+.cover-card.has-stack .cover-frame {
+  box-shadow: none;
+}
+.cover-back {
+  position: absolute;
+  width: calc(100% - var(--cover-stack-shift));
+  aspect-ratio: 2/3;
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--surface-image-ground);
+  overflow: hidden;
+  cursor: pointer;
+  appearance: none;
+  z-index: 1;
+  transition: border-color var(--motion-fast) var(--ease-plain);
+}
+.cover-back--2 {
+  z-index: 0;
+}
+.cover-back--1 {
+  filter: brightness(0.92);
+}
+.cover-back--2 {
+  filter: brightness(0.84);
+}
+.cover-back:hover {
+  border-color: var(--border-focus);
+}
+.cover-back:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.cover-back nostos-book-cover {
+  border-radius: inherit;
+  pointer-events: none;
 }
 .stage-strip {
   display: flex;
@@ -386,6 +431,50 @@
 .details-card {
   margin-bottom: 2.5rem;
 }
+/* On phones the This edition block moves ahead of the synopsis, directly under
+   the action strip; the rail keeps About the book at the bottom of the page. */
+.edition-above-body {
+  margin-bottom: 2rem;
+}
+.edition-above-body .details-card {
+  margin-bottom: 0;
+}
+/* The edition's own blurb ("About this edition") sits under the edition rows,
+   collapsed like the synopsis when it is long. */
+.edition-about {
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border-color);
+}
+.edition-about-title {
+  margin: 0 0 0.65rem;
+  font-size: 0.68rem;
+}
+.edition-about-body {
+  position: relative;
+  overflow: hidden;
+}
+.edition-description-text {
+  margin: 0;
+  max-width: none;
+  font-family: 'Hanken Grotesk', sans-serif;
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  color: var(--color-text-muted);
+  white-space: pre-line;
+  display: -webkit-box;
+  line-clamp: 3;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.edition-about.expanded .edition-description-text {
+  line-clamp: unset;
+  -webkit-line-clamp: unset;
+}
+.edition-about-toggle {
+  margin-top: 0.5rem;
+}
 /* The strip and grid were laid out for the wide synopsis card; in the narrow rail
    they stack, and a `span 2` item would be invalid in a single-column grid. */
 .details-card .meta-strip {
@@ -407,6 +496,7 @@
 }
 .cover-frame {
   position: relative;
+  z-index: 2;
   width: 100%;
   aspect-ratio: 2/3;
   /* The cover (nostos-book-cover, reveal="fade") arrives on the page's own
@@ -432,7 +522,7 @@
     0 2px 4px rgba(24, 16, 11, 0.22),
     0 12px 30px -4px rgba(24, 16, 11, 0.40);
   border: none;
-  margin-bottom: 1rem;
+  margin-bottom: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -444,13 +534,20 @@
    cover. Actions stay out of the way until the reader hovers the artwork. */
 .cover-overlay {
   position: absolute;
-  inset: 0;
+  top: var(--cover-stack-shift);
+  left: 0;
+  width: calc(100% - var(--cover-stack-shift));
+  bottom: 0;
+  z-index: 3;
+  border-radius: 8px;
+  overflow: hidden;
   display: flex;
   flex-direction: row;
   align-items: flex-end;
   justify-content: center;
   gap: 0.5rem;
   padding: 1rem;
+  box-sizing: border-box;
   /* A floor for the buttons, not a wash over the art: the actions now sit on
      the bottom edge, so only that edge needs darkening. */
   background: linear-gradient(to top, rgba(0, 0, 0, 0.45), rgba(0, 0, 0, 0) 55%);
@@ -467,8 +564,10 @@
     opacity 0.2s ease,
     visibility 0s linear 0.2s;
 }
-.cover-frame:hover .cover-overlay,
-.cover-frame:focus-within .cover-overlay {
+.cover-stack:has(.cover-frame:hover) .cover-overlay,
+.cover-stack:has(.cover-frame:focus-within) .cover-overlay,
+.cover-overlay:hover,
+.cover-overlay:focus-within {
   opacity: 1;
   visibility: visible;
   transition:
@@ -479,8 +578,10 @@
    the global `prefers-reduced-motion` block only covers the sidebar animations. */
 @media (prefers-reduced-motion: reduce) {
   .cover-overlay,
-  .cover-frame:hover .cover-overlay,
-  .cover-frame:focus-within .cover-overlay {
+  .cover-stack:has(.cover-frame:hover) .cover-overlay,
+  .cover-stack:has(.cover-frame:focus-within) .cover-overlay,
+  .cover-overlay:hover,
+  .cover-overlay:focus-within {
     transition: none;
   }
   /* Skip the entrance entirely rather than shortening it: a shortened fade

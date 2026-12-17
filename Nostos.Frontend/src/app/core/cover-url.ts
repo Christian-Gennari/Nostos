@@ -22,3 +22,22 @@ export function coverImageUrl(
   const query = params.toString();
   return query ? `${path}?${query}` : path;
 }
+
+/**
+ * The cover URL of a sibling edition, from the summary that names its id and
+ * `coverVersion` (null when that edition has no cover). The version is always
+ * named so a replaced cover is never served from cache.
+ */
+export function editionCoverImageUrl(
+  edition: { id: string; coverVersion?: string | null } | null | undefined,
+  width?: number,
+): string | null {
+  if (!edition?.id || !edition.coverVersion) return null;
+  const params = new URLSearchParams();
+  if (width) params.set('width', String(width));
+  params.set('v', edition.coverVersion);
+  const path = width
+    ? `/api/books/${edition.id}/cover/thumbnail`
+    : `/api/books/${edition.id}/cover`;
+  return `${path}?${params}`;
+}
