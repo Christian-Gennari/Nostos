@@ -1235,12 +1235,12 @@ export class BookDetail implements OnInit, OnDestroy {
           Date.now() - started > 4000
         ) {
           // One frame lets Angular paint the new edition before the browser
-          // captures it (and still resolves in a hidden tab, where rAF sleeps).
+          // captures it. The timer still resolves in a hidden tab, where rAF
+          // never fires.
           if (typeof requestAnimationFrame === 'function') {
             requestAnimationFrame(() => resolve());
-          } else {
-            setTimeout(resolve, 0);
           }
+          setTimeout(resolve, 50);
           return;
         }
         setTimeout(check, 16);
