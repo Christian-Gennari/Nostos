@@ -267,6 +267,10 @@
 .hero-stage {
   position: relative;
   z-index: 4;
+  /* A cover pulled out of the stack (switching edition) reaches right; on the
+     narrowest phones past the viewport. `clip`, not `hidden`: no scroll
+     container, and the cover still overlaps the band above. */
+  overflow-x: clip;
   max-width: var(--container-width-lg);
   margin: 0 auto;
   padding: 0 2rem;
@@ -298,6 +302,10 @@
   position: relative;
   --cover-stack-shift: 0px;
   --cover-stack-step: 14px;
+  /* The edition switch's two first moves. The template sets both from
+     COVER_PULL_MS / COVER_LIFT_MS, which the component waits on. */
+  --cover-pull-duration: 170ms;
+  --cover-lift-duration: 110ms;
   margin-bottom: 1rem;
 }
 .cover-stack-art {
@@ -329,10 +337,18 @@
   cursor: pointer;
   appearance: none;
   z-index: 1;
-  transition: border-color var(--motion-fast) var(--ease-plain);
+  transition:
+    border-color var(--motion-fast) var(--ease-plain),
+    transform var(--cover-pull-duration) var(--ease-standard),
+    filter var(--cover-pull-duration) var(--ease-standard);
+  /* Each cover is its own View Transition layer (named per edition in the
+     template); the class gives every one of them the same motion and puts
+     them in stack order. The rules live in styles.css, beside the root's. */
+  view-transition-class: edition-cover;
 }
 .cover-back--2 {
   z-index: 0;
+  view-transition-class: edition-cover edition-cover-far;
 }
 .cover-back--1 {
   filter: brightness(0.92);
@@ -342,6 +358,30 @@
 }
 .cover-back:hover {
   border-color: var(--border-focus);
+}
+/* Switching edition from the stack (see COVER_PULL_MS in the component).
+   Step one: the chosen card slides out from behind the stack, still under the
+   front cover, and lifts to full brightness. */
+.cover-back--pulled,
+.cover-back--pulled.cover-back--1,
+.cover-back--pulled.cover-back--2 {
+  transform: translate(58%, -3%) rotate(4deg);
+  filter: none;
+}
+/* Step two: it lifts onto the stack, over the front cover, and starts back
+   towards it. The View Transition then carries it to the front from here. */
+.cover-back--pulled.cover-back--lifted {
+  z-index: 3;
+  transform: translate(50%, -3%) rotate(3deg) scale(1.03);
+  transition:
+    transform var(--cover-lift-duration) var(--ease-standard),
+    filter var(--cover-lift-duration) var(--ease-standard);
+}
+/* The pulled card reaches over the controls beside the stack; for that moment
+   the cover column paints above them. Only then: at rest a raised column
+   would sit over anything the controls open towards it. */
+.cover-card:has(.cover-back--pulled) {
+  z-index: 1;
 }
 .cover-back:focus-visible {
   outline: var(--focus-ring-width) solid var(--focus-ring);
@@ -507,6 +547,7 @@
 .cover-frame {
   position: relative;
   z-index: 2;
+  view-transition-class: edition-cover edition-cover-front;
   width: 100%;
   aspect-ratio: 2/3;
   /* The cover (nostos-book-cover, reveal="fade") arrives on the page's own

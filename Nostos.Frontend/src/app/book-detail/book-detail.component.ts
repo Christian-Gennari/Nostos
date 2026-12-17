@@ -102,6 +102,17 @@ export const COVER_STACK_STEP_PX = 14;
 /** At most two covers show behind the front one; the switcher lists the rest. */
 export const COVER_STACK_MAX_BACK = 2;
 
+/**
+ * Switching edition from the stack is a card shuffle in three moves: the
+ * chosen cover slides out from behind the stack (PULL), lifts onto it (LIFT),
+ * then a View Transition carries it to the front. The stylesheet reads both
+ * durations through `--cover-pull-duration` / `--cover-lift-duration`, so they cannot drift.
+ */
+export const COVER_PULL_MS = 170;
+export const COVER_LIFT_MS = 110;
+/** The longest a switch waits for the chosen cover to decode before it moves. */
+const COVER_DECODE_WAIT_MS = 300;
+
 /** The book page's single-column layout breakpoint (matches stylesheet 900px). */
 const COMPACT_LAYOUT_QUERY = '(max-width: 900px)';
 
@@ -123,6 +134,22 @@ export interface CoverBackLayer {
 /** A valid CSS custom-ident for `view-transition-name`, unique per edition. */
 function coverViewTransitionName(id: string): string {
   return `cover-${id.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Resolves once the image at `src` is decoded (or after a short cap), so the
+ * front cover already has its art when the View Transition captures it.
+ */
+function decodeImage(src: string | null): Promise<void> {
+  if (!src || typeof Image === 'undefined') return Promise.resolve();
+  const img = new Image();
+  img.src = src;
+  if (typeof img.decode !== 'function') return Promise.resolve();
+  return Promise.race([img.decode().catch(() => undefined), delay(COVER_DECODE_WAIT_MS)]);
 }
 
 function prefersReducedMotion(): boolean {
@@ -418,10 +445,20 @@ export class BookDetail implements OnInit, OnDestroy {
   readonly coverFormat = computed(() => bookCoverFormat(this.store.book()));
 
   /**
+   * Editions that were on the front of the stack on this page, most recent
+   * first. A switch puts the cover you leave straight behind the new front
+   * one, like a card returned to the top of a deck, so no cover has to cross
+   * another while the View Transition moves them.
+   */
+  private readonly recentFronts = signal<readonly string[]>([]);
+
+  /**
    * The covers behind the active edition on the book page: up to two siblings
-   * that have a cover, ordered stably (format, then id) and offset 14px per
-   * step up and to the right. The active edition is always the front cover, so
-   * a single-edition book (or one without sibling covers) draws no stack.
+   * that have a cover, offset 14px per step up and to the right. Editions that
+   * were on the front earlier on this page come first (most recent nearest);
+   * the rest keep a stable order (format, then id). The active edition is
+   * always the front cover, so a single-edition book (or one without sibling
+   * covers) draws no stack.
    */
   readonly coverBackLayers = computed<CoverBackLayer[]>(() => {
     const book = this.store.book();
@@ -429,12 +466,19 @@ export class BookDetail implements OnInit, OnDestroy {
     const names = new Map(
       this.editionSwitchOptions().map((option) => [option.id, editionOptionName(option)]),
     );
+    const recent = this.recentFronts();
+    const recency = (id: string) => {
+      const index = recent.indexOf(id);
+      return index === -1 ? recent.length : index;
+    };
     const siblings = (book.otherEditions ?? [])
       .filter((edition) => edition.id !== book.id && !!edition.coverVersion)
       .map((edition) => ({ edition, ...formatOf(edition) }))
-      .sort(
-        (a, b) => a.format.localeCompare(b.format) || a.edition.id.localeCompare(b.edition.id),
-      )
+      .sort((a, b) => {
+        const ra = recency(a.edition.id);
+        const rb = recency(b.edition.id);
+        return ra - rb || a.format.localeCompare(b.format) || a.edition.id.localeCompare(b.edition.id);
+      })
       .slice(0, COVER_STACK_MAX_BACK);
     const count = siblings.length;
     return siblings.map(({ edition, format }, index) => {
@@ -457,6 +501,13 @@ export class BookDetail implements OnInit, OnDestroy {
   readonly coverStackShift = computed(
     () => `${this.coverBackLayers().length * COVER_STACK_STEP_PX}px`,
   );
+
+  /** The back cover sliding out of the stack on its way to the front, if any. */
+  readonly pullingCoverId = signal<string | null>(null);
+  /** True once that cover has lifted onto the stack (above the front cover). */
+  readonly pulledCoverLifted = signal(false);
+  protected readonly coverPullDuration = `${COVER_PULL_MS}ms`;
+  protected readonly coverLiftDuration = `${COVER_LIFT_MS}ms`;
 
   /** The front cover's stable View Transition name (follows the edition). */
   readonly frontCoverTransitionName = computed(() => {
@@ -1234,8 +1285,12 @@ export class BookDetail implements OnInit, OnDestroy {
 
   switchEdition(id: string): void {
     const current = this.store.book();
-    if (current?.id === id) return;
+    // One shuffle at a time: a click while a cover is sliding out is ignored.
+    if (current?.id === id || this.pullingCoverId() !== null) return;
     this.preferences.setActiveEditionId(current?.workId, id);
+    if (current) {
+      this.recentFronts.update((ids) => [current.id, ...ids.filter((x) => x !== id && x !== current.id)]);
+    }
     const sameWork = !!current?.otherEditions?.some((edition) => edition.id === id);
     const canTransition =
       sameWork &&
@@ -1246,14 +1301,46 @@ export class BookDetail implements OnInit, OnDestroy {
       void this.router.navigate(['/library', id]);
       return;
     }
-    // The old page is captured now; the callback navigates and holds the old
-    // snapshot until the sibling edition has landed and rendered, so the chosen
-    // cover can move to the front (named layers morph; the rest swaps).
+    void this.moveCoverToFront(id);
+  }
+
+  /**
+   * The card shuffle: the chosen back cover slides out from behind the stack
+   * and lifts onto it, then a View Transition carries it to the front while
+   * the old front cover settles straight behind it (see the `edition-cover`
+   * rules in styles.css). The lift happens here, in the page, so the card is
+   * already on top when the transition begins and never pops over the stack.
+   */
+  private async moveCoverToFront(id: string): Promise<void> {
+    const edition = this.store.book()?.otherEditions?.find((sibling) => sibling.id === id);
+    const art = decodeImage(editionCoverImageUrl(id, edition?.coverVersion));
+    if (this.coverBackLayers().some((back) => back.id === id)) {
+      // An edition chosen from the switcher may have no card in the stack;
+      // it simply arrives at the front.
+      this.pullingCoverId.set(id);
+      await delay(COVER_PULL_MS);
+      this.pulledCoverLifted.set(true);
+      await Promise.all([delay(COVER_LIFT_MS), art]);
+    } else {
+      await art;
+    }
+    // The old page is captured now, with the chosen cover pulled out; the
+    // callback navigates and holds the old snapshot until the sibling edition
+    // has landed and rendered (named layers morph; the rest swaps).
     const arrived = this.waitForBookId(id);
-    document.startViewTransition(async () => {
+    const transition = document.startViewTransition(async () => {
+      this.endCoverPull();
       const navigation = this.router.navigate(['/library', id]);
       await Promise.allSettled([navigation, arrived]);
     });
+    // A skipped transition never runs the callback on some engines' paths;
+    // never leave the cover hanging out of the stack.
+    void transition?.finished?.finally(() => this.endCoverPull());
+  }
+
+  private endCoverPull(): void {
+    this.pullingCoverId.set(null);
+    this.pulledCoverLifted.set(false);
   }
 
   /** Resolves once the store shows the edition with this id (or fails/times out). */

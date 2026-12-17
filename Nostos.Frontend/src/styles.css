@@ -3086,3 +3086,38 @@ app-assistant {
     forced-color-adjust: none;
   }
 }
+
+/* ── Switching edition on the book page ──
+   Every cover in the book page's stack is a View Transition layer of its own
+   (`view-transition-class: edition-cover`). The chosen card has already slid
+   out beside the stack (`.cover-back--pulled`); from there it glides to the
+   front while the old front cover settles into its place behind.
+   The layers are stacked by role, not left to the order the browser happens
+   to paint them in: the front cover passes OVER the stack, so it never pops
+   in at the end of the move. These pseudo-elements hang off the document
+   root, outside any component's encapsulation, so the rules live here. */
+::view-transition-group(*.edition-cover) {
+  z-index: 1;
+  /* Ease in AND out: a card crossing the stack should be seen to travel. A
+     front-loaded ease-out covers most of the distance in the first frame or
+     two, which reads as the very jump this replaces. */
+  animation-duration: var(--motion-bloom);
+  animation-timing-function: var(--ease-standard);
+}
+/* At rest the stack casts ONE shadow from its group (.cover-stack-art). While
+   the covers move they are separate cards, lifted out of that group, so each
+   carries the same shadow until the stack forms again. */
+::view-transition-image-pair(*.edition-cover) {
+  filter: drop-shadow(var(--cover-shadow));
+}
+::view-transition-group(*.edition-cover-far) {
+  z-index: 0;
+}
+::view-transition-group(*.edition-cover-front) {
+  z-index: 2;
+}
+::view-transition-old(*.edition-cover),
+::view-transition-new(*.edition-cover) {
+  animation-duration: var(--motion-bloom);
+  animation-timing-function: var(--ease-standard);
+}

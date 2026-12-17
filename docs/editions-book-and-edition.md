@@ -251,9 +251,18 @@ front, the others offset behind it so a strip of each real cover shows. One
 picture then says both "this is the copy you are on" and "there are more".
 
 **Book page.** The cover in front is the edition you are on; the blurred hero
-art follows it. Switching edition moves the chosen cover to the front (a View
-Transition, with a plain swap under `prefers-reduced-motion`). Clicking a
-cover behind the front one switches to that edition, the same as the pill.
+art follows it. Switching edition moves the chosen cover to the front like a
+card shuffled to the top of a deck: it slides out from behind the stack, lifts
+onto it and glides to the front, while the cover you leave settles straight
+behind it (a View Transition, with a plain swap under
+`prefers-reduced-motion`). So the stack on the page reads as a deck: the
+editions you have had in front sit nearest, most recent first, and the rest
+keep their format order. Clicking a cover behind the front one switches to that
+edition, the same as the pill.
+
+| Switching edition, desktop (light and dark) |
+| --- |
+| ![](../Nostos.Frontend/e2e/visual-evidence/book-detail-edition-switch-desktop.png) |
 
 **Library.** Today the format glyphs appear only on hover, so at rest a book
 with three editions looks the same as a book with one. The card becomes the

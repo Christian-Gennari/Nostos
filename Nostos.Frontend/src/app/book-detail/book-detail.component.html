@@ -64,7 +64,12 @@
     <div class="hero-stage">
       <div class="stage-inner">
         <aside class="cover-card" [class.has-stack]="coverBackLayers().length > 0">
-          <div class="cover-stack" [style.--cover-stack-shift]="coverStackShift()">
+          <div
+            class="cover-stack"
+            [style.--cover-stack-shift]="coverStackShift()"
+            [style.--cover-pull-duration]="coverPullDuration"
+            [style.--cover-lift-duration]="coverLiftDuration"
+          >
             <!-- The filtered group holds ONLY the cover layers: ONE drop-shadow
                  follows the union outline of the stack. The hover overlay lives
                  beside it, never inside the filtered subtree (see .cover-card's
@@ -76,6 +81,8 @@
                 class="cover-back"
                 [class.cover-back--1]="layer.depth === 1"
                 [class.cover-back--2]="layer.depth === 2"
+                [class.cover-back--pulled]="layer.id === pullingCoverId()"
+                [class.cover-back--lifted]="layer.id === pullingCoverId() && pulledCoverLifted()"
                 [style.left.px]="layer.leftPx"
                 [style.top.px]="layer.topPx"
                 [style.view-transition-name]="layer.viewTransitionName"
