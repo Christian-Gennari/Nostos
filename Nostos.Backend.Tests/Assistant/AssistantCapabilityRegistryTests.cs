@@ -523,7 +523,9 @@ public sealed class AssistantCapabilityRegistryTests : IClassFixture<SqliteTestF
             var result = await StageAndApplyAsync(h, "library_update_book", JsonSerializer.Serialize(args));
             result.Success.Should().BeTrue(result.ErrorMessage);
             await using var db = await h.Factory.CreateDbContextAsync();
-            return (await db.Books.AsNoTracking().SingleAsync(b => b.Id == book.Id)).Metadata.Description;
+            // The book's description lives on its work (#1922); read what the book shows.
+            var stored = await db.Books.AsNoTracking().SingleAsync(b => b.Id == book.Id);
+            return WorkDetails.Resolve(stored.Work!, [stored]).Description;
         }
 
         (await UpdateAndReadAsync(new { bookId = book.Id, description = "A selection from Parerga." }, "d1"))
@@ -571,7 +573,7 @@ public sealed class AssistantCapabilityRegistryTests : IClassFixture<SqliteTestF
 
         await using var db = await h.Factory.CreateDbContextAsync();
         var stored = await db.Books.AsNoTracking().SingleAsync(b => b.Id == book.Id);
-        stored.Metadata.Description.Should().Be("Short essays.");
+        stored.Work!.Description.Should().Be("Short essays.", "the book's description lives on its work (#1922)");
         stored.Title.Should().Be("Essays and Aphorisms");
         stored.Author.Should().Be("Schopenhauer");
         stored.Work!.Rating.Should().Be(5);
