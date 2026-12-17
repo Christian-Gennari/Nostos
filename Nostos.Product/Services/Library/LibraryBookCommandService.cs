@@ -135,10 +135,14 @@ public sealed class LibraryBookCommandService
         switch (decision.Kind)
         {
             case LibraryMatchKind.Matched:
+            {
+                var matchedEditions = await WorkEditionsQuery.ForWorkAsync(db, decision.Matched!.WorkId, ct);
                 return LibraryCommandResults.NoChange(LibraryCommandResults.Result(
-                    LibraryReplyFormatter.BookMatched(decision.Matched!.Title),
-                    new LibraryCreateOrMatchResultDto("matched", decision.Matched.Id, decision.Matched.ToDto()),
+                    LibraryReplyFormatter.BookMatched(decision.Matched.Title),
+                    new LibraryCreateOrMatchResultDto("matched", decision.Matched.Id,
+                        decision.Matched.ToDto(editions: matchedEditions)),
                     state.StateVersion));
+            }
 
             case LibraryMatchKind.ConfirmationRequired:
                 return LibraryCommandResults.NoChange(LibraryCommandResults.Failure("confirmation_required",
@@ -298,13 +302,15 @@ public sealed class LibraryBookCommandService
         }
 
         // The caller learns from the reply whether this joined a work that
-        // already had editions, without a second request.
-        var editionCount = await db.Books.CountAsync(b => b.WorkId == model.WorkId, ct);
+        // already had editions, without a second request. The sibling editions
+        // feed the resolver and OtherEditions too.
+        var editions = await WorkEditionsQuery.ForWorkAsync(db, model.WorkId, ct);
+        var editionCount = editions.Count;
 
         return LibraryCommandResults.Change(LibraryCommandResults.Result(
             LibraryReplyFormatter.BookCreated(model.Title),
             new LibraryCreateOrMatchResultDto("created", model.Id,
-                model.ToDto() with { EditionCount = editionCount }),
+                model.ToDto(editions: editions) with { EditionCount = editionCount }),
             state.StateVersion));
     }
 
@@ -337,10 +343,23 @@ public sealed class LibraryBookCommandService
             return LibraryCommandResults.NoChange(LibraryCommandResults.Failure(
                 "invalid_book_identity", "Only audiobooks use ASIN.", state.StateVersion));
 
+        // The resolver needs every edition of the work: to know the source
+        // edition's fallbacks for the round-trip rule, and to propagate a rename
+        // onto the editions that share the old title/author. Tracked so those
+        // edition updates save in the same commit.
+        var workEditions = new List<BookModel> { book };
+        if (book.WorkId != Guid.Empty)
+        {
+            var siblings = await db.Books
+                .Where(b => b.WorkId == book.WorkId && b.Id != book.Id)
+                .ToListAsync(ct);
+            workEditions.AddRange(siblings);
+        }
+
         // Every field an update can carry, in one shared mapping (issue #1612):
         // null leaves a field alone, an empty string clears it, the book's values
         // go to its work and the edition keeps only its own exceptions.
-        BookUpdateMapping.Apply(book, request.ToPatch(), Now);
+        BookUpdateMapping.Apply(book, request.ToPatch(), Now, workEditions);
 
         // --- COLLECTION MEMBERSHIP ---
         // CollectionIds (the full replacement set) is the authoritative write.
@@ -413,7 +432,7 @@ public sealed class LibraryBookCommandService
 
         return LibraryCommandResults.Change(LibraryCommandResults.Result(
             LibraryReplyFormatter.BookUpdated(book.Title),
-            book.ToDto(),
+            book.ToDto(editions: workEditions),
             state.StateVersion));
     }
 
@@ -493,9 +512,10 @@ public sealed class LibraryBookCommandService
                 return LibraryCommandResults.NoChange(LibraryCommandResults.Failure("acquisition_conflict",
                     LibraryReplyFormatter.AcquisitionConflict, state.StateVersion));
 
+            var alreadyEditions = await WorkEditionsQuery.ForWorkAsync(db, book.WorkId, ct);
             return LibraryCommandResults.NoChange(LibraryCommandResults.Result(
                 LibraryReplyFormatter.AssetAlreadyAttached(book.Title),
-                new LibraryAttachAcquiredAssetResultDto(book.Id, book.ToDto()),
+                new LibraryAttachAcquiredAssetResultDto(book.Id, book.ToDto(editions: alreadyEditions)),
                 state.StateVersion));
         }
 
@@ -555,9 +575,10 @@ public sealed class LibraryBookCommandService
 
         await db.SaveChangesAsync(ct);
 
+        var attachedEditions = await WorkEditionsQuery.ForWorkAsync(db, book.WorkId, ct);
         return LibraryCommandResults.Change(LibraryCommandResults.Result(
             LibraryReplyFormatter.AssetAttached(book.Title),
-            new LibraryAttachAcquiredAssetResultDto(book.Id, book.ToDto()),
+            new LibraryAttachAcquiredAssetResultDto(book.Id, book.ToDto(editions: attachedEditions)),
             state.StateVersion));
     }
 

@@ -20,5 +20,17 @@ public class WorkModel
     public bool IsFavorite { get; set; } = false;
     public string? PersonalReview { get; set; }
 
+    // --- What describes the book (#1922) ---
+    // Nullable and not backfilled: when one of these is not set, WorkDetails
+    // resolves it from the source edition, so existing libraries keep showing
+    // the values their editions carry. A reader edit writes here, and the
+    // edition keeps its own value as an "About this edition" exception.
+    public string? Subtitle { get; set; }
+    public string? Description { get; set; }
+    public string? Categories { get; set; }
+    public string? Series { get; set; }
+    public string? VolumeNumber { get; set; }
+    public string? FirstPublished { get; set; }
+
     public ICollection<BookModel> Books { get; set; } = new List<BookModel>();
 }

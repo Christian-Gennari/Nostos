@@ -111,6 +111,12 @@ internal static class PortableLibraryDatabaseMaterializer
                 Rating = x.Rating,
                 IsFavorite = x.IsFavorite,
                 PersonalReview = x.PersonalReview,
+                Subtitle = x.Subtitle,
+                Description = x.Description,
+                Categories = x.Categories,
+                Series = x.Series,
+                VolumeNumber = x.VolumeNumber,
+                FirstPublished = x.FirstPublished,
             });
         db.Works.AddRange(works.Values);
 

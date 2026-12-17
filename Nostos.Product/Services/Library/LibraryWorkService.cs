@@ -156,6 +156,22 @@ public sealed class LibraryWorkService(LibraryMutationExecutor mutations)
                 await BuildWorkMembershipResultAsync(db, book, removedWorkId: null, ct),
                 state.StateVersion));
 
+        // What the split edition shows before it leaves, resolved across the
+        // old work and all its editions. A detail the edition has none of its
+        // own takes this resolved value onto the new work, so splitting does not
+        // make the book lose its synopsis/subtitle/series; a detail the edition
+        // owns stays its edition metadata and the new work keeps none.
+        var oldWork = book.Work
+            ?? throw new InvalidOperationException(
+                $"Book {book.Id} was unlinked without its Work loaded.");
+        var oldEditions = await db.Books
+            .Where(b => b.WorkId == previousWorkId)
+            .ToListAsync(ct);
+        oldEditions.Add(book);
+        var oldDetails = WorkDetails.Resolve(oldWork, oldEditions);
+        static string? TakeWhenEditionHasNone(string? editionOwn, string? resolved) =>
+            string.IsNullOrWhiteSpace(editionOwn) ? resolved : null;
+
         // The book's own identity, NOT the old work's: that work exists to
         // describe the group, and copying its title onto a single book would
         // label the split-off edition with whichever sibling happened to be the
@@ -171,11 +187,17 @@ public sealed class LibraryWorkService(LibraryMutationExecutor mutations)
             // The split-off edition takes its own rating / review when it has one,
             // else the book's it was part of; the favourite is copied. Its own
             // values then stop being exceptions. The old work is left as it was.
-            Rating = book.Progress.Rating > 0 ? book.Progress.Rating : book.Work!.Rating,
+            Rating = book.Progress.Rating > 0 ? book.Progress.Rating : oldWork.Rating,
             PersonalReview = string.IsNullOrEmpty(book.Progress.PersonalReview)
-                ? book.Work!.PersonalReview
+                ? oldWork.PersonalReview
                 : book.Progress.PersonalReview,
-            IsFavorite = book.Work!.IsFavorite,
+            IsFavorite = oldWork.IsFavorite,
+            Subtitle = TakeWhenEditionHasNone(book.Metadata.Subtitle, oldDetails.Subtitle),
+            Description = TakeWhenEditionHasNone(book.Metadata.Description, oldDetails.Description),
+            Categories = TakeWhenEditionHasNone(book.Metadata.Categories, oldDetails.Categories),
+            Series = TakeWhenEditionHasNone(book.Metadata.Series, oldDetails.Series),
+            VolumeNumber = TakeWhenEditionHasNone(book.Metadata.VolumeNumber, oldDetails.VolumeNumber),
+            FirstPublished = TakeWhenEditionHasNone(book.Metadata.PublishedDate, oldDetails.FirstPublished),
         };
         db.Works.Add(newWork);
         book.Progress.Rating = 0;

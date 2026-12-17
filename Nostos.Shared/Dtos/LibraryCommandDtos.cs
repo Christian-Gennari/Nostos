@@ -112,7 +112,14 @@ public sealed record LibraryUpdateBookRequest(
     int? EditionRating = null,
     // APPENDED. This edition's own review, an exception to the book's: an
     // empty string clears it, null leaves it.
-    string? EditionReview = null
+    string? EditionReview = null,
+    // APPENDED (#1922). FirstPublished writes the book's (work's) value;
+    // EditionDescription / EditionSubtitle write THIS edition's own blurb and
+    // subtitle. Null leaves them unchanged (old clients that do not send the
+    // appended fields never wipe the edition's own values).
+    string? FirstPublished = null,
+    string? EditionDescription = null,
+    string? EditionSubtitle = null
 );
 
 // --- WORK MEMBERSHIP (multi-edition grouping) ---

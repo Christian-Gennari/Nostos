@@ -45,28 +45,38 @@ internal static class LibraryChangesetDiff
             .GroupBy(m => m.BookId)
             .ToDictionary(g => g.Key, g => g.Select(m => m.CollectionId).ToHashSet());
 
-        var books = bookIds.Count == 0
-            ? new Dictionary<Guid, BookFieldsState>()
-            : (await db.Books.AsNoTracking()
-                    .Where(b => bookIds.Contains(b.Id))
-                    .Select(b => new
-                    {
-                        b.Id,
-                        b.Title,
-                        b.Author,
-                        b.Metadata.Description,
-                        // The book's values: they live on the work.
-                        b.Work!.Rating,
-                        b.Work.IsFavorite,
-                        b.Work.PersonalReview,
-                        b.Progress.FinishedAt,
-                        b.Progress.ProgressPercent,
-                        EditionRating = b.Progress.Rating,
-                    })
-                    .ToListAsync(ct))
-                .ToDictionary(b => b.Id, b => new BookFieldsState(
-                    b.Title, b.Author, b.Description, b.Rating, b.IsFavorite,
-                    b.PersonalReview, b.FinishedAt, b.ProgressPercent, b.EditionRating));
+        var books = new Dictionary<Guid, BookFieldsState>();
+        if (bookIds.Count > 0)
+        {
+            var rows = await db.Books.AsNoTracking()
+                .Where(b => bookIds.Contains(b.Id))
+                .Select(BookReadShapes.WithoutLocations)
+                .ToListAsync(ct);
+            var workIds = rows.Select(b => b.WorkId).Distinct().ToList();
+            var editionsByWork = (await WorkEditionsQuery.ForWorksAsync(db, workIds, ct))
+                .GroupBy(b => b.WorkId)
+                .ToDictionary(group => group.Key, group => group.ToList());
+            foreach (var book in rows)
+            {
+                var work = book.Work ?? throw new InvalidOperationException(
+                    $"Book {book.Id} was snapshotted without its Work loaded.");
+                var editions = editionsByWork.GetValueOrDefault(book.WorkId) ?? [book];
+                var details = WorkDetails.Resolve(work, editions);
+                // Title, author and description are the book's resolved values
+                // (WorkDetails), so a diff/undo reads the same values the reader
+                // sees; rating, favourite and review live on the work too.
+                books[book.Id] = new BookFieldsState(
+                    details.Title,
+                    details.Author,
+                    details.Description,
+                    work.Rating,
+                    work.IsFavorite,
+                    work.PersonalReview,
+                    book.Progress.FinishedAt,
+                    book.Progress.ProgressPercent,
+                    book.Progress.Rating);
+            }
+        }
 
         return new LibrarySnapshot(
             await CurrentVersionAsync(db, ct),

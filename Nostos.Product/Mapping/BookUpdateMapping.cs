@@ -66,7 +66,10 @@ public static class BookUpdateMapping
             FinishedAt: request.FinishedAt,
             IsFinished: request.IsFinished,
             EditionRating: request.EditionRating,
-            EditionReview: request.EditionReview);
+            EditionReview: request.EditionReview,
+            FirstPublished: request.FirstPublished,
+            EditionDescription: request.EditionDescription,
+            EditionSubtitle: request.EditionSubtitle);
 
     /// <summary>
     /// Apply <paramref name="patch"/> to <paramref name="model"/>.
@@ -78,29 +81,96 @@ public static class BookUpdateMapping
     /// review live there, so silently skipping them would drop what the caller
     /// asked to write.
     /// </exception>
-    public static void Apply(BookModel model, UpdateBookDto patch, DateTime now)
+    public static void Apply(
+        BookModel model,
+        UpdateBookDto patch,
+        DateTime now,
+        IReadOnlyList<BookModel>? editions = null)
     {
         // The context auto-includes Work; anything that builds a model by hand
         // must set it. Fail loudly rather than silently discarding the values.
         var work = model.Work ?? throw new InvalidOperationException(
             $"Book {model.Id} was updated without its Work loaded. The book's rating, favourite and review live on the work.");
 
-        // 1. Root fields. Title is not cleared here: the service rejects a blank
-        //    title before mapping.
-        if (patch.Title is not null)
-            model.Title = patch.Title;
-        if (patch.Author is not null)
-            model.Author = NullIfEmpty(patch.Author);
+        var allEditions = WorkDetails.AllEditions(model, editions);
+        var resolved = WorkDetails.Resolve(work, allEditions);
 
-        // 2. Metadata (owned type) — empty string clears the field.
-        if (patch.Subtitle is not null)
-            model.Metadata.Subtitle = NullIfEmpty(patch.Subtitle);
+        // 1. The book's identity lives on the work. Write it only when the
+        //    incoming value differs from what the book currently resolves to:
+        //    a whole-DTO client sends resolved fallbacks back unchanged, and
+        //    that must neither copy a fallback onto the work nor rewrite an
+        //    edition's own value.
+        if (patch.Title is not null
+            && !string.Equals(patch.Title, resolved.Title, StringComparison.Ordinal))
+        {
+            work.Title = patch.Title;
+            // Search, OPDS and Kobo read Book.Title, so every edition that
+            // still carries the old book title follows the rename (ordinal
+            // compare after trim). An edition with its own title keeps it.
+            foreach (var edition in allEditions)
+            {
+                if (SameAfterTrim(edition.Title, resolved.Title))
+                    edition.Title = patch.Title;
+            }
+        }
+
+        if (patch.Author is not null)
+        {
+            var author = NullIfEmpty(patch.Author);
+            if (!string.Equals(author, resolved.Author, StringComparison.Ordinal))
+            {
+                work.Author = author;
+                foreach (var edition in allEditions)
+                {
+                    if (SameAfterTrim(edition.Author, resolved.Author))
+                        edition.Author = author;
+                }
+            }
+        }
+
+        // 2. The book's descriptive details live on the work (#1922). As with
+        //    title/author, only write a work field when the incoming value
+        //    differs from the currently resolved value, so sending the resolved
+        //    values unchanged does not copy a source-edition fallback onto the
+        //    work. An empty string clears the book's value; the fallback copies
+        //    on the editions are cleared with it so the source edition cannot
+        //    resurrect the old value. Edition-only fields stay on the edition.
+        ApplyWorkDetail(patch.Subtitle, resolved.Subtitle,
+            value => work.Subtitle = value,
+            edition => edition.Metadata.Subtitle,
+            (edition, value) => edition.Metadata.Subtitle = value,
+            allEditions);
+        ApplyWorkDetail(patch.Description, resolved.Description,
+            value => work.Description = value,
+            edition => edition.Metadata.Description,
+            (edition, value) => edition.Metadata.Description = value,
+            allEditions);
+        ApplyWorkDetail(patch.Categories, resolved.Categories,
+            value => work.Categories = value,
+            edition => edition.Metadata.Categories,
+            (edition, value) => edition.Metadata.Categories = value,
+            allEditions);
+        ApplyWorkDetail(patch.Series, resolved.Series,
+            value => work.Series = value,
+            edition => edition.Metadata.Series,
+            (edition, value) => edition.Metadata.Series = value,
+            allEditions);
+        ApplyWorkDetail(patch.VolumeNumber, resolved.VolumeNumber,
+            value => work.VolumeNumber = value,
+            edition => edition.Metadata.VolumeNumber,
+            (edition, value) => edition.Metadata.VolumeNumber = value,
+            allEditions);
+        ApplyWorkDetail(patch.FirstPublished, resolved.FirstPublished,
+            value => work.FirstPublished = value,
+            edition => edition.Metadata.PublishedDate,
+            (edition, value) => edition.Metadata.PublishedDate = value,
+            allEditions);
+
+        // 3. Edition-owned metadata (owned type) — empty string clears the field.
         if (patch.Editor is not null)
             model.Metadata.Editor = NullIfEmpty(patch.Editor);
         if (patch.Translator is not null)
             model.Metadata.Translator = NullIfEmpty(patch.Translator);
-        if (patch.Description is not null)
-            model.Metadata.Description = NullIfEmpty(patch.Description);
         if (patch.Publisher is not null)
             model.Metadata.Publisher = NullIfEmpty(patch.Publisher);
         if (patch.PlaceOfPublication is not null)
@@ -111,14 +181,17 @@ public static class BookUpdateMapping
             model.Metadata.Edition = NullIfEmpty(patch.Edition);
         if (patch.Language is not null)
             model.Metadata.Language = NullIfEmpty(patch.Language);
-        if (patch.Categories is not null)
-            model.Metadata.Categories = NullIfEmpty(patch.Categories);
-        if (patch.Series is not null)
-            model.Metadata.Series = NullIfEmpty(patch.Series);
-        if (patch.VolumeNumber is not null)
-            model.Metadata.VolumeNumber = NullIfEmpty(patch.VolumeNumber);
 
-        // 3. The book's values (rating, favourite, review) are the work's,
+        // Appended edition exceptions (#1922): write THIS edition's own blurb
+        // and subtitle. A missing (null) appended field means "unchanged", so
+        // an older client that does not send them never wipes what the edition
+        // already has. An empty string clears the edition's own value.
+        if (patch.EditionDescription is not null)
+            model.Metadata.Description = NullIfEmpty(patch.EditionDescription);
+        if (patch.EditionSubtitle is not null)
+            model.Metadata.Subtitle = NullIfEmpty(patch.EditionSubtitle);
+
+        // 4. The book's values (rating, favourite, review) are the work's,
         //    shared by every edition; the edition's own rating and review are
         //    exceptions on the edition (0 / empty clears).
         if (patch.Rating.HasValue)
@@ -132,7 +205,7 @@ public static class BookUpdateMapping
         if (patch.EditionReview is not null)
             model.Progress.PersonalReview = NullIfEmpty(patch.EditionReview);
 
-        // 4. Finished status. An explicit moment wins; otherwise IsFinished
+        // 5. Finished status. An explicit moment wins; otherwise IsFinished
         //    finishes now (100%, and Last read only if it never moved) or clears
         //    the moment. Unfinishing leaves the percentage alone.
         if (patch.FinishedAt is not null)
@@ -153,7 +226,7 @@ public static class BookUpdateMapping
             }
         }
 
-        // 5. Subtype fields. Identifiers are cleared by an empty string; a
+        // 6. Subtype fields. Identifiers are cleared by an empty string; a
         //    changed paper page count changes what its stored page means.
         switch (model)
         {
@@ -182,6 +255,42 @@ public static class BookUpdateMapping
                 break;
         }
     }
+
+    /// <summary>
+    /// Writes one book-level detail. Null leaves it alone. A value equal to
+    /// what the book already resolves to is not written: whole-DTO clients send
+    /// resolved fallbacks back and that must not turn a source edition's value
+    /// into the work's own. An empty string clears the work field and the
+    /// edition copies, so a fallback cannot resurrect the cleared value.
+    /// </summary>
+    private static void ApplyWorkDetail(
+        string? incoming,
+        string? resolved,
+        Action<string?> setWork,
+        Func<BookModel, string?> getEdition,
+        Action<BookModel, string?> setEdition,
+        IReadOnlyList<BookModel> editions)
+    {
+        if (incoming is null)
+            return;
+
+        var value = NullIfEmpty(incoming);
+        if (string.Equals(value, resolved, StringComparison.Ordinal))
+            return;
+
+        setWork(value);
+        if (value is null)
+        {
+            foreach (var edition in editions)
+            {
+                if (getEdition(edition) is not null)
+                    setEdition(edition, null);
+            }
+        }
+    }
+
+    private static bool SameAfterTrim(string? left, string? right) =>
+        string.Equals(left?.Trim(), right?.Trim(), StringComparison.Ordinal);
 
     // Helper: treats empty string as null (allows clearing optional fields).
     private static string? NullIfEmpty(string? value) =>
