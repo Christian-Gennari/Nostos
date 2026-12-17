@@ -24,20 +24,15 @@ export function coverImageUrl(
 }
 
 /**
- * The cover URL of a sibling edition, from the summary that names its id and
- * `coverVersion` (null when that edition has no cover). The version is always
- * named so a replaced cover is never served from cache.
+ * The cover URL of a sibling edition named only by its id and cover version.
+ * `coverVersion` null means the edition has no cover at all (the server omits
+ * it for a coverless edition), so there is nothing to request.
  */
 export function editionCoverImageUrl(
-  edition: { id: string; coverVersion?: string | null } | null | undefined,
+  editionId: string,
+  coverVersion: string | null | undefined,
   width?: number,
 ): string | null {
-  if (!edition?.id || !edition.coverVersion) return null;
-  const params = new URLSearchParams();
-  if (width) params.set('width', String(width));
-  params.set('v', edition.coverVersion);
-  const path = width
-    ? `/api/books/${edition.id}/cover/thumbnail`
-    : `/api/books/${edition.id}/cover`;
-  return `${path}?${params}`;
+  if (!coverVersion) return null;
+  return coverImageUrl({ coverUrl: `/api/books/${editionId}/cover`, coverVersion }, width);
 }

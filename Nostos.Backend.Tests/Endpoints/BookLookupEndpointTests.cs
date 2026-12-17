@@ -99,6 +99,35 @@ public sealed class BookLookupEndpointTests : IClassFixture<LibraryEndpointFacto
         metadata!.Title.Should().Be("Fictions");
     }
 
+    [Fact]
+    public async Task Lookup_response_carries_first_published_from_the_work_record()
+    {
+        var lookupFactory = Factory(request =>
+            request.RequestUri?.Host switch
+            {
+                "openlibrary.org" => request.RequestUri.AbsolutePath switch
+                {
+                    "/api/books" => Json("{}"),
+                    var path when path == $"/isbn/{Isbn}.json" => Json(CanonicalWithWork),
+                    "/works/OL110971W.json" => Json("""{"first_publish_date":"1944"}"""),
+                    _ => new HttpResponseMessage(HttpStatusCode.NotFound),
+                },
+                "www.googleapis.com" => Json("""{"items":[]}"""),
+                _ => new HttpResponseMessage(HttpStatusCode.NotFound),
+            });
+
+        await using var app = WithLookupFactory(lookupFactory);
+        using var client = app.CreateClient();
+
+        var response = await client.GetAsync($"/api/books/lookup/{Isbn}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var metadata = await response.Content.ReadFromJsonAsync<CreateBookDto>();
+        metadata!.FirstPublished.Should().Be("1944");
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        document.RootElement.GetProperty("firstPublished").GetString().Should().Be("1944");
+    }
+
     private WebApplicationFactory<Program> WithLookupFactory(
         StubHttpClientFactory lookupFactory) =>
         _factory.WithWebHostBuilder(builder =>
@@ -123,6 +152,18 @@ public sealed class BookLookupEndpointTests : IClassFixture<LibraryEndpointFacto
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         return document.RootElement.GetProperty("code").GetString();
     }
+
+    private const string CanonicalWithWork =
+        """
+        {
+          "title": "Fictions",
+          "authors": [{ "key": "/authors/OL13640A", "name": "Jorge Luis Borges" }],
+          "publishers": ["Penguin"],
+          "publish_date": "2000",
+          "number_of_pages": 176,
+          "works": [{ "key": "/works/OL110971W" }]
+        }
+        """;
 
     private const string OpenLibraryMatch =
         """

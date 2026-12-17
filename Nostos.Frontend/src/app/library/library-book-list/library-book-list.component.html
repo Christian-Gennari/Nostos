@@ -7,13 +7,32 @@
 </div>
 
 @for (book of books(); track book.id) {
-<div class="table-row" [class.is-importing]="book.status === 1 || book.status === 2" [class.is-failed]="book.status === 3" [class.is-selected]="selected().has(book.id)" (click)="bookPressed.emit(book)" [attr.draggable]="isSelectable(book)" (dragstart)="dragStarted.emit({ book, event: $event })" (mouseenter)="hoverStarted.emit(book)" (mouseleave)="hoverEnded.emit()">
+<div class="table-row" [class.is-importing]="book.status === 1 || book.status === 2" [class.is-failed]="book.status === 3" [class.is-selected]="selected().has(book.id)" (click)="bookPressed.emit(book)" [attr.draggable]="isSelectable(book)" (dragstart)="onCardDragStart(book, $event)" (pointerup)="onGlyphPointerUp()" (mouseenter)="hoverStarted.emit(book)" (mouseleave)="hoverEnded.emit()">
   <div class="col title">
     @if (selecting() && isSelectable(book)) {
     <input type="checkbox" appCheckbox class="select-check" [checked]="selected().has(book.id)"
       [attr.aria-label]="'Select ' + book.title" (click)="$event.stopPropagation()"
       (change)="onSelection(book, $any($event.target).checked)" />
     }
+    @if (hasStack(book)) {
+    <div class="list-cover-frame list-cover-stack" [attr.data-stack-depth]="stackDepth(book)">
+      @for (layer of stackLayers(book); track layer.editionId; let i = $index) {
+      <nostos-book-cover
+        class="stack-layer"
+        [class.is-front]="i === 0"
+        [class.is-back-1]="i === 1"
+        [class.is-back-2]="i === 2"
+        size="fill"
+        reveal="bloom"
+        [src]="layer.coverUrl"
+        [bookTitle]="layer.title"
+        [format]="layer.format"
+        [decorative]="i > 0"
+        [attr.data-edition-id]="layer.editionId"
+      />
+      }
+    </div>
+    } @else {
     <nostos-book-cover
       class="list-cover-frame"
       size="sm"
@@ -22,6 +41,7 @@
       [bookTitle]="book.title"
       [format]="coverFormat(book)"
     />
+    }
 
     <div class="list-title-text">
       <a class="list-book-title card-link" (keydown.space)="$event.preventDefault(); $any($event.currentTarget).click()" [routerLink]="bookLink(book)">{{ book.title }}</a>
@@ -114,8 +134,24 @@
   <div class="col format">
     @if (book.otherEditions && book.otherEditions.length > 0) {
     <span class="list-format micro-glyphs" [attr.title]="formatsTooltip(book)">
-      @for (glyph of formatGlyphs(book); track glyph.type) {
+      @for (glyph of formatGlyphs(book); track glyph.editionId) {
+      <button
+        type="button"
+        class="format-glyph"
+        [attr.aria-label]="glyph.openLabel"
+        [attr.draggable]="'false'"
+        (pointerdown)="onGlyphPointerDown(book, $event)"
+        (pointerup)="onGlyphPointerUp()"
+        (pointercancel)="onGlyphPointerUp()"
+        (mouseenter)="previewEdition(book, glyph.editionId)"
+        (mouseleave)="onGlyphLeave(book, $event)"
+        (focus)="previewEdition(book, glyph.editionId)"
+        (blur)="onGlyphLeave(book, $event)"
+        (click)="openEdition(glyph.editionId, $event)"
+        (dragstart)="onGlyphDragStart($event)"
+      >
         <nostos-icon [name]="glyph.icon" [size]="13"></nostos-icon>
+      </button>
       }
     </span>
     } @else {

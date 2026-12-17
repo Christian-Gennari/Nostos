@@ -1,6 +1,6 @@
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { of } from 'rxjs';
 
 import { LibraryBookList } from './library-book-list.component';
@@ -63,6 +63,20 @@ function book(overrides: Partial<Book> = {}): Book {
   } as unknown as Book;
 }
 
+function multiEditionBook(): Book {
+  return book({
+    id: 'b-primary',
+    title: 'The Republic',
+    coverUrl: '/api/books/b-primary/cover',
+    otherEditions: [
+      { id: 'z-audio', type: 'audiobook', title: 'The Republic', coverVersion: 'av' },
+      { id: 'a-pdf', type: 'ebook', title: 'The Republic', fileName: 'rep.pdf', coverVersion: 'pv' },
+      { id: 'm-epub', type: 'ebook', title: 'The Republic', coverVersion: 'ev' },
+      { id: 'b-physical', type: 'physical', title: 'The Republic', coverVersion: 'phv' },
+    ] as unknown as Book[],
+  });
+}
+
 describe('LibraryBookList', () => {
   let fixture: ComponentFixture<ListHost>;
   let host: ListHost;
@@ -122,7 +136,65 @@ describe('LibraryBookList', () => {
     const format = row.querySelector('.col.format .list-format') as HTMLElement;
     expect(format.textContent?.trim()).toBe('Audiobook');
     expect(row.querySelector('.format-badge')).toBeNull();
+    expect(row.querySelector('.list-cover-stack')).toBeNull();
+    expect(row.querySelectorAll('.stack-layer')).toHaveLength(0);
+    expect(row.querySelectorAll('button.format-glyph')).toHaveLength(0);
+    expect(row.querySelectorAll('nostos-book-cover.list-cover-frame.nostos-book-cover--sm')).toHaveLength(1);
     expect(row.querySelector('.list-row-status')!.parentElement).toBe(row.querySelector('.col.title'));
+  });
+
+  it('stacks a multi-edition row at thumbnail size with front + at most two stable siblings', () => {
+    host.books.set([multiEditionBook()]);
+    fixture.detectChanges();
+
+    const stack = el('.col.title .list-cover-stack')!;
+    expect(stack.classList.contains('list-cover-frame')).toBe(true);
+    expect(stack.getAttribute('data-stack-depth')).toBe('2');
+    const layers = all('.list-cover-stack .stack-layer');
+    expect(layers).toHaveLength(3);
+    expect(layers.map((layer) => layer.getAttribute('data-edition-id'))).toEqual([
+      'b-primary',
+      'z-audio',
+      'm-epub',
+    ]);
+    expect(layers[0].classList.contains('is-front')).toBe(true);
+    expect(layers[1].classList.contains('is-back-1')).toBe(true);
+    expect(layers[2].classList.contains('is-back-2')).toBe(true);
+    expect(layers[1].querySelector('img')?.getAttribute('src')).toBe(
+      '/api/books/z-audio/cover/thumbnail?width=320&v=av',
+    );
+  });
+
+  it('brings the hovered glyph’s edition to the front of the row stack, then restores', () => {
+    host.books.set([multiEditionBook()]);
+    fixture.detectChanges();
+
+    const audio = el('button.format-glyph[aria-label="Open the audiobook edition"]')!;
+    audio.dispatchEvent(new MouseEvent('mouseenter'));
+    fixture.detectChanges();
+    let layers = all('.list-cover-stack .stack-layer');
+    expect(layers[0].getAttribute('data-edition-id')).toBe('z-audio');
+    expect(layers[0].classList.contains('is-front')).toBe(true);
+
+    audio.dispatchEvent(new MouseEvent('mouseleave', { relatedTarget: document.body }));
+    fixture.detectChanges();
+    layers = all('.list-cover-stack .stack-layer');
+    expect(layers[0].getAttribute('data-edition-id')).toBe('b-primary');
+  });
+
+  it('opens the glyph’s edition on click without pressing the row in Select mode', () => {
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    host.books.set([multiEditionBook()]);
+    host.selecting.set(true);
+    fixture.detectChanges();
+
+    const audio = el('button.format-glyph[aria-label="Open the audiobook edition"]') as HTMLButtonElement;
+    audio.click();
+
+    expect(navigate).toHaveBeenCalledWith(['/library', 'z-audio']);
+    expect(host.presses).toEqual([]);
+    expect(host.selections).toEqual([]);
   });
 
   it('leaves an unrated cell empty and shows the stars when rated', () => {

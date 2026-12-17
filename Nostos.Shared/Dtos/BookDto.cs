@@ -210,7 +210,10 @@ public record CreateBookDto(
     // Unlike FileUploadExpected it does not hide the row: the resumable path
     // keeps the book visible while parts arrive. Either flag stops the create
     // from matching an edition that already has its own file.
-    bool FileAttached = false
+    bool FileAttached = false,
+    // APPENDED (#1926). The Open Library work record's first_publish_date,
+    // when a lookup found one; null when the work record is missing or has none.
+    string? FirstPublished = null
 );
 
 public record UpdateBookDto(

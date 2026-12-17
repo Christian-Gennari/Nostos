@@ -674,6 +674,11 @@ export const PRODUCT_BUTTONS = new Map(Object.entries({
   // empty line, and the two insert actions are mouse shortcuts (tabindex -1)
   // for what Enter and Shift+Enter already do.
   'src/app/writing-studio/source-palette/source-palette.component.html': ['sp-browse', 'sp-more-action'],
+  // Library cover stacks (#1925): each format glyph is a tiny button inside the
+  // frosted format capsule (grid) or plain format cell (list) that opens that
+  // edition and fronts its cover. Its geometry belongs to the capsule, not a disc.
+  'src/app/library/library-book-grid/library-book-grid.component.html': ['format-glyph'],
+  'src/app/library/library-book-list/library-book-list.component.html': ['format-glyph'],
 }));
 
 /** Class selectors a stylesheet defines. */

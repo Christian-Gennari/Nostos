@@ -431,7 +431,7 @@ export class BookDetail implements OnInit, OnDestroy {
       const depth = index + 1;
       return {
         id: edition.id,
-        src: editionCoverImageUrl(edition)!,
+        src: editionCoverImageUrl(edition.id, edition.coverVersion)!,
         name: names.get(edition.id) ?? format,
         title: edition.title ?? book.title,
         format: bookCoverFormat(edition),

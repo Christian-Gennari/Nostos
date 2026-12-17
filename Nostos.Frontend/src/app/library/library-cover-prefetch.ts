@@ -2,11 +2,18 @@
  * Copyright (C) 2026 Christian Gennari
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { coverImageUrl } from '../core/cover-url';
+import { coverImageUrl, editionCoverImageUrl } from '../core/cover-url';
 import type { Book } from '../core/dtos/book.dtos';
 
 /** How long the pointer rests on a card before its hero art is prefetched. */
 export const HERO_PREFETCH_INTENT_MS = 120;
+
+/**
+ * Sibling hero art is prefetched at most this many editions per card: the top
+ * of the stack, where the glyphs are most likely to be clicked. The stack's
+ * own 320px covers are requested by the card itself and need no prefetch.
+ */
+const SIBLING_PREFETCH_LIMIT = 2;
 
 /** True when the primary input can hover; a touch screen's mouseenter is only a tap. */
 function canHover(): boolean {
@@ -43,18 +50,32 @@ export class LibraryCoverPrefetcher {
 
   /** A pointer settled on a card: fetch its hero art, after the intent delay on a mouse. */
   prefetch(book: Book): void {
-    const url = coverImageUrl(book, 640);
-    if (!url || this.prefetched.has(url)) return;
+    const urls = this.prefetchUrls(book);
+    if (!urls.length) return;
 
     this.cancel();
+    const run = () => urls.forEach((url) => this.start(url));
     if (!canHover()) {
-      this.start(url);
+      run();
       return;
     }
     this.timer = setTimeout(() => {
       this.timer = null;
-      this.start(url);
+      run();
     }, HERO_PREFETCH_INTENT_MS);
+  }
+
+  /** The primary edition's hero art plus the first two siblings' (cheap, capped). */
+  private prefetchUrls(book: Book): string[] {
+    const urls: string[] = [];
+    const primary = coverImageUrl(book, 640);
+    if (primary) urls.push(primary);
+    const siblings = (book.otherEditions ?? []).filter((sibling) => !!sibling.coverVersion);
+    for (const sibling of siblings.slice(0, SIBLING_PREFETCH_LIMIT)) {
+      const url = editionCoverImageUrl(sibling.id, sibling.coverVersion, 640);
+      if (url && !urls.includes(url)) urls.push(url);
+    }
+    return urls;
   }
 
   /** The pointer left the card before the intent delay: no download. */

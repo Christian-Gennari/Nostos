@@ -2,8 +2,8 @@
  * Copyright (C) 2026 Christian Gennari
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { ChangeDetectionStrategy, Component, inject, input, output } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
 import type { Book } from '../../core/dtos/book.dtos';
 import type { ImportActivity } from '../../core/dtos/import.dtos';
 import { importStageLabel } from '../../core/dtos/import.dtos';
@@ -28,6 +28,12 @@ import {
   type WorkFormatGlyph,
 } from '../library-work-format';
 import { LibraryEmptyState } from '../library-empty-state/library-empty-state.component';
+import {
+  editionStackDepth,
+  editionStackLayers,
+  hasEditionStack,
+  type EditionStackLayer,
+} from '../library-edition-stack';
 
 /**
  * The shelf as covers: one card per book, each linking to its detail page.
@@ -71,6 +77,12 @@ export class LibraryBookGrid {
 
   private readonly preferences = inject(LibraryPreferencesService);
   private readonly imports = inject(ImportService);
+  private readonly router = inject(Router);
+
+  /** The edition a glyph is previewing as the front cover, per card id. */
+  private readonly stackFront = signal<ReadonlyMap<string, string>>(new Map());
+  /** Set on a glyph press so a drag starting there cannot drag the card. */
+  private glyphPointerDown: string | null = null;
 
   readonly books = input.required<readonly Book[]>();
   readonly selecting = input(false);
@@ -127,6 +139,86 @@ export class LibraryBookGrid {
 
   formatsTooltip(book: Book): string {
     return workFormatsTooltip(book);
+  }
+
+  /** True for a work with several editions: its cover is drawn as a stack. */
+  hasStack(book: Book): boolean {
+    return hasEditionStack(book);
+  }
+
+  /** Steps behind the front cover (1 or 2), used by the stack's offset CSS. */
+  stackDepth(book: Book): number {
+    return editionStackDepth(book);
+  }
+
+  /** The stack's layers, front first; a hovered glyph's edition comes forward. */
+  stackLayers(book: Book): EditionStackLayer[] {
+    return editionStackLayers(book, this.stackFront().get(book.id));
+  }
+
+  /** A glyph hover/focus brings its edition's cover to the front of the stack. */
+  previewEdition(book: Book, editionId: string): void {
+    const current = this.stackFront();
+    if (editionId === book.id) {
+      if (!current.has(book.id)) return;
+      const next = new Map(current);
+      next.delete(book.id);
+      this.stackFront.set(next);
+      return;
+    }
+    if (current.get(book.id) === editionId) return;
+    const next = new Map(current);
+    next.set(book.id, editionId);
+    this.stackFront.set(next);
+  }
+
+  /** Leaving the glyph/card restores the primary edition in front. */
+  restoreEdition(book: Book): void {
+    const current = this.stackFront();
+    if (!current.has(book.id)) return;
+    const next = new Map(current);
+    next.delete(book.id);
+    this.stackFront.set(next);
+  }
+
+  /** Moving between glyphs of the same badge keeps the preview; leaving restores. */
+  onGlyphLeave(book: Book, event: Event): void {
+    const origin = (event.currentTarget as Element | null)?.closest('.format-badge');
+    const next = (event as MouseEvent).relatedTarget as Element | null;
+    if (next && origin && next.closest('.format-badge') === origin) return;
+    this.restoreEdition(book);
+  }
+
+  onGlyphPointerDown(book: Book, event: Event): void {
+    this.glyphPointerDown = book.id;
+    event.stopPropagation();
+  }
+
+  onGlyphPointerUp(): void {
+    this.glyphPointerDown = null;
+  }
+
+  onGlyphDragStart(event: Event): void {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  /** A drag that starts on a glyph is not the card's drag. */
+  onCardDragStart(book: Book, event: DragEvent): void {
+    if (this.glyphPointerDown === book.id) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.glyphPointerDown = null;
+      return;
+    }
+    this.dragStarted.emit({ book, event });
+  }
+
+  /** A glyph opens its edition, not the card (nor Select mode). */
+  openEdition(editionId: string, event: Event): void {
+    event.stopPropagation();
+    this.glyphPointerDown = null;
+    void this.router.navigate(['/library', editionId]);
   }
 
   /** The import driving this book, or undefined when it is not importing. */
