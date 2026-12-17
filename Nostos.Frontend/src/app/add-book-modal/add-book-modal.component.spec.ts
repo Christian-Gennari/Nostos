@@ -1,7 +1,9 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { HttpEventType } from '@angular/common/http';
 import { of, Subject, throwError } from 'rxjs';
 
 import { AddBookModal } from './add-book-modal.component';
+import type { BookLookupMetadata } from '../core/dtos/book.dtos';
 import { Book, BookLookupError, BooksService } from '../core/services/books.service';
 import {
   BookUploadProgress,
@@ -1033,5 +1035,464 @@ describe('AddBookModal', () => {
     component.form.type = 'physical';
     component.submit();
     expect(created).toHaveBeenLastCalledWith('old-book');
+  });
+});
+
+describe('AddBookModal — Edit book (issue #1924)', () => {
+  let component: AddBookModal;
+  let fixture: ComponentFixture<AddBookModal>;
+
+  /** The seeded Republic paper edition, with two sibling editions. */
+  function republic(overrides: Partial<Book> = {}): Book {
+    return {
+      id: 'paper',
+      title: 'The Republic',
+      subtitle: null,
+      author: 'Plato',
+      editor: null,
+      translator: 'Desmond Lee',
+      narrator: null,
+      description: 'Book blurb',
+      type: 'physical',
+      edition: '2nd edition',
+      asin: null,
+      duration: null,
+      isbn: '9780140455113',
+      publisher: 'Penguin Classics',
+      placeOfPublication: null,
+      publishedDate: '2003',
+      pageCount: 416,
+      language: 'en',
+      categories: 'Philosophy, Classics',
+      series: null,
+      volumeNumber: null,
+      firstPublished: null,
+      editionDescription: null,
+      editionSubtitle: null,
+      editionTitle: null,
+      editionCoverUrl: null,
+      coverVersion: '1',
+      createdAt: '2026-08-01T08:00:00Z',
+      hasFile: false,
+      fileName: null,
+      coverUrl: '/api/books/paper/cover',
+      collectionIds: [],
+      lastLocation: null,
+      progressPercent: 0,
+      lastReadAt: null,
+      rating: 0,
+      isFavorite: false,
+      personalReview: null,
+      finishedAt: null,
+      workId: 'w1',
+      editionCount: 3,
+      otherEditions: [
+        {
+          id: 'epub',
+          type: 'ebook',
+          progressPercent: 0,
+          hasFile: true,
+          fileName: 'republic.epub',
+          edition: '2nd edition',
+        },
+        {
+          id: 'audio',
+          type: 'audiobook',
+          progressPercent: 0,
+          hasFile: true,
+          fileName: null,
+          duration: '11h 2m',
+        },
+      ],
+      ...overrides,
+    };
+  }
+
+  async function edit(book: Book): Promise<void> {
+    fixture.componentRef.setInput('book', book);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  const root = (): HTMLElement => fixture.nativeElement as HTMLElement;
+  const tabs = (): HTMLButtonElement[] =>
+    Array.from(root().querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+  const chip = (label: string): HTMLButtonElement | undefined =>
+    Array.from(root().querySelectorAll<HTMLButtonElement>('button.add-detail-chip')).find((button) =>
+      button.textContent?.trim().includes(label),
+    );
+  const buttonByText = (text: string): HTMLButtonElement | undefined =>
+    Array.from(root().querySelectorAll<HTMLButtonElement>('button')).find((button) =>
+      button.textContent?.trim().includes(text),
+    );
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({ imports: [AddBookModal] }).compileComponents();
+    fixture = TestBed.createComponent(AddBookModal);
+    component = fixture.componentInstance;
+    fixture.componentRef.setInput('isOpen', true);
+    fixture.componentRef.setInput('collections', collections);
+    fixture.detectChanges();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('shows two accessible tabs only for a book with several editions', async () => {
+    await edit(republic());
+
+    const tablist = root().querySelector('[role="tablist"]') as HTMLElement;
+    expect(tablist).toBeTruthy();
+    const [bookTab, editionTab] = tabs();
+    expect(bookTab.querySelector('.edit-tab__title')?.textContent?.trim()).toBe('The book');
+    expect(bookTab.querySelector('.edit-tab__hint')?.textContent?.trim()).toBe('all 3 editions');
+    expect(editionTab.querySelector('.edit-tab__title')?.textContent?.trim()).toBe('This edition');
+    expect(editionTab.querySelector('.edit-tab__hint')?.textContent?.trim()).toBe(
+      'Physical · 2nd edition',
+    );
+    expect(bookTab.getAttribute('aria-selected')).toBe('true');
+    expect(bookTab.getAttribute('tabindex')).toBe('0');
+    expect(editionTab.getAttribute('tabindex')).toBe('-1');
+    const panel = root().querySelector('#edit-panel-book') as HTMLElement;
+    expect(panel.getAttribute('role')).toBe('tabpanel');
+    expect(panel.getAttribute('aria-labelledby')).toBe('edit-tab-book');
+
+    // Arrow keys move and select, moving focus with the selection.
+    bookTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    fixture.detectChanges();
+    expect(editionTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(editionTab);
+    expect(root().querySelector('#edit-panel-edition')).toBeTruthy();
+    expect(root().querySelector('#edit-panel-book')).toBeNull();
+
+    editionTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    fixture.detectChanges();
+    expect(bookTab.getAttribute('aria-selected')).toBe('true');
+    expect(root().querySelector('#edit-panel-book')).toBeTruthy();
+  });
+
+  it('gives a single-edition book one list with no tabs, book fields first', async () => {
+    await edit(republic({ editionCount: 1, otherEditions: [] }));
+
+    expect(root().querySelector('[role="tablist"]')).toBeNull();
+    const title = root().querySelector('#book-title')!;
+    const publisher = root().querySelector('#book-publisher')!;
+    expect(title).toBeTruthy();
+    expect(publisher).toBeTruthy();
+    // Book fields (title) come before edition fields (publisher).
+    expect(
+      title.compareDocumentPosition(publisher) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // The single list's description writes the book description field.
+    expect(component.form.description).toBe('Book blurb');
+  });
+
+  it('shows only filled fields as inputs; a chip reveals its input and focuses it', async () => {
+    await edit(republic());
+
+    const title = root().querySelector('#book-title') as HTMLInputElement;
+    expect(title).toBeTruthy();
+    expect(root().querySelector('#book-description')).toBeTruthy();
+    expect(root().querySelector('#book-genres')).toBeTruthy();
+    // Empty optional fields are chips, not inputs.
+    expect(root().querySelector('#book-subtitle')).toBeNull();
+    const subtitleChip = chip('Subtitle');
+    expect(subtitleChip).toBeTruthy();
+    expect(subtitleChip!.getAttribute('aria-label')).toBe('Add Subtitle');
+
+    subtitleChip!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const subtitle = root().querySelector('#book-subtitle') as HTMLInputElement;
+    expect(subtitle).toBeTruthy();
+    expect(document.activeElement).toBe(subtitle);
+    expect(chip('Subtitle')).toBeUndefined();
+  });
+
+  it('shows narrator, duration and ASIN only for audiobooks, never pages or ISBN', async () => {
+    await edit(
+      republic({
+        type: 'audiobook',
+        editionCount: 1,
+        otherEditions: [],
+        narrator: 'Michael Scott',
+        duration: '11h 2m',
+        asin: 'B00REPUBLIC',
+        isbn: null,
+        pageCount: null,
+      }),
+    );
+
+    expect(root().querySelector('#book-narrator')).toBeTruthy();
+    expect(root().querySelector('#book-duration')).toBeTruthy();
+    expect(root().querySelector('#book-asin')).toBeTruthy();
+    expect(root().querySelector('#book-page-count')).toBeNull();
+    expect(root().querySelector('#book-isbn')).toBeNull();
+    expect(chip('Page count')).toBeUndefined();
+    expect(chip('ISBN')).toBeUndefined();
+    expect(chip('Narrator')).toBeUndefined();
+  });
+
+  it('offers page count and ISBN for non-audio formats, never narrator, duration or ASIN', async () => {
+    await edit(republic({ pageCount: null, isbn: null, editionCount: 1, otherEditions: [] }));
+
+    expect(root().querySelector('#book-narrator')).toBeNull();
+    expect(root().querySelector('#book-duration')).toBeNull();
+    expect(root().querySelector('#book-asin')).toBeNull();
+    expect(chip('Narrator')).toBeUndefined();
+    expect(chip('Duration')).toBeUndefined();
+    expect(chip('ASIN')).toBeUndefined();
+
+    // Page count and ISBN are allowed and still folded as chips while empty.
+    expect(chip('Page count')).toBeTruthy();
+    expect(chip('ISBN')).toBeTruthy();
+    expect(root().querySelector('#book-page-count')).toBeNull();
+    chip('Page count')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(root().querySelector('#book-page-count')).toBeTruthy();
+    expect(chip('ISBN')).toBeTruthy();
+  });
+
+  it('sends only changed fields and routes book and edition changes apart', async () => {
+    const books = TestBed.inject(BooksService);
+    const update = vi.spyOn(books, 'update').mockReturnValue(of(republic()));
+    await edit(republic());
+
+    // Untouched: no field is sent.
+    component.submit();
+    expect(update).toHaveBeenLastCalledWith('paper', {});
+    component.isSubmitting.set(false);
+
+    // Book fields vs edition fields.
+    component.form.title = 'The Republic (revised)';
+    component.form.description = '';
+    component.form.editionDescription = 'A new blurb for this edition';
+    component.form.placeOfPublication = 'London';
+    component.form.collectionIds = ['root'];
+    component.submit();
+
+    const payload = update.mock.calls.at(-1)![1];
+    expect(payload).toEqual({
+      title: 'The Republic (revised)',
+      description: '',
+      editionDescription: 'A new blurb for this edition',
+      placeOfPublication: 'London',
+      collectionIds: ['root'],
+    });
+    // Untouched fields are absent, not sent with their loaded values.
+    expect(payload).not.toHaveProperty('author');
+    expect(payload).not.toHaveProperty('subtitle');
+    expect(payload).not.toHaveProperty('publisher');
+    expect(payload).not.toHaveProperty('translator');
+    expect(payload).not.toHaveProperty('edition');
+    expect(payload).not.toHaveProperty('pageCount');
+    expect(payload).not.toHaveProperty('publishedDate');
+  });
+
+  it('routes the form description to the edition fields for a single-edition book', async () => {
+    const books = TestBed.inject(BooksService);
+    const update = vi.spyOn(books, 'update').mockReturnValue(of(republic()));
+    await edit(republic({ editionCount: 1, otherEditions: [] }));
+
+    component.form.description = 'The reader’s new synopsis';
+    component.form.editionSubtitle = 'Not editable here';
+    component.form.editionDescription = 'Not editable here';
+    component.submit();
+
+    expect(update).toHaveBeenLastCalledWith('paper', {
+      description: 'The reader’s new synopsis',
+    });
+  });
+
+  it('Fill in from ISBN fills only empty fields and puts the description on the edition when the book has one', async () => {
+    const books = TestBed.inject(BooksService);
+    const lookup = vi.spyOn(books, 'lookup').mockReturnValue(
+      of({
+        title: 'A Lookup Title',
+        subtitle: 'A Lookup Subtitle',
+        author: 'A Lookup Author',
+        editor: 'A Lookup Editor',
+        translator: 'A Lookup Translator',
+        narrator: null,
+        description: 'A Lookup Blurb',
+        isbn: '9780140455113',
+        asin: null,
+        duration: null,
+        publisher: 'A Lookup Publisher',
+        placeOfPublication: 'London',
+        publishedDate: '2004',
+        edition: '3rd edition',
+        pageCount: 500,
+        language: 'English',
+        categories: 'Lookup Genres',
+        series: 'Lookup Series',
+        volumeNumber: null,
+        collectionIds: [],
+        rating: 0,
+        isFavorite: false,
+        personalReview: null,
+        finishedAt: null,
+      } as BookLookupMetadata),
+    );
+    await edit(republic());
+    tabs()[1].click();
+    fixture.detectChanges();
+
+    const fill = root().querySelector('.edit-isbn-fill') as HTMLButtonElement;
+    expect(fill.textContent?.trim()).toBe('Fill in from ISBN');
+    fill.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(lookup).toHaveBeenCalledWith('9780140455113');
+    // Book fields with a value were left alone; empty book fields were filled.
+    expect(component.form.title).toBe('The Republic');
+    expect(component.form.author).toBe('Plato');
+    expect(component.form.description).toBe('Book blurb');
+    expect(component.form.categories).toBe('Philosophy, Classics');
+    expect(component.form.subtitle).toBe('A Lookup Subtitle');
+    expect(component.form.series).toBe('Lookup Series');
+    // The book already had a description, so the lookup blurb goes on the edition.
+    expect(component.form.editionDescription).toBe('A Lookup Blurb');
+    // Edition fields: only empty ones were filled.
+    expect(component.form.translator).toBe('Desmond Lee');
+    expect(component.form.publisher).toBe('Penguin Classics');
+    expect(component.form.publishedDate).toBe('2003');
+    expect(component.form.edition).toBe('2nd edition');
+    expect(component.form.pageCount).toBe(416);
+    expect(component.form.language).toBe('en');
+    expect(component.form.editor).toBe('A Lookup Editor');
+    expect(component.form.placeOfPublication).toBe('London');
+
+    const status = root().querySelector('.edit-lookup-status')?.textContent ?? '';
+    expect(status).toContain('Filled in:');
+    expect(status).toContain('subtitle');
+    expect(status).toContain('about this edition');
+    expect(status).toContain('editor');
+    expect(status).toContain('place');
+    expect(status).toContain('series');
+    expect(status).not.toContain('publisher');
+    expect(status).not.toContain('pages');
+  });
+
+  it('Fill in from ISBN puts the blurb on the book description when the book has none, without replacing the reader’s words', async () => {
+    const books = TestBed.inject(BooksService);
+    vi.spyOn(books, 'lookup').mockReturnValue(
+      of({
+        title: 'A Lookup Title',
+        subtitle: null,
+        author: 'Plato',
+        editor: null,
+        translator: null,
+        narrator: null,
+        description: 'A Lookup Blurb',
+        isbn: '9780140455113',
+        asin: null,
+        duration: null,
+        publisher: null,
+        placeOfPublication: null,
+        publishedDate: null,
+        edition: null,
+        pageCount: null,
+        language: null,
+        categories: null,
+        series: null,
+        volumeNumber: null,
+        collectionIds: [],
+      } as BookLookupMetadata),
+    );
+    await edit(
+      republic({
+        description: null,
+        translator: null,
+        publisher: null,
+        publishedDate: null,
+        edition: null,
+        pageCount: null,
+        language: null,
+        categories: null,
+        isbn: '9780140455113',
+      }),
+    );
+    tabs()[1].click();
+    fixture.detectChanges();
+
+    (root().querySelector('.edit-isbn-fill') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(component.form.description).toBe('A Lookup Blurb');
+    expect(component.form.editionDescription).toBe('');
+
+    // Now the reader has written their own description: the lookup must not replace it.
+    component.form.description = 'The reader’s own words';
+    component.form.editionDescription = '';
+    (root().querySelector('.edit-isbn-fill') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(component.form.description).toBe('The reader’s own words');
+    expect(component.form.editionDescription).toBe('A Lookup Blurb');
+  });
+
+  it('focuses an empty ISBN field before looking up', async () => {
+    const books = TestBed.inject(BooksService);
+    const lookup = vi.spyOn(books, 'lookup');
+    await edit(republic({ isbn: null }));
+    tabs()[1].click();
+    fixture.detectChanges();
+
+    (root().querySelector('.edit-isbn-fill') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(lookup).not.toHaveBeenCalled();
+    const isbn = root().querySelector('#book-isbn') as HTMLInputElement;
+    expect(isbn).toBeTruthy();
+    expect(document.activeElement).toBe(isbn);
+  });
+
+  it('Change cover uploads through the books service and emits the refreshed book', async () => {
+    const books = TestBed.inject(BooksService);
+    const upload = vi
+      .spyOn(books, 'uploadCover')
+      .mockReturnValue(of({ type: HttpEventType.Response }));
+    const refreshed = republic({ coverVersion: '2' });
+    vi.spyOn(books, 'get').mockReturnValue(of(refreshed));
+    const updated = vi.fn();
+    component.bookUpdated.subscribe(updated);
+    await edit(republic());
+    tabs()[1].click();
+    fixture.detectChanges();
+
+    const input = root().querySelector(
+      '.edit-edition-head input[type="file"]',
+    ) as HTMLInputElement;
+    const file = new File(['cover'], 'cover.jpg', { type: 'image/jpeg' });
+    Object.defineProperty(input, 'files', { value: [file] });
+    input.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    expect(buttonByText('Change cover')).toBeTruthy();
+    expect(upload).toHaveBeenCalledWith('paper', file);
+    expect(updated).toHaveBeenCalledWith(refreshed);
+    // The updated same-book input must not wipe the draft.
+    expect(component.form.title).toBe('The Republic');
+  });
+
+  it('removes the Library record card, Book type control, Harvard notes and review field in edit mode', async () => {
+    await edit(republic());
+
+    expect(root().querySelector('app-add-book-file-step')).toBeNull();
+    expect(root().textContent).not.toContain('Library record');
+    expect(root().textContent).not.toContain('Edit metadata');
+    expect(root().textContent).not.toContain('Book type');
+    expect(root().textContent).not.toContain('(Harvard)');
+    expect(root().querySelector('#book-personal-review')).toBeNull();
+    expect(root().querySelector('details.metadata-disclosure')).toBeNull();
   });
 });

@@ -477,6 +477,27 @@ export class BookDetailStore {
     });
   }
 
+  /** Saves the book's review in place; an empty string clears it. Optimistic like `rate`. */
+  saveReview(review: string) {
+    const b = this.book();
+    if (!b) return;
+
+    const before = b.personalReview;
+    const value = review.trim() === '' ? '' : review;
+    const optimistic = value === '' ? null : value;
+    this.book.update((curr) => (curr ? { ...curr, personalReview: optimistic } : null));
+
+    const dto: UpdateBookDto = { personalReview: value };
+    this.booksService.update(b.id, dto, HANDLED).subscribe({
+      error: () => {
+        this.book.update((curr) =>
+          curr?.id === b.id ? { ...curr, personalReview: before } : curr,
+        );
+        this.toast.error('Could not save the review');
+      },
+    });
+  }
+
   /** This edition's own rating (the narration, for an audiobook); 0 clears it. */
   rateEdition(editionRating: number) {
     const b = this.book();

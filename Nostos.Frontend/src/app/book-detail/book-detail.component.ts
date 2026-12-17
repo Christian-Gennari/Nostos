@@ -1,7 +1,7 @@
 import { afterNextRender, Component, DestroyRef, effect, untracked, inject, Injector, OnDestroy, OnInit, signal, model, computed, ViewChild, ElementRef, ChangeDetectionStrategy } from '@angular/core';
 import { TopicChipComponent } from '../ui/topic-chip/topic-chip.component';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { InputDirective } from '../ui/form-control/form-control.directive';
+import { InputDirective, TextareaDirective } from '../ui/form-control/form-control.directive';
 import { READING_STATUS_LABEL, bookReadingStatusOf } from '../core/reading-status';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
@@ -152,6 +152,7 @@ interface StatusConfirmCopy {
   selector: 'app-book-detail',
   imports: [
     InputDirective,
+    TextareaDirective,
     CommonModule,
     FormsModule,
     RouterLink,
@@ -310,6 +311,15 @@ export class BookDetail implements OnInit, OnDestroy {
 
   /** The rendered review paragraph, measured to decide whether to collapse it. */
   @ViewChild('reviewText') reviewText?: ElementRef<HTMLElement>;
+  /** The inline review editor's textarea, focused when the editor opens. */
+  @ViewChild('reviewInput') reviewInput?: ElementRef<HTMLTextAreaElement>;
+
+  /** True while the book's review is being written or edited on the page. */
+  readonly isEditingReview = signal(false);
+  /** The draft text the inline review editor edits. */
+  reviewDraft = '';
+  /** True when the book has a review to show and edit. */
+  readonly hasReview = computed(() => !!this.store.book()?.personalReview?.trim());
 
   private reviewResizeObserver?: ResizeObserver;
   /** Reviews are keyed by id so switching book measures the new one, not the old. */
@@ -694,6 +704,8 @@ export class BookDetail implements OnInit, OnDestroy {
       if (id) {
         this.routeBookId = id;
         this.notesExpanded.set(false);
+        this.isEditingReview.set(false);
+        this.reviewDraft = '';
         // A rating row asked for but never used goes with the page it was asked on.
         this.ratingRowFor.set(null);
         this.store.loadAllData(id);
@@ -719,6 +731,26 @@ export class BookDetail implements OnInit, OnDestroy {
   }
   onRate(rating: number) {
     this.store.rate(rating);
+  }
+
+  /** Opens the inline review editor, seeded with the existing review when there is one. */
+  startReviewEdit(): void {
+    this.reviewDraft = this.store.book()?.personalReview ?? '';
+    this.isEditingReview.set(true);
+    afterNextRender(() => this.reviewInput?.nativeElement?.focus(), { injector: this.injector });
+  }
+
+  cancelReviewEdit(): void {
+    this.isEditingReview.set(false);
+    this.reviewDraft = '';
+  }
+
+  /** Saves through the store's optimistic write; an empty review clears it. */
+  saveReview(): void {
+    const draft = this.reviewDraft;
+    this.isEditingReview.set(false);
+    this.reviewDraft = '';
+    this.store.saveReview(draft);
   }
 
   /** The reading status choices, in the order a book moves through them. */

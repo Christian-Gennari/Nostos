@@ -24,7 +24,7 @@
           <p class="modal-subtitle">
             {{
               isEditMode()
-                ? 'Change the details you need, then save.'
+                ? editHeaderSubtitle()
                 : sourceMode()
                   ? 'Search the free catalogues, then choose the edition you want.'
                   : seededFromSource()
@@ -68,39 +68,45 @@
           <app-bulk-ebook-add [files]="bulkFiles()" (closed)="onBulkClosed($event)" />
         } @else if (!uploadViewOpen() && !sourceMode()) {
           <div class="review-flow">
-            <app-add-book-file-step
-              [awaitingLocalFile]="awaitingLocalFile()"
-              [isEditMode]="isEditMode()"
-              [flowIntent]="flowIntent()"
-              [seededFromSource]="seededFromSource()"
-              [seededSourceName]="seededSourceName()"
-              [selectedAssetLabel]="selectedAssetLabel()"
-              [sourceCoverUrl]="sourceCoverUrl()"
-              [formType]="form.type"
-              [fileSummary]="fileSummary()"
-              [hasFile]="selectedFile() !== null"
-              [uploadStatusText]="uploadStatusLine()"
-              [uploadError]="uploadError()"
-              [hasPendingUpload]="hasPendingUpload()"
-              [isSubmitting]="isSubmitting()"
-              [existingNotice]="existingNoticeText()"
-              [fileDragActive]="fileDragActive()"
-              (fileChosen)="onFileSelected($event)"
-              (bulkChosen)="onBulkFilesSelected($event)"
-              (dragOver)="onDragOver($event, 'file')"
-              (dragLeave)="onDragLeave($event, 'file')"
-              (retryUpload)="retryUpload()"
-              (keepExisting)="keepExistingFile()"
-              (replaceExisting)="replaceExistingFile()"
-            />
-            @if (!awaitingLocalFile()) {
+            @if (!isEditMode()) {
+              <app-add-book-file-step
+                [awaitingLocalFile]="awaitingLocalFile()"
+                [isEditMode]="isEditMode()"
+                [flowIntent]="flowIntent()"
+                [seededFromSource]="seededFromSource()"
+                [seededSourceName]="seededSourceName()"
+                [selectedAssetLabel]="selectedAssetLabel()"
+                [sourceCoverUrl]="sourceCoverUrl()"
+                [formType]="form.type"
+                [fileSummary]="fileSummary()"
+                [hasFile]="selectedFile() !== null"
+                [uploadStatusText]="uploadStatusLine()"
+                [uploadError]="uploadError()"
+                [hasPendingUpload]="hasPendingUpload()"
+                [isSubmitting]="isSubmitting()"
+                [existingNotice]="existingNoticeText()"
+                [fileDragActive]="fileDragActive()"
+                (fileChosen)="onFileSelected($event)"
+                (bulkChosen)="onBulkFilesSelected($event)"
+                (dragOver)="onDragOver($event, 'file')"
+                (dragLeave)="onDragLeave($event, 'file')"
+                (retryUpload)="retryUpload()"
+                (keepExisting)="keepExistingFile()"
+                (replaceExisting)="replaceExistingFile()"
+              />
+            }
+            @if (isEditMode() || !awaitingLocalFile()) {
             <app-add-book-metadata-form
               [form]="form"
+              [revision]="formRevision()"
+              [book]="book()"
               [collections]="collections()"
               [bookTypeOptions]="bookTypeOptions"
               [isEditMode]="isEditMode()"
               [flowIntent]="flowIntent()"
               [isFetching]="isFetching()"
+              [lookupMessage]="editLookupMessage()"
+              [coverUploading]="coverUploading()"
               [seededFromSource]="seededFromSource()"
               [coverPreview]="coverPreview()"
               [selectedCoverName]="selectedCover()?.name ?? null"
@@ -108,6 +114,8 @@
               (submitted)="submit()"
               (typeChange)="onTypeChange($event)"
               (fetchMetadata)="fetchMetadata()"
+              (fillFromIsbn)="fillFromIsbn()"
+              (editCoverChosen)="onEditCoverChosen($event)"
               (coverChosen)="onCoverSelected($event)"
               (coverDragOver)="onDragOver($event, 'cover')"
               (coverDragLeave)="onDragLeave($event, 'cover')"

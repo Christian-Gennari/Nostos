@@ -158,11 +158,22 @@
                control joins the row whose job it shares instead of starting a
                line of its own. -->
           <div class="strip-verdict">
-            <app-star-rating
-              [rating]="store.book()?.rating || 0"
-              [size]="20"
-              (ratingChange)="onRate($event)"
-            ></app-star-rating>
+            <div class="verdict-vote">
+              <app-star-rating
+                [rating]="store.book()?.rating || 0"
+                [size]="20"
+                (ratingChange)="onRate($event)"
+              ></app-star-rating>
+              @if (!hasReview() && !isEditingReview()) {
+              <button
+                type="button"
+                appButton
+                variant="link"
+                class="write-review-link"
+                (click)="startReviewEdit()"
+              >Write a review</button>
+              }
+            </div>
 
             <span class="strip-rule" aria-hidden="true"></span>
 
@@ -459,10 +470,43 @@
       <div class="detail-grid">
         <div class="detail-main">
           <div class="synopsis-metadata-block" [class.expanded]="isDescriptionExpanded()">
-            @if (store.book()?.personalReview) {
+            @if (hasReview() || isEditingReview()) {
             <div class="personal-review">
+              @if (isEditingReview()) {
+              <div class="review-editor">
+                <label class="review-label review-label--editor" for="personal-review-input">
+                  <nostos-icon name="quotes" [size]="14"></nostos-icon> My review
+                </label>
+                <textarea
+                  #reviewInput
+                  id="personal-review-input"
+                  appTextarea
+                  class="review-input"
+                  rows="5"
+                  [(ngModel)]="reviewDraft"
+                  name="reviewDraft"
+                  placeholder="Your thoughts on this book…"
+                ></textarea>
+                <div class="review-actions">
+                  <button appButton type="button" variant="primary" size="sm" (click)="saveReview()">
+                    Save
+                  </button>
+                  <button appButton type="button" variant="secondary" size="sm" (click)="cancelReviewEdit()">
+                    Cancel
+                  </button>
+                </div>
+              </div>
+              } @else {
               <div class="review-label">
-                <nostos-icon name="quotes" [size]="14"></nostos-icon> My review
+                <nostos-icon name="quotes" [size]="14"></nostos-icon>
+                <span>My review</span>
+                <button
+                  type="button"
+                  appButton
+                  variant="link"
+                  class="review-edit"
+                  (click)="startReviewEdit()"
+                >Edit</button>
               </div>
               <!-- The clamp lives on this wrapper so the fade has a positioned box
                    that does not disturb the paragraph's own layout, and so the
@@ -488,6 +532,7 @@
                 {{ isReviewExpanded() ? 'Show less' : 'Show all' }}
                 <nostos-icon class="icon" name="caret-down" [size]="12" [class.rotated]="isReviewExpanded()" />
               </button>
+              }
               }
             </div>
             }
