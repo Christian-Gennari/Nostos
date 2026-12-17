@@ -1226,24 +1226,26 @@ export class BookDetail implements OnInit, OnDestroy {
 
   /** Resolves once the store shows the edition with this id (or fails/times out). */
   private waitForBookId(id: string): Promise<void> {
-    const nextFrame = (fn: () => void) =>
-      typeof requestAnimationFrame === 'function'
-        ? requestAnimationFrame(fn)
-        : (setTimeout(fn, 16) as unknown as number);
     return new Promise((resolve) => {
       const started = Date.now();
-      const poll = () => {
+      const check = () => {
         if (
           this.store.book()?.id === id ||
           this.store.error() !== null ||
           Date.now() - started > 4000
         ) {
-          nextFrame(() => resolve());
+          // One frame lets Angular paint the new edition before the browser
+          // captures it (and still resolves in a hidden tab, where rAF sleeps).
+          if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => resolve());
+          } else {
+            setTimeout(resolve, 0);
+          }
           return;
         }
-        nextFrame(poll);
+        setTimeout(check, 16);
       };
-      poll();
+      check();
     });
   }
 
