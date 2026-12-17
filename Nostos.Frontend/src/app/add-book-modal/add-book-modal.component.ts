@@ -27,6 +27,7 @@ import { ImportService } from '../core/services/import.service';
 import { ToastService } from '../core/services/toast.service';
 import { ProviderItem, ProviderMetadataOverrides } from '../core/dtos/provider.dtos';
 import { Collection } from '../core/dtos/collection.dtos';
+import type { BookLookupMetadata, UpdateBookDto } from '../core/dtos/book.dtos';
 import { ModalShell } from '../ui/modal-shell/modal-shell.component';
 import { DialogActionsComponent } from '../ui/dialog-actions/dialog-actions.component';
 import { ButtonComponent } from '../ui/button/button.component';
@@ -58,6 +59,64 @@ export interface AddBookPrefill {
   author?: string | null;
   isbn?: string | null;
   publishedDate?: string | null;
+}
+
+/** The draft's plain-text fields the ISBN lookup can fill, with their report labels. */
+type LookupTextKey =
+  | 'title'
+  | 'author'
+  | 'subtitle'
+  | 'description'
+  | 'categories'
+  | 'series'
+  | 'volumeNumber'
+  | 'firstPublished'
+  | 'edition'
+  | 'editionSubtitle'
+  | 'editionDescription'
+  | 'translator'
+  | 'editor'
+  | 'narrator'
+  | 'publisher'
+  | 'placeOfPublication'
+  | 'publishedDate'
+  | 'language'
+  | 'duration'
+  | 'isbn'
+  | 'asin'
+  | 'pageCount';
+
+const LABEL_OF: Record<LookupTextKey, string> = {
+  title: 'title',
+  author: 'author',
+  subtitle: 'subtitle',
+  description: 'description',
+  categories: 'genres',
+  series: 'series',
+  volumeNumber: 'volume',
+  firstPublished: 'first published',
+  edition: 'edition',
+  editionSubtitle: 'edition subtitle',
+  editionDescription: 'about this edition',
+  translator: 'translator',
+  editor: 'editor',
+  narrator: 'narrator',
+  publisher: 'publisher',
+  placeOfPublication: 'place',
+  publishedDate: 'published date',
+  language: 'language',
+  duration: 'duration',
+  isbn: 'ISBN',
+  asin: 'ASIN',
+  pageCount: 'pages',
+};
+
+/** Collections are a set: the same ids in another order are not a change. */
+function sameCollections(left: readonly string[], right: readonly string[]): boolean {
+  if (left.length !== right.length) return false;
+  const sortedLeft = [...left].sort();
+  const sortedRight = [...right].sort();
+  return sortedLeft.every((id, index) => id === sortedRight[index]);
 }
 
 /**
@@ -151,6 +210,24 @@ export class AddBookModal {
     () => !this.isEditMode() && this.flowIntent() === 'upload' && !this.selectedFile(),
   );
   isFetching = signal(false);
+  /** Bumped when the edit draft is rebuilt, so the metadata form resets its tab and revealed fields. */
+  formRevision = signal(0);
+  /** The edit-mode ISBN lookup's outcome ("Filled in: …"), or null. */
+  readonly editLookupMessage = signal<string | null>(null);
+  /** True while Edit book's cover upload is in flight. */
+  readonly coverUploading = signal(false);
+  /** How many editions the book being edited has (1 for a single-edition book). */
+  readonly editEditionCount = computed(() => {
+    const book = this.book();
+    return Math.max(1, book?.editionCount ?? 0, (book?.otherEditions?.length ?? 0) + 1);
+  });
+  /** The edit sheet names the book and its edition count under "Edit book". */
+  readonly editHeaderSubtitle = computed(() => {
+    const book = this.book();
+    if (!book) return '';
+    const count = this.editEditionCount();
+    return count > 1 ? `${book.title} · ${count} editions` : book.title;
+  });
   /** Blocks re-entrant create/update submits until the whole mutation pipeline settles. */
   isSubmitting = signal(false);
   readonly hasPendingUpload = computed(() => this.uploadSession.book() !== null);
@@ -207,12 +284,20 @@ export class AddBookModal {
     categories: null,
     series: null,
     volumeNumber: null,
+    firstPublished: null,
+    editionDescription: null,
+    editionSubtitle: null,
     // Membership is a set: a book may belong to any number of collections.
     // The picker owns the checkbox list; this array is the value it edits.
     collectionIds: [],
 
     personalReview: null,
   };
+
+  /** The book as loaded into the edit draft, for a field-by-field diff on save. */
+  private editBaseline: BookForm | null = null;
+  /** The book currently open in edit mode; a same-id update does not reswap the draft. */
+  private openBookId: string | null = null;
 
   selectedFile = signal<File | null>(null);
   /** Two or more audio files chosen together: the tracks of one audiobook. */
@@ -320,9 +405,16 @@ export class AddBookModal {
       const initialIntent = this.initialIntent();
 
       untracked(() => {
-        if (!isOpen) return;
+        if (!isOpen) {
+          this.openBookId = null;
+          return;
+        }
 
         if (currentBook) {
+          // A cover upload re-reads the same book while the dialog stays open:
+          // keep the user's draft and just let the refreshed book flow in.
+          if (this.openBookId === currentBook.id) return;
+          this.openBookId = currentBook.id;
           this.fillForm(currentBook);
           this.flowIntent.set('manual');
           this.sourceMode.set(false);
@@ -330,6 +422,7 @@ export class AddBookModal {
           return;
         }
 
+        this.openBookId = null;
         this.resetForm();
         const intent: AddBookIntentKind = sourceFirst ? 'source' : (initialIntent ?? 'manual');
         this.startIntent(intent);
@@ -421,10 +514,10 @@ export class AddBookModal {
     this.uploadSession.reset();
     this.form = {
       type: b.type || 'ebook',
-      title: b.title,
+      title: b.title || '',
       subtitle: b.subtitle || '',
 
-      author: b.author,
+      author: b.author || '',
       editor: b.editor || '',
       translator: b.translator || '',
       narrator: b.narrator || '',
@@ -441,14 +534,23 @@ export class AddBookModal {
       edition: b.edition || '',
       pageCount: b.pageCount || null,
       duration: b.duration || '',
-      language: b.language || DEFAULT_LANGUAGE,
+      language: b.language || '',
       categories: b.categories || '',
       series: b.series || '',
       volumeNumber: b.volumeNumber || '',
-      collectionIds: b.collectionIds ?? [],
+      firstPublished: b.firstPublished || '',
+      editionDescription: b.editionDescription || '',
+      editionSubtitle: b.editionSubtitle || '',
+      collectionIds: [...(b.collectionIds ?? [])],
 
       personalReview: b.personalReview || '',
     };
+    this.editBaseline = {
+      ...this.form,
+      collectionIds: [...this.form.collectionIds],
+    };
+    this.formRevision.update((value) => value + 1);
+    this.editLookupMessage.set(null);
     this.clearChosenFiles();
     this.resetSource();
   }
@@ -482,10 +584,16 @@ export class AddBookModal {
       categories: null,
       series: null,
       volumeNumber: null,
+      firstPublished: null,
+      editionDescription: null,
+      editionSubtitle: null,
       collectionIds: [],
 
       personalReview: null,
     };
+    this.editBaseline = null;
+    this.editLookupMessage.set(null);
+    this.coverUploading.set(false);
     this.clearChosenFiles();
     this.uploadSession.reset();
     this.existingWithFile.set(null);
@@ -533,22 +641,210 @@ export class AddBookModal {
           this.toast.success('Metadata fetched');
         },
         error: (error: unknown) => {
-          if (!(error instanceof BookLookupError)) {
-            this.toast.error('Could not fetch the book’s metadata');
-            return;
-          }
-
-          const message =
-            error.reason === 'invalid-isbn'
-              ? 'Invalid ISBN. Enter a valid ISBN-10 or ISBN-13.'
-              : error.reason === 'not-found'
-                ? 'No book metadata found for this ISBN.'
-                : error.reason === 'unavailable'
-                  ? 'Book metadata services are temporarily unavailable. Please try again.'
-                  : 'Could not fetch the book’s metadata';
-          this.toast.error(message);
+          this.toast.error(this.lookupErrorMessage(error));
         },
       });
+  }
+
+  private lookupErrorMessage(error: unknown): string {
+    if (!(error instanceof BookLookupError)) return 'Could not fetch the book’s metadata';
+    return error.reason === 'invalid-isbn'
+      ? 'Invalid ISBN. Enter a valid ISBN-10 or ISBN-13.'
+      : error.reason === 'not-found'
+        ? 'No book metadata found for this ISBN.'
+        : error.reason === 'unavailable'
+          ? 'Book metadata services are temporarily unavailable. Please try again.'
+          : 'Could not fetch the book’s metadata';
+  }
+
+  /**
+   * Edit mode's "Fill in from ISBN": fills only empty fields and never replaces
+   * what the reader wrote. Book fields are filled only when the book has no
+   * value; the lookup's description goes to editionDescription when the book
+   * already has one, else to the book description. Reports what changed.
+   */
+  fillFromIsbn(): void {
+    if (!this.isEditMode() || this.isFetching()) return;
+    const isbn = sanitizeIsbn(this.form.isbn);
+    if (!isbn) return;
+    if (this.form.isbn !== isbn) this.form = { ...this.form, isbn };
+    this.isFetching.set(true);
+    this.editLookupMessage.set(null);
+
+    this.booksService
+      .lookup(isbn)
+      .pipe(
+        finalize(() => this.isFetching.set(false)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: (data) => this.applyLookupFill(data),
+        error: (error: unknown) => this.toast.error(this.lookupErrorMessage(error)),
+      });
+  }
+
+  private applyLookupFill(data: BookLookupMetadata): void {
+    const isBlank = (value: unknown) =>
+      value === null || value === undefined || String(value).trim() === '';
+    const next: BookForm = { ...this.form, collectionIds: [...this.form.collectionIds] };
+    const nextRecord = next as unknown as Record<string, unknown>;
+    const baseRecord = (this.editBaseline ?? this.form) as unknown as Record<string, unknown>;
+    const multiEdition = this.editEditionCount() > 1;
+    const filled: string[] = [];
+
+    const setText = (key: LookupTextKey, value: string) => {
+      nextRecord[key] = value;
+      filled.push(LABEL_OF[key]);
+    };
+    const fillBook = (key: LookupTextKey, value: unknown) => {
+      if (isBlank(value)) return;
+      // A book field is filled only when the book had no value and the reader
+      // has not typed one since.
+      if (!isBlank(baseRecord[key])) return;
+      if (!isBlank(nextRecord[key])) return;
+      setText(key, String(value));
+    };
+    const fillEdition = (key: LookupTextKey, value: unknown) => {
+      if (isBlank(value)) return;
+      if (!isBlank(nextRecord[key])) return;
+      setText(key, String(value));
+    };
+
+    fillBook('title', data.title);
+    fillBook('author', data.author);
+    fillBook('subtitle', data.subtitle);
+
+    if (!isBlank(data.description)) {
+      const bookHasDescription =
+        !isBlank(nextRecord['description']) || !isBlank(baseRecord['description']);
+      if (multiEdition && bookHasDescription) {
+        fillEdition('editionDescription', data.description);
+      } else if (!bookHasDescription) {
+        fillBook('description', data.description);
+      }
+    }
+
+    fillBook('categories', data.categories);
+    fillBook('series', data.series);
+    fillBook('volumeNumber', data.volumeNumber);
+    fillBook(
+      'firstPublished',
+      (data as BookLookupMetadata & { firstPublished?: string | null }).firstPublished,
+    );
+
+    const audiobook = this.form.type === 'audiobook';
+    fillEdition('translator', data.translator);
+    fillEdition('editor', data.editor);
+    if (audiobook) fillEdition('narrator', data.narrator);
+    fillEdition('publisher', data.publisher);
+    fillEdition('placeOfPublication', data.placeOfPublication);
+    fillEdition('publishedDate', sanitizeDate(data.publishedDate ?? null));
+    fillEdition('edition', data.edition);
+    fillEdition('language', data.language ? (languageName(data.language) ?? data.language) : null);
+    if (audiobook) fillEdition('duration', data.duration);
+    if (!audiobook && data.pageCount != null && Number(data.pageCount) > 0 && isBlank(next.pageCount)) {
+      next.pageCount = Number(data.pageCount);
+      filled.push(LABEL_OF.pageCount);
+    }
+    if (audiobook) fillEdition('asin', data.asin);
+
+    if (filled.length > 0) {
+      this.form = next;
+      this.editLookupMessage.set(`Filled in: ${filled.join(', ')}`);
+    } else {
+      this.editLookupMessage.set('Every field the lookup knows already has a value.');
+    }
+  }
+
+  /** Uploads a new cover for the book being edited, then hands the page the refreshed book. */
+  onEditCoverChosen(file: File): void {
+    const book = this.book();
+    if (!book || this.coverUploading()) return;
+    this.coverUploading.set(true);
+    this.booksService
+      .uploadCover(book.id, file)
+      .pipe(
+        filter((event) => event.type === HttpEventType.Response),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: () => {
+          this.booksService
+            .get(book.id)
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe({
+              next: (updated) => {
+                this.coverUploading.set(false);
+                this.bookUpdated.emit(updated);
+              },
+              error: () => {
+                this.coverUploading.set(false);
+                this.toast.error('Could not refresh the book’s cover');
+              },
+            });
+        },
+        error: () => {
+          this.coverUploading.set(false);
+          this.toast.error('Could not upload the cover');
+        },
+      });
+  }
+
+  /** The update payload: only the fields that differ from the book as loaded. */
+  private buildEditPayload(): UpdateBookDto {
+    const base = this.editBaseline ?? this.form;
+    const current = this.form;
+    const baseRecord = base as unknown as Record<string, unknown>;
+    const currentRecord = current as unknown as Record<string, unknown>;
+    const text = (value: unknown) =>
+      value === null || value === undefined ? '' : String(value);
+    const changed = (key: keyof BookForm) =>
+      text(currentRecord[key]) !== text(baseRecord[key]);
+
+    const payload: UpdateBookDto = {};
+    if (changed('title')) payload.title = text(current.title);
+    if (changed('author')) payload.author = text(current.author);
+    if (changed('subtitle')) payload.subtitle = text(current.subtitle);
+    if (changed('description')) payload.description = text(current.description);
+    if (changed('categories')) payload.categories = text(current.categories);
+    if (changed('series')) payload.series = text(current.series);
+    if (changed('volumeNumber')) payload.volumeNumber = text(current.volumeNumber);
+    if (changed('firstPublished')) payload.firstPublished = text(current.firstPublished);
+
+    if (changed('edition')) payload.edition = text(current.edition);
+    // A single-edition book has no edition-only fields: its subtitle and
+    // description are the book's, written through the book fields above.
+    if (this.editEditionCount() > 1) {
+      if (changed('editionSubtitle')) payload.editionSubtitle = text(current.editionSubtitle);
+      if (changed('editionDescription')) {
+        payload.editionDescription = text(current.editionDescription);
+      }
+    }
+    if (changed('translator')) payload.translator = text(current.translator);
+    if (changed('editor')) payload.editor = text(current.editor);
+    if (changed('narrator')) payload.narrator = text(current.narrator);
+    if (changed('publisher')) payload.publisher = text(current.publisher);
+    if (changed('placeOfPublication')) {
+      payload.placeOfPublication = text(current.placeOfPublication);
+    }
+    if (changed('publishedDate')) {
+      payload.publishedDate = sanitizeDate(text(current.publishedDate)) ?? '';
+    }
+    if (changed('language')) {
+      const language = text(current.language);
+      payload.language = languageName(language) ?? language;
+    }
+    if (changed('pageCount')) {
+      const count = text(current.pageCount).trim();
+      payload.pageCount = count === '' ? null : Number(count);
+    }
+    if (changed('duration')) payload.duration = text(current.duration);
+    if (changed('isbn')) payload.isbn = sanitizeIsbn(text(current.isbn)) ?? '';
+    if (changed('asin')) payload.asin = text(current.asin);
+    if (!sameCollections(current.collectionIds, base.collectionIds)) {
+      payload.collectionIds = [...current.collectionIds];
+    }
+    return payload;
   }
 
   onFileSelected(event: Event) {
@@ -708,7 +1004,28 @@ export class AddBookModal {
     if (this.isSubmitting()) return;
     this.isSubmitting.set(true);
 
-    // From here on this is the ordinary REST create/update path.
+    if (this.isEditMode()) {
+      // Only the changed fields go out: after #1922 a whole-form send would
+      // write resolved fallbacks onto the work.
+      const payload = this.buildEditPayload();
+      this.booksService
+        .update(this.book()!.id, payload)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (updated) => {
+            this.isSubmitting.set(false);
+            this.bookUpdated.emit(updated);
+            this.closeModal.emit();
+          },
+          error: () => {
+            this.isSubmitting.set(false);
+            this.toast.error('Could not update the book');
+          },
+        });
+      return;
+    }
+
+    // From here on this is the ordinary REST create path.
     // Sanitize Language, Date and ISBN (in case the user typed them and hit save).
     this.form = {
       ...this.form,
@@ -724,61 +1041,44 @@ export class AddBookModal {
     // a dead field on the wire.
     const payload = { ...this.form };
 
-    if (this.isEditMode()) {
-      this.booksService
-        .update(this.book()!.id, payload)
-        .pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe({
-          next: (updated) => {
-            this.isSubmitting.set(false);
-            this.bookUpdated.emit(updated);
-            this.closeModal.emit();
-          },
-          error: () => {
-            this.isSubmitting.set(false);
-            this.toast.error('Could not update the book');
-          },
-        });
-    } else {
-      this.existingWithFile.set(null);
-      const wantsUpload = this.form.type !== 'physical' && this.selectedFile() !== null;
-      const resumable = this.uploadSession.supportsResumable();
-      this.booksService
-        .createOrMatch({
-          ...payload,
-          // The legacy one-request path marks an incomplete row so the library
-          // does not present it before /file succeeds. The resumable contract
-          // keeps the book visible while its parts arrive: the upload session,
-          // not the row's status, says a transfer is in progress.
-          fileUploadExpected: wantsUpload && (!resumable || this.trackFiles().length > 1),
-          // Said on both paths: without it the resumable path looked like a
-          // metadata-only add, matched an edition with its own file, and the
-          // new file (another translation, say) could not be added at all.
-          fileAttached: wantsUpload,
-        })
-        .pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe({
-          next: ({ book, created }) => {
-            this.bookCreated.emit(book.id);
-            if (!created) {
-              this.handleExistingBook(book, wantsUpload);
-              return;
-            }
-            if ((book.editionCount ?? 1) > 1) {
-              this.toast.info(`Added as another edition of “${book.title}”`);
-            }
-            if (wantsUpload) {
-              this.handleFileUpload(book);
-            } else {
-              void this.uploadCoverIfNeeded(book.id);
-            }
-          },
-          error: () => {
-            this.isSubmitting.set(false);
-            this.toast.error('Could not create the book');
-          },
-        });
-    }
+    this.existingWithFile.set(null);
+    const wantsUpload = this.form.type !== 'physical' && this.selectedFile() !== null;
+    const resumable = this.uploadSession.supportsResumable();
+    this.booksService
+      .createOrMatch({
+        ...payload,
+        // The legacy one-request path marks an incomplete row so the library
+        // does not present it before /file succeeds. The resumable contract
+        // keeps the book visible while its parts arrive: the upload session,
+        // not the row's status, says a transfer is in progress.
+        fileUploadExpected: wantsUpload && (!resumable || this.trackFiles().length > 1),
+        // Said on both paths: without it the resumable path looked like a
+        // metadata-only add, matched an edition with its own file, and the
+        // new file (another translation, say) could not be added at all.
+        fileAttached: wantsUpload,
+      })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: ({ book, created }) => {
+          this.bookCreated.emit(book.id);
+          if (!created) {
+            this.handleExistingBook(book, wantsUpload);
+            return;
+          }
+          if ((book.editionCount ?? 1) > 1) {
+            this.toast.info(`Added as another edition of “${book.title}”`);
+          }
+          if (wantsUpload) {
+            this.handleFileUpload(book);
+          } else {
+            void this.uploadCoverIfNeeded(book.id);
+          }
+        },
+        error: () => {
+          this.isSubmitting.set(false);
+          this.toast.error('Could not create the book');
+        },
+      });
   }
 
   /**

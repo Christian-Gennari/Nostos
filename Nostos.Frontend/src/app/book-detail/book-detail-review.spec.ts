@@ -410,3 +410,191 @@ describe('Book Details — coordinated disclosure affordance (#159 follow-up)', 
     expect(synopsisToggle.getAttribute('aria-expanded')).toBe('false');
   });
 });
+
+describe('Book Details — write and edit the review in place (issue #1924)', () => {
+  let fixture: ComponentFixture<BookDetail>;
+  let httpMock: HttpTestingController;
+  let toast: ToastService;
+
+  async function open(review: string | null): Promise<void> {
+    fixture = TestBed.createComponent(BookDetail);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    httpMock.expectOne('/api/books/b1').flush({ ...book, personalReview: review });
+    httpMock.expectOne(bookNotes).flush(notesPage([]));
+    httpMock.expectOne('/api/collections').flush([]);
+    httpMock.match(brainReads).forEach((r) => r.flush([]));
+
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  const writeLink = (): HTMLButtonElement | null =>
+    fixture.nativeElement.querySelector('.write-review-link');
+  const editLink = (): HTMLButtonElement | null =>
+    fixture.nativeElement.querySelector('.review-edit');
+  const reviewTextarea = (): HTMLTextAreaElement | null =>
+    fixture.nativeElement.querySelector('#personal-review-input');
+  const reviewBlock = (): HTMLElement | null =>
+    fixture.nativeElement.querySelector('.personal-review');
+  const actionButton = (label: string): HTMLButtonElement | undefined =>
+    Array.from<HTMLButtonElement>(
+      fixture.nativeElement.querySelectorAll('.review-actions button'),
+    ).find((button) => button.textContent?.trim() === label);
+  const typeReview = (text: string): void => {
+    const input = reviewTextarea()!;
+    input.value = text;
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+  };
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [BookDetail],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        {
+          provide: ActivatedRoute,
+          useValue: { paramMap: of(convertToParamMap({ id: book.id })) },
+        },
+      ],
+    }).compileComponents();
+
+    httpMock = TestBed.inject(HttpTestingController);
+    toast = TestBed.inject(ToastService);
+  });
+
+  afterEach(() => {
+    httpMock.match(brainReads).forEach((r) => r.flush([]));
+    httpMock.verify();
+  });
+
+  it('offers "Write a review" under the stars and saves the new review in place', async () => {
+    await open(null);
+
+    expect(reviewBlock()).toBeNull();
+    const write = writeLink()!;
+    expect(write).toBeTruthy();
+    expect(write.textContent?.trim()).toBe('Write a review');
+    // It sits inside the verdict row, under the stars.
+    expect(write.closest('.strip-verdict')).toBeTruthy();
+    expect(write.closest('.verdict-vote')?.querySelector('app-star-rating')).toBeTruthy();
+    expect(editLink()).toBeNull();
+
+    write.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const textarea = reviewTextarea()!;
+    expect(textarea).toBeTruthy();
+    expect(document.activeElement).toBe(textarea);
+    expect(writeLink()).toBeNull();
+
+    typeReview('A clear and useful review.');
+    actionButton('Save')!.click();
+    fixture.detectChanges();
+
+    // Optimistic: the page shows it before the server answers.
+    expect(fixture.componentInstance.store.book()?.personalReview).toBe(
+      'A clear and useful review.',
+    );
+    expect(reviewTextarea()).toBeNull();
+    expect(reviewBlock()?.textContent).toContain('A clear and useful review.');
+    expect(editLink()).toBeTruthy();
+
+    const writeRequest = httpMock.expectOne('/api/books/b1');
+    expect(writeRequest.request.method).toBe('PUT');
+    expect(writeRequest.request.body).toEqual({ personalReview: 'A clear and useful review.' });
+    writeRequest.flush({ ...book, personalReview: 'A clear and useful review.' });
+
+    expect(writeLink()).toBeNull();
+    expect(reviewBlock()?.textContent).toContain('My review');
+  });
+
+  it('edits an existing review in place, with a prefilled draft and a Cancel that changes nothing', async () => {
+    await open('The original review.');
+
+    expect(writeLink()).toBeNull();
+    expect(reviewBlock()?.textContent).toContain('The original review.');
+    const edit = editLink()!;
+    expect(edit.textContent?.trim()).toBe('Edit');
+
+    edit.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(reviewTextarea()!.value).toBe('The original review.');
+    expect(document.activeElement).toBe(reviewTextarea());
+
+    typeReview('A draft the reader abandons.');
+    actionButton('Cancel')!.click();
+    fixture.detectChanges();
+
+    httpMock.expectNone('/api/books/b1');
+    expect(reviewTextarea()).toBeNull();
+    expect(reviewBlock()?.textContent).toContain('The original review.');
+    expect(reviewBlock()?.textContent).not.toContain('abandons');
+    expect(fixture.componentInstance.store.book()?.personalReview).toBe('The original review.');
+
+    // Try again and save the revised wording.
+    editLink()!.click();
+    fixture.detectChanges();
+    typeReview('The revised review.');
+    actionButton('Save')!.click();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.store.book()?.personalReview).toBe('The revised review.');
+    expect(reviewBlock()?.textContent).toContain('The revised review.');
+    const writeRequest = httpMock.expectOne('/api/books/b1');
+    expect(writeRequest.request.method).toBe('PUT');
+    expect(writeRequest.request.body).toEqual({ personalReview: 'The revised review.' });
+    writeRequest.flush({ ...book, personalReview: 'The revised review.' });
+  });
+
+  it('clears the review when the textarea is emptied and saved', async () => {
+    await open('A review to remove.');
+
+    editLink()!.click();
+    fixture.detectChanges();
+    typeReview('');
+    actionButton('Save')!.click();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.store.book()?.personalReview).toBeNull();
+    expect(reviewBlock()).toBeNull();
+    expect(writeLink()).toBeTruthy();
+    const writeRequest = httpMock.expectOne('/api/books/b1');
+    expect(writeRequest.request.method).toBe('PUT');
+    expect(writeRequest.request.body).toEqual({ personalReview: '' });
+    writeRequest.flush({ ...book, personalReview: null });
+
+    expect(reviewBlock()).toBeNull();
+    expect(writeLink()).toBeTruthy();
+  });
+
+  it('puts the previous review back and says so when saving fails', async () => {
+    await open('The original review.');
+
+    editLink()!.click();
+    fixture.detectChanges();
+    typeReview('A change the server rejects.');
+    actionButton('Save')!.click();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.store.book()?.personalReview).toBe(
+      'A change the server rejects.',
+    );
+    httpMock.expectOne('/api/books/b1').flush(
+      { error: 'boom' },
+      { status: 500, statusText: 'Server Error' },
+    );
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.store.book()?.personalReview).toBe('The original review.');
+    expect(reviewBlock()?.textContent).toContain('The original review.');
+    expect(toast.toasts().map((t) => t.message)).toContain('Could not save the review');
+  });
+});

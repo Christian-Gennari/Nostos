@@ -1,4 +1,492 @@
 <form id="add-book-form" (ngSubmit)="submitted.emit()" class="modal-form">
+  @if (isEditMode()) {
+    <ng-template #editBookFields>
+      <div class="edit-fields">
+        <app-form-field label="Title" forId="book-title" [required]="true">
+          <input
+            #titleInput
+            id="book-title"
+            appInput
+            controlSize="compact"
+            type="text"
+            [(ngModel)]="model.title"
+            name="title"
+            required
+            placeholder="Book title"
+          />
+        </app-form-field>
+
+        @if (showField('author')) {
+          <app-form-field label="Author" forId="book-author">
+            <input
+              id="book-author"
+              appInput
+              controlSize="compact"
+              type="text"
+              [(ngModel)]="model.author"
+              name="author"
+              placeholder="Primary author"
+            />
+          </app-form-field>
+        }
+
+        @if (showField('subtitle')) {
+          <app-form-field label="Subtitle" forId="book-subtitle">
+            <input
+              id="book-subtitle"
+              appInput
+              controlSize="compact"
+              type="text"
+              [(ngModel)]="model.subtitle"
+              name="subtitle"
+              placeholder="Subtitle"
+            />
+          </app-form-field>
+        }
+
+        @if (showField('description')) {
+          <app-form-field label="Description" forId="book-description">
+            <textarea
+              id="book-description"
+              appTextarea
+              controlSize="compact"
+              rows="4"
+              [(ngModel)]="model.description"
+              name="description"
+              placeholder="Description"
+            ></textarea>
+          </app-form-field>
+        }
+
+        @if (showField('categories')) {
+          <app-form-field label="Genres" forId="book-genres">
+            <input
+              id="book-genres"
+              appInput
+              controlSize="compact"
+              type="text"
+              [(ngModel)]="model.categories"
+              name="categories"
+              placeholder="Fiction, sci-fi…"
+            />
+          </app-form-field>
+        }
+
+        @if (showField('series')) {
+          <app-form-field label="Series" forId="book-series">
+            <input
+              id="book-series"
+              appInput
+              controlSize="compact"
+              type="text"
+              [(ngModel)]="model.series"
+              name="series"
+              placeholder="Series name"
+            />
+          </app-form-field>
+        }
+
+        @if (showField('volumeNumber')) {
+          <app-form-field label="Volume #" forId="book-volume-number">
+            <input
+              id="book-volume-number"
+              appInput
+              controlSize="compact"
+              type="text"
+              [(ngModel)]="model.volumeNumber"
+              name="volumeNumber"
+              placeholder="e.g. 1"
+            />
+          </app-form-field>
+        }
+
+        @if (showField('firstPublished')) {
+          <app-form-field label="First published" forId="book-first-published">
+            <input
+              id="book-first-published"
+              appInput
+              controlSize="compact"
+              type="text"
+              [(ngModel)]="model.firstPublished"
+              name="firstPublished"
+              placeholder="e.g. 380 BCE"
+            />
+          </app-form-field>
+        }
+      </div>
+    </ng-template>
+
+    <ng-template #editEditionHeader>
+      <div class="edit-edition-head">
+        <div class="edit-cover-thumb">
+          <nostos-book-cover
+            size="fill"
+            [src]="coverSrc()"
+            [bookTitle]="book()?.title ?? model.title"
+            [format]="coverFormat()"
+          />
+        </div>
+        <div class="edit-edition-meta">
+          <strong>{{ editionHeadline() }}</strong>
+          <button
+            type="button"
+            appButton
+            variant="link"
+            class="edit-cover-change"
+            [disabled]="coverUploading()"
+            (click)="pickEditCover()"
+          >
+            {{ coverUploading() ? 'Uploading…' : 'Change cover' }}
+          </button>
+        </div>
+        @if (!isAudiobook()) {
+          <button
+            type="button"
+            appButton
+            variant="secondary"
+            size="sm"
+            class="edit-isbn-fill"
+            [disabled]="isFetching()"
+            (click)="fillFromIsbnClicked()"
+          >
+            {{ isFetching() ? 'Looking up…' : 'Fill in from ISBN' }}
+          </button>
+        }
+        <input
+          #editCoverInput
+          type="file"
+          accept="image/*"
+          hidden
+          (change)="onEditCoverInput($event)"
+        />
+      </div>
+    </ng-template>
+
+    <ng-template #editEditionFields>
+      <div class="edit-fields edit-edition-fields">
+        @if (showField('translator')) {
+          <app-form-field label="Translator" forId="book-translator">
+            <input
+              id="book-translator"
+              appInput
+              controlSize="compact"
+              type="text"
+              [(ngModel)]="model.translator"
+              name="translator"
+              placeholder="Translator"
+            />
+          </app-form-field>
+        }
+
+        @if (showField('editor')) {
+          <app-form-field label="Editor" forId="book-editor">
+            <input
+              id="book-editor"
+              appInput
+              controlSize="compact"
+              type="text"
+              [(ngModel)]="model.editor"
+              name="editor"
+              placeholder="Editor"
+            />
+          </app-form-field>
+        }
+
+        @if (isAudiobook() && showField('narrator')) {
+          <app-form-field label="Narrator" forId="book-narrator">
+            <input
+              id="book-narrator"
+              appInput
+              controlSize="compact"
+              type="text"
+              [(ngModel)]="model.narrator"
+              name="narrator"
+              placeholder="Narrator name"
+            />
+          </app-form-field>
+        }
+
+        @if (showField('publisher')) {
+          <app-form-field label="Publisher" forId="book-publisher">
+            <input
+              id="book-publisher"
+              appInput
+              controlSize="compact"
+              type="text"
+              [(ngModel)]="model.publisher"
+              name="publisher"
+            />
+          </app-form-field>
+        }
+
+        @if (showField('placeOfPublication')) {
+          <app-form-field label="Place of publication" forId="book-place-of-publication">
+            <input
+              id="book-place-of-publication"
+              appInput
+              controlSize="compact"
+              type="text"
+              [(ngModel)]="model.placeOfPublication"
+              name="placeOfPublication"
+              placeholder="e.g. London"
+            />
+          </app-form-field>
+        }
+
+        @if (showField('publishedDate')) {
+          <app-form-field label="Published date" forId="book-published-date">
+            <input
+              id="book-published-date"
+              appInput
+              controlSize="compact"
+              type="text"
+              [(ngModel)]="model.publishedDate"
+              name="publishedDate"
+              placeholder="YYYY or YYYY-MM-DD"
+              (blur)="model.publishedDate = sanitizeDate(model.publishedDate)"
+            />
+          </app-form-field>
+        }
+
+        @if (showField('edition')) {
+          <app-form-field label="Edition" forId="book-edition">
+            <input
+              id="book-edition"
+              appInput
+              controlSize="compact"
+              type="text"
+              [(ngModel)]="model.edition"
+              name="edition"
+              placeholder="e.g. 2nd edn"
+            />
+          </app-form-field>
+        }
+
+        @if (showEditTabs() && showField('editionSubtitle')) {
+          <app-form-field label="Edition subtitle" forId="book-edition-subtitle">
+            <input
+              id="book-edition-subtitle"
+              appInput
+              controlSize="compact"
+              type="text"
+              [(ngModel)]="model.editionSubtitle"
+              name="editionSubtitle"
+              placeholder="Subtitle for this edition"
+            />
+          </app-form-field>
+        }
+
+        @if (showEditTabs() && showField('editionDescription')) {
+          <app-form-field
+            class="span-2"
+            label="About this edition"
+            forId="book-edition-description"
+          >
+            <textarea
+              id="book-edition-description"
+              appTextarea
+              controlSize="compact"
+              rows="4"
+              [(ngModel)]="model.editionDescription"
+              name="editionDescription"
+              placeholder="What makes this edition different"
+            ></textarea>
+          </app-form-field>
+        }
+
+        @if (showField('language')) {
+          <app-form-field label="Language" forId="book-language">
+            <input
+              id="book-language"
+              appInput
+              controlSize="compact"
+              type="text"
+              [(ngModel)]="model.language"
+              name="language"
+              placeholder="en"
+            />
+          </app-form-field>
+        }
+
+        @if (isAudiobook() && showField('duration')) {
+          <app-form-field label="Duration" forId="book-duration">
+            <input
+              id="book-duration"
+              appInput
+              controlSize="compact"
+              type="text"
+              [(ngModel)]="model.duration"
+              name="duration"
+              placeholder="e.g. 12h 30m"
+            />
+          </app-form-field>
+        }
+
+        @if (!isAudiobook() && showField('pageCount')) {
+          <app-form-field label="Page count" forId="book-page-count">
+            <input
+              id="book-page-count"
+              appInput
+              controlSize="compact"
+              type="number"
+              [(ngModel)]="model.pageCount"
+              name="pageCount"
+              placeholder="e.g. 450"
+            />
+          </app-form-field>
+        }
+
+        @if (isAudiobook() && showField('asin')) {
+          <app-form-field label="ASIN" forId="book-asin">
+            <input
+              id="book-asin"
+              appInput
+              controlSize="compact"
+              type="text"
+              [(ngModel)]="model.asin"
+              name="asin"
+              placeholder="ASIN (e.g. B00…)"
+            />
+          </app-form-field>
+        }
+
+        @if (!isAudiobook() && showField('isbn')) {
+          <app-form-field label="ISBN" forId="book-isbn">
+            <input
+              id="book-isbn"
+              appInput
+              controlSize="compact"
+              type="text"
+              [(ngModel)]="model.isbn"
+              name="isbn"
+              placeholder="ISBN"
+              (blur)="model.isbn = sanitizeIsbn(model.isbn)"
+            />
+          </app-form-field>
+        }
+
+        @if (showField('collectionIds')) {
+          <div class="edit-collections span-2">
+            <app-collection-picker
+              label="Collections"
+              [collections]="collections()"
+              [selectedIds]="model.collectionIds"
+              (selectedIdsChange)="model.collectionIds = $event"
+            ></app-collection-picker>
+          </div>
+        }
+      </div>
+    </ng-template>
+
+    <ng-template #editChips let-mode>
+      @let chips = chipsFor(mode);
+      @if (chips.length > 0) {
+        <div class="add-detail">
+          <span class="add-detail__label">Add a detail</span>
+          <div class="add-detail__chips" role="group" aria-label="Add a detail">
+            @for (chip of chips; track chip.key) {
+              <button
+                appChip
+                type="button"
+                class="add-detail-chip"
+                [attr.aria-label]="'Add ' + chip.label"
+                (click)="reveal(chip.key)"
+              >
+                <nostos-icon name="plus" [size]="12"></nostos-icon>
+                <span>{{ chip.label }}</span>
+              </button>
+            }
+          </div>
+        </div>
+      }
+    </ng-template>
+
+    @if (showEditTabs()) {
+      <div class="edit-tabs" role="tablist" aria-label="Book details">
+        <button
+          appButton
+          variant="ghost"
+          type="button"
+          role="tab"
+          id="edit-tab-book"
+          class="edit-tab"
+          [class.is-active]="activeTab() === 'book'"
+          [attr.aria-selected]="activeTab() === 'book'"
+          aria-controls="edit-panel-book"
+          [attr.tabindex]="activeTab() === 'book' ? 0 : -1"
+          (click)="selectTab('book')"
+          (keydown)="onTabKeydown($event, 0)"
+        >
+          <span class="edit-tab__title">The book</span>
+          <span class="edit-tab__hint">all {{ editionCount() }} editions</span>
+        </button>
+        <button
+          appButton
+          variant="ghost"
+          type="button"
+          role="tab"
+          id="edit-tab-edition"
+          class="edit-tab"
+          [class.is-active]="activeTab() === 'edition'"
+          [attr.aria-selected]="activeTab() === 'edition'"
+          aria-controls="edit-panel-edition"
+          [attr.tabindex]="activeTab() === 'edition' ? 0 : -1"
+          (click)="selectTab('edition')"
+          (keydown)="onTabKeydown($event, 1)"
+        >
+          <span class="edit-tab__title">This edition</span>
+          <span class="edit-tab__hint">{{ editionTabHint() }}</span>
+        </button>
+      </div>
+    }
+
+    @if (lookupMessage(); as message) {
+      <p appNotice tone="info" role="status" class="edit-lookup-status">{{ message }}</p>
+    }
+
+    @if (showEditTabs()) {
+      @if (activeTab() === 'book') {
+        <section
+          class="edit-panel"
+          role="tabpanel"
+          id="edit-panel-book"
+          aria-labelledby="edit-tab-book"
+          tabindex="0"
+        >
+          <ng-container [ngTemplateOutlet]="editBookFields" />
+          <ng-container
+            [ngTemplateOutlet]="editChips"
+            [ngTemplateOutletContext]="{ $implicit: 'book' }"
+          />
+        </section>
+      } @else {
+        <section
+          class="edit-panel"
+          role="tabpanel"
+          id="edit-panel-edition"
+          aria-labelledby="edit-tab-edition"
+          tabindex="0"
+        >
+          <ng-container [ngTemplateOutlet]="editEditionHeader" />
+          <ng-container [ngTemplateOutlet]="editEditionFields" />
+          <ng-container
+            [ngTemplateOutlet]="editChips"
+            [ngTemplateOutletContext]="{ $implicit: 'edition' }"
+          />
+        </section>
+      }
+    } @else {
+      <section class="edit-panel edit-panel--single">
+        <ng-container [ngTemplateOutlet]="editEditionHeader" />
+        <ng-container [ngTemplateOutlet]="editBookFields" />
+        <ng-container [ngTemplateOutlet]="editEditionFields" />
+        <ng-container
+          [ngTemplateOutlet]="editChips"
+          [ngTemplateOutletContext]="{ $implicit: 'single' }"
+        />
+      </section>
+    }
+  } @else {
   @if (!isEditMode() && (flowIntent() === 'physical' || flowIntent() === 'manual')) {
     <section
       class="quick-identifier"
@@ -431,4 +919,5 @@
       </section>
     </div>
   </details>
+  }
 </form>
