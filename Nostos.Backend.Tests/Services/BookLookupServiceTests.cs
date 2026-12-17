@@ -225,6 +225,148 @@ public sealed class BookLookupServiceTests
     }
 
     [Fact]
+    public async Task Canonical_edition_reads_first_publish_date_from_work_record()
+    {
+        var handler = Handler(
+            request =>
+                request.RequestUri?.AbsolutePath switch
+                {
+                    "/api/books" => Json("{}"),
+                    var path when path == $"/isbn/{Isbn}.json" => Json(OpenLibraryCanonicalWithWork),
+                    "/works/OL110971W.json" => Json("""{"title":"Ficciones","first_publish_date":"1944"}"""),
+                    _ => new HttpResponseMessage(HttpStatusCode.NotFound),
+                },
+            _ => Json("""{"items":[]}"""));
+
+        var outcome = await Service(handler).LookupCombinedDetailedAsync(Isbn);
+
+        outcome.Failed.Should().BeFalse();
+        outcome.Metadata.Should().NotBeNull();
+        outcome.Metadata!.Title.Should().Be("Fictions (canonical work)");
+        outcome.Metadata.Publisher.Should().Be("Penguin");
+        outcome.Metadata.FirstPublished.Should().Be("1944");
+        handler.RecordedRequestPaths.Should().Contain("/works/OL110971W.json");
+    }
+
+    [Fact]
+    public async Task Legacy_edition_resolves_work_through_its_open_library_edition_key()
+    {
+        var handler = Handler(
+            request =>
+                request.RequestUri?.AbsolutePath switch
+                {
+                    "/api/books" => Json(OpenLibraryLegacyWithKeyMatch),
+                    "/books/OL22459885M.json" => Json(
+                        """{"key":"/books/OL22459885M","works":[{"key":"/works/OL110971W"}]}"""),
+                    "/works/OL110971W.json" => Json("""{"first_publish_date":"1944"}"""),
+                    _ => new HttpResponseMessage(HttpStatusCode.NotFound),
+                },
+            _ => Json("""{"items":[]}"""));
+
+        var outcome = await Service(handler).LookupCombinedDetailedAsync(Isbn);
+
+        outcome.Failed.Should().BeFalse();
+        outcome.Metadata.Should().NotBeNull();
+        outcome.Metadata!.Title.Should().Be("Fictions");
+        outcome.Metadata.FirstPublished.Should().Be("1944");
+        handler.RecordedRequestPaths.Should().Contain("/books/OL22459885M.json");
+        handler.RecordedRequestPaths.Should().Contain("/works/OL110971W.json");
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    public async Task Work_fetch_failure_keeps_lookup_data_and_is_not_a_lookup_failure(
+        HttpStatusCode statusCode)
+    {
+        var handler = Handler(
+            request =>
+                request.RequestUri?.AbsolutePath switch
+                {
+                    "/api/books" => Json("{}"),
+                    var path when path == $"/isbn/{Isbn}.json" => Json(OpenLibraryCanonicalWithWork),
+                    "/works/OL110971W.json" => new HttpResponseMessage(statusCode),
+                    _ => new HttpResponseMessage(HttpStatusCode.NotFound),
+                },
+            _ => Json("""{"items":[]}"""));
+
+        var outcome = await Service(handler).LookupCombinedDetailedAsync(Isbn);
+
+        outcome.Failed.Should().BeFalse();
+        outcome.Metadata.Should().NotBeNull();
+        outcome.Metadata!.Title.Should().Be("Fictions (canonical work)");
+        outcome.Metadata.Author.Should().Be("Jorge Luis Borges");
+        outcome.Metadata.Publisher.Should().Be("Penguin");
+        outcome.Metadata.FirstPublished.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Work_fetch_timeout_keeps_lookup_data_and_is_not_a_lookup_failure()
+    {
+        var handler = Handler(
+            request =>
+                request.RequestUri?.AbsolutePath switch
+                {
+                    "/api/books" => Json("{}"),
+                    var path when path == $"/isbn/{Isbn}.json" => Json(OpenLibraryCanonicalWithWork),
+                    "/works/OL110971W.json" => throw new TaskCanceledException(
+                        "Simulated work fetch timeout."),
+                    _ => new HttpResponseMessage(HttpStatusCode.NotFound),
+                },
+            _ => Json("""{"items":[]}"""));
+
+        var outcome = await Service(handler).LookupCombinedDetailedAsync(Isbn);
+
+        outcome.Failed.Should().BeFalse();
+        outcome.Metadata.Should().NotBeNull();
+        outcome.Metadata!.Title.Should().Be("Fictions (canonical work)");
+        outcome.Metadata.FirstPublished.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Work_key_absent_skips_work_request()
+    {
+        var handler = Handler(
+            request =>
+                request.RequestUri?.AbsolutePath switch
+                {
+                    "/api/books" => Json("{}"),
+                    var path when path == $"/isbn/{Isbn}.json" => Json(OpenLibraryCanonicalKeyOnlyMatch),
+                    _ => new HttpResponseMessage(HttpStatusCode.NotFound),
+                },
+            _ => Json("""{"items":[]}"""));
+
+        var outcome = await Service(handler).LookupCombinedDetailedAsync(Isbn);
+
+        outcome.Failed.Should().BeFalse();
+        outcome.Metadata.Should().NotBeNull();
+        outcome.Metadata!.FirstPublished.Should().BeNull();
+        handler.RecordedRequestPaths.Should()
+            .NotContain(path => path.StartsWith("/works/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Work_record_without_first_publish_date_leaves_it_empty()
+    {
+        var handler = Handler(
+            request =>
+                request.RequestUri?.AbsolutePath switch
+                {
+                    "/api/books" => Json("{}"),
+                    var path when path == $"/isbn/{Isbn}.json" => Json(OpenLibraryCanonicalWithWork),
+                    "/works/OL110971W.json" => Json("""{"title":"Ficciones"}"""),
+                    _ => new HttpResponseMessage(HttpStatusCode.NotFound),
+                },
+            _ => Json("""{"items":[]}"""));
+
+        var outcome = await Service(handler).LookupCombinedDetailedAsync(Isbn);
+
+        outcome.Failed.Should().BeFalse();
+        outcome.Metadata.Should().NotBeNull();
+        outcome.Metadata!.FirstPublished.Should().BeNull();
+    }
+
+    [Fact]
     public void Named_client_identifies_Nostos()
     {
         var services = new ServiceCollection();
@@ -300,6 +442,37 @@ public sealed class BookLookupServiceTests
           "publishers": ["Penguin"],
           "publish_date": "2000",
           "number_of_pages": 176
+        }
+        """;
+
+    private const string OpenLibraryCanonicalWithWork =
+        """
+        {
+          "title": "Fictions (canonical work)",
+          "authors": [{ "key": "/authors/OL13640A", "name": "Jorge Luis Borges" }],
+          "publishers": ["Penguin"],
+          "publish_places": ["London"],
+          "publish_date": "2000",
+          "number_of_pages": 176,
+          "edition_name": "Penguin Classics",
+          "languages": [{ "key": "/languages/eng" }],
+          "subjects": ["Fiction", "Short stories"],
+          "works": [{ "key": "/works/OL110971W" }]
+        }
+        """;
+
+    private const string OpenLibraryLegacyWithKeyMatch =
+        """
+        {
+          "ISBN:9780141183848": {
+            "key": "/books/OL22459885M",
+            "title": "Fictions",
+            "authors": [{ "name": "Jorge Luis Borges" }],
+            "publishers": [{ "name": "Penguin" }],
+            "publish_places": [{ "name": "London" }],
+            "publish_date": "2000",
+            "number_of_pages": 176
+          }
         }
         """;
 

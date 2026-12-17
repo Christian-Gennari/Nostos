@@ -250,6 +250,9 @@ export interface CreateBookDto {
   isFavorite?: boolean;
   personalReview?: string | null;
   finishedAt?: string | null;
+
+  /** First publication from the Open Library work record, when present. */
+  firstPublished?: string | null;
 }
 
 /**
