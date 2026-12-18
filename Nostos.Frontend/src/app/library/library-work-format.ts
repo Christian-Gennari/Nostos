@@ -12,7 +12,7 @@ import type { NostosIconName } from '../ui/icon/nostos-icons';
  *
  * Why this lives outside `Library`: both views show the same thing — a work with
  * several editions names every edition's format as a glyph, each button opening
- * that edition and bringing its cover to the front of the stack — and the shelf
+ * that edition — and the shelf
  * used to own the mapping, the glyph list and the tooltip sentence inside a
  * 1,400-line component. It is pure data: given a book and its other editions,
  * which editions exist and in what order. Nothing here reads a signal or touches
@@ -63,7 +63,7 @@ const WORK_FORMAT_GLYPHS: Readonly<
  * One glyph per edition, so a work with two EPUBs still lets the reader reach
  * either one. A work with a great many editions keeps the badge (and its touch
  * hit area) a capsule: after this many editions the remaining ones stay in the
- * stack's sibling order but have no glyph of their own.
+ * sorted order but have no glyph of their own.
  */
 export const MAX_EDITION_GLYPHS = 5;
 
@@ -91,9 +91,9 @@ export function workFormatRank(type: WorkFormatType): number {
 }
 
 /**
- * The other editions in the stable order the stack and the glyphs use: format
+ * The other editions in the stable order the glyphs use: format
  * order (audio, ebook, PDF, physical) then id, so the server's row order cannot
- * reshuffle a stack between reloads. The primary edition is never in this list;
+ * reshuffle the glyphs between reloads. The primary edition is never in this list;
  * callers put it in front themselves.
  */
 export function sortOtherEditions(book: Book): EditionSummaryDto[] {

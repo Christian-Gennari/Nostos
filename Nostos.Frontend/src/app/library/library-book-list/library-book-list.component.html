@@ -14,25 +14,6 @@
       [attr.aria-label]="'Select ' + book.title" (click)="$event.stopPropagation()"
       (change)="onSelection(book, $any($event.target).checked)" />
     }
-    @if (hasStack(book)) {
-    <div class="list-cover-frame list-cover-stack" [attr.data-stack-depth]="stackDepth(book)">
-      @for (layer of stackLayers(book); track layer.editionId; let i = $index) {
-      <nostos-book-cover
-        class="stack-layer"
-        [class.is-front]="i === 0"
-        [class.is-back-1]="i === 1"
-        [class.is-back-2]="i === 2"
-        size="fill"
-        reveal="bloom"
-        [src]="layer.coverUrl"
-        [bookTitle]="layer.title"
-        [format]="layer.format"
-        [decorative]="i > 0"
-        [attr.data-edition-id]="layer.editionId"
-      />
-      }
-    </div>
-    } @else {
     <nostos-book-cover
       class="list-cover-frame"
       size="sm"
@@ -41,7 +22,6 @@
       [bookTitle]="book.title"
       [format]="coverFormat(book)"
     />
-    }
 
     <div class="list-title-text">
       <a class="list-book-title card-link" (keydown.space)="$event.preventDefault(); $any($event.currentTarget).click()" [routerLink]="bookLink(book)">{{ book.title }}</a>
@@ -143,10 +123,6 @@
         (pointerdown)="onGlyphPointerDown(book, $event)"
         (pointerup)="onGlyphPointerUp()"
         (pointercancel)="onGlyphPointerUp()"
-        (mouseenter)="previewEdition(book, glyph.editionId)"
-        (mouseleave)="onGlyphLeave(book, $event)"
-        (focus)="previewEdition(book, glyph.editionId)"
-        (blur)="onGlyphLeave(book, $event)"
         (click)="openEdition(glyph.editionId, $event)"
         (dragstart)="onGlyphDragStart($event)"
       >

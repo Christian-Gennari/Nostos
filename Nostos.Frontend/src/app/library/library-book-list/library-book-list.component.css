@@ -192,59 +192,6 @@
   min-width: 0;
 }
 
-/* Cover stack for a work with several editions: the grid stack at thumbnail
-   size (32x46), 3px per step, front cover shrunk inside the same footprint. The
-   single thumbnail carries no shadow, so the stack carries none either and only
-   the layers' hairlines and darker back covers say "more than one". */
-.list-cover-stack {
-  --stack-step: 3px;
-  --stack-offset: calc(var(--stack-depth, 0) * var(--stack-step));
-  position: relative;
-  display: block;
-  flex: none;
-  width: 32px;
-  height: 46px;
-}
-
-.list-cover-stack[data-stack-depth='1'] {
-  --stack-depth: 1;
-}
-
-.list-cover-stack[data-stack-depth='2'] {
-  --stack-depth: 2;
-}
-
-.list-cover-stack .stack-layer {
-  position: absolute;
-  width: calc(100% - var(--stack-offset));
-  height: calc(100% - var(--stack-offset));
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  background: var(--surface-image-ground);
-  box-shadow: none;
-  overflow: hidden;
-}
-
-.list-cover-stack .stack-layer.is-front {
-  left: 0;
-  top: var(--stack-offset);
-  z-index: 3;
-}
-
-.list-cover-stack .stack-layer.is-back-1 {
-  left: var(--stack-step);
-  top: calc(var(--stack-offset) - var(--stack-step));
-  z-index: 2;
-  filter: brightness(0.92);
-}
-
-.list-cover-stack .stack-layer.is-back-2 {
-  left: calc(var(--stack-step) * 2);
-  top: 0;
-  z-index: 1;
-  filter: brightness(0.84);
-}
-
 .list-book-title {
   font-weight: var(--fw-semibold, 600);
   color: var(--color-text-main);
@@ -397,7 +344,7 @@
   flex: none;
 }
 
-/* Each glyph of a stacked row is a button that opens its edition. The button
+/* Each glyph of a multi-edition row is a button that opens its edition. The button
    sits above the row's stretched link so it takes its own click; its padding
    enlarges the hit area while the negative margin keeps the icon spacing. */
 .list-format .format-glyph {
