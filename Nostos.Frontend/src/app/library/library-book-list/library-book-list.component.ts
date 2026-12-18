@@ -10,7 +10,6 @@ import {
   inject,
   input,
   output,
-  signal,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import type { Book } from '../../core/dtos/book.dtos';
@@ -40,12 +39,6 @@ import {
   type WorkFormatGlyph,
 } from '../library-work-format';
 import { LibraryEmptyState } from '../library-empty-state/library-empty-state.component';
-import {
-  editionStackDepth,
-  editionStackLayers,
-  hasEditionStack,
-  type EditionStackLayer,
-} from '../library-edition-stack';
 
 /**
  * The shelf as rows: title, author, rating, format and date, one book per line.
@@ -131,8 +124,6 @@ export class LibraryBookList {
     return book ? { book, row } : null;
   }
 
-  /** The edition a glyph is previewing as the front cover, per row id. */
-  private readonly stackFront = signal<ReadonlyMap<string, string>>(new Map());
   /** Set on a glyph press so a drag starting there cannot drag the row. */
   private glyphPointerDown: string | null = null;
 
@@ -195,55 +186,6 @@ export class LibraryBookList {
 
   formatsTooltip(book: Book): string {
     return workFormatsTooltip(book);
-  }
-
-  /** True for a work with several editions: its thumbnail is drawn as a stack. */
-  hasStack(book: Book): boolean {
-    return hasEditionStack(book);
-  }
-
-  /** Steps behind the front cover (1 or 2), used by the stack's offset CSS. */
-  stackDepth(book: Book): number {
-    return editionStackDepth(book);
-  }
-
-  /** The stack's layers, front first; a hovered glyph's edition comes forward. */
-  stackLayers(book: Book): EditionStackLayer[] {
-    return editionStackLayers(book, this.stackFront().get(book.id));
-  }
-
-  /** A glyph hover/focus brings its edition's cover to the front of the stack. */
-  previewEdition(book: Book, editionId: string): void {
-    if (this.host.nativeElement.closest('.is-scrolling')) return;
-    const current = this.stackFront();
-    if (editionId === book.id) {
-      if (!current.has(book.id)) return;
-      const next = new Map(current);
-      next.delete(book.id);
-      this.stackFront.set(next);
-      return;
-    }
-    if (current.get(book.id) === editionId) return;
-    const next = new Map(current);
-    next.set(book.id, editionId);
-    this.stackFront.set(next);
-  }
-
-  /** Leaving the glyph/row restores the primary edition in front. */
-  restoreEdition(book: Book): void {
-    const current = this.stackFront();
-    if (!current.has(book.id)) return;
-    const next = new Map(current);
-    next.delete(book.id);
-    this.stackFront.set(next);
-  }
-
-  /** Moving between glyphs of the same cell keeps the preview; leaving restores. */
-  onGlyphLeave(book: Book, event: Event): void {
-    const origin = (event.currentTarget as Element | null)?.closest('.list-format');
-    const next = (event as MouseEvent).relatedTarget as Element | null;
-    if (next && origin && next.closest('.list-format') === origin) return;
-    this.restoreEdition(book);
   }
 
   onGlyphPointerDown(book: Book, event: Event): void {

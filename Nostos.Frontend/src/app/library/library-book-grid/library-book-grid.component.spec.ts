@@ -163,15 +163,12 @@ describe('LibraryBookGrid', () => {
     expect(badge.querySelector('nostos-icon')).not.toBeNull();
   });
 
-  it('draws a single-edition book exactly as before: one cover, no stack, no glyph buttons', () => {
+  it('draws a single-edition book as one cover with the single format badge', () => {
     host.books.set([book()]);
     fixture.detectChanges();
 
     const wrapper = el('.cover-wrapper')!;
     expect(wrapper.getAttribute('class')).toBe('cover-wrapper');
-    expect(wrapper.hasAttribute('data-stack-depth')).toBe(false);
-    expect(wrapper.querySelector('.cover-stack-group')).toBeNull();
-    expect(wrapper.querySelectorAll('.stack-layer')).toHaveLength(0);
     expect(wrapper.querySelectorAll('nostos-book-cover')).toHaveLength(1);
     const cover = wrapper.querySelector('nostos-book-cover.cover-image')!;
     expect(cover.parentElement).toBe(wrapper);
@@ -181,80 +178,28 @@ describe('LibraryBookGrid', () => {
     expect(wrapper.querySelectorAll('button.format-glyph')).toHaveLength(0);
   });
 
-  it('stacks a multi-edition book as front + at most two stable siblings, inside its footprint', () => {
+  it('draws a multi-edition work as one cover, its own edition, with no stack behind it', () => {
     host.books.set([multiEditionBook()]);
     fixture.detectChanges();
 
     const wrapper = el('.cover-wrapper')!;
-    expect(wrapper.classList.contains('is-stack')).toBe(true);
-    expect(wrapper.getAttribute('data-stack-depth')).toBe('2');
-    const group = wrapper.querySelector('.cover-stack-group')!;
-    expect(group.parentElement).toBe(wrapper);
-    const layers = all('.cover-wrapper .stack-layer');
-    expect(layers).toHaveLength(3);
-    expect(layers.map((layer) => layer.getAttribute('data-edition-id'))).toEqual([
-      'b-primary',
-      'z-audio',
-      'm-epub',
-    ]);
-    expect(layers[0].classList.contains('is-front')).toBe(true);
-    expect(layers[1].classList.contains('is-back-1')).toBe(true);
-    expect(layers[2].classList.contains('is-back-2')).toBe(true);
-    expect(layers[0].querySelector('img')?.getAttribute('src')).toBe(
+    expect(wrapper.getAttribute('class')).toBe('cover-wrapper');
+    expect(wrapper.hasAttribute('data-stack-depth')).toBe(false);
+    const covers = wrapper.querySelectorAll('nostos-book-cover');
+    expect(covers).toHaveLength(1);
+    expect(covers[0].querySelector('img')?.getAttribute('src')).toBe(
       '/api/books/b-primary/cover/thumbnail?width=320',
     );
-    expect(layers[1].querySelector('img')?.getAttribute('src')).toBe(
-      '/api/books/z-audio/cover/thumbnail?width=320&v=av',
-    );
-    expect(layers[2].querySelector('img')?.getAttribute('src')).toBe(
-      '/api/books/m-epub/cover/thumbnail?width=320&v=ev',
-    );
-  });
+    expect(wrapper.querySelectorAll('button.format-glyph').length).toBeGreaterThan(1);
 
-  it('keeps a coverless edition in the stack as the shared placeholder', () => {
-    host.books.set([
-      book({
-        id: 'b1',
-        otherEditions: [
-          { id: 'b2', type: 'audiobook', title: 'Dune', coverVersion: null },
-        ] as unknown as Book[],
-      }),
-    ]);
-    fixture.detectChanges();
-
-    const layers = all('.cover-wrapper .stack-layer');
-    expect(layers).toHaveLength(2);
-    expect(layers[1].classList.contains('is-back-1')).toBe(true);
-    expect(layers[1].querySelector('.nostos-book-cover__placeholder')).not.toBeNull();
-  });
-
-  it('brings the hovered or focused glyph’s edition to the front of the stack, then restores', () => {
-    host.books.set([multiEditionBook()]);
-    fixture.detectChanges();
-
+    // Pointing at a glyph no longer swaps the cover.
     const audio = el('button.format-glyph[aria-label="Open the audiobook edition"]')!;
     audio.dispatchEvent(new MouseEvent('mouseenter'));
+    audio.dispatchEvent(new FocusEvent('focus'));
     fixture.detectChanges();
-    let layers = all('.cover-wrapper .stack-layer');
-    expect(layers[0].getAttribute('data-edition-id')).toBe('z-audio');
-    expect(layers[0].classList.contains('is-front')).toBe(true);
-
-    audio.dispatchEvent(new MouseEvent('mouseleave', { relatedTarget: document.body }));
-    fixture.detectChanges();
-    layers = all('.cover-wrapper .stack-layer');
-    expect(layers[0].getAttribute('data-edition-id')).toBe('b-primary');
-
-    const physical = el('button.format-glyph[aria-label="Open the physical book edition"]')!;
-    physical.dispatchEvent(new FocusEvent('focus'));
-    fixture.detectChanges();
-    layers = all('.cover-wrapper .stack-layer');
-    expect(layers[0].getAttribute('data-edition-id')).toBe('b-physical');
-    expect(layers[0].classList.contains('is-front')).toBe(true);
-
-    physical.dispatchEvent(new FocusEvent('blur'));
-    fixture.detectChanges();
-    layers = all('.cover-wrapper .stack-layer');
-    expect(layers[0].getAttribute('data-edition-id')).toBe('b-primary');
+    expect(wrapper.querySelector('nostos-book-cover img')?.getAttribute('src')).toBe(
+      '/api/books/b-primary/cover/thumbnail?width=320',
+    );
   });
 
   it('opens the glyph’s edition on click without pressing the card in Select mode', () => {

@@ -10,9 +10,9 @@ import type { Book } from '../core/dtos/book.dtos';
 export const HERO_PREFETCH_INTENT_MS = 120;
 
 /**
- * Sibling hero art is prefetched at most this many editions per card: the top
- * of the stack, where the glyphs are most likely to be clicked. The stack's
- * own 320px covers are requested by the card itself and need no prefetch.
+ * Sibling hero art is prefetched at most this many editions per card: the
+ * first editions in the badge's order, whose glyphs are most likely to be
+ * clicked.
  */
 const SIBLING_PREFETCH_LIMIT = 2;
 

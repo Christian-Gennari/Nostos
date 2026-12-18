@@ -151,69 +151,6 @@ app-library-empty-state {
   pointer-events: none;
 }
 
-/* --- COVER STACK (a work with several editions) ---
-   The card keeps its footprint: every layer is shrunk by the total offset and
-   sits inside the original cover box, stacked up and right. One drop-shadow on
-   the group follows the union outline, using the same `--cover-shadow` token a
-   single card's box-shadow reads; each layer keeps only the 1px hairline and
-   no shadow of its own, and the layers behind darken 8% per step. The wrapper
-   itself draws nothing (no border, ground or shadow). */
-.cover-wrapper.is-stack {
-  --stack-step: 8px;
-  --stack-offset: calc(var(--stack-depth, 0) * var(--stack-step));
-  display: block;
-  overflow: visible;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-.cover-wrapper.is-stack[data-stack-depth='1'] {
-  --stack-depth: 1;
-}
-
-.cover-wrapper.is-stack[data-stack-depth='2'] {
-  --stack-depth: 2;
-}
-
-.cover-stack-group {
-  position: absolute;
-  inset: 0;
-  filter: drop-shadow(var(--cover-shadow));
-  transition: filter var(--motion-base) var(--ease-out);
-}
-
-.cover-wrapper.is-stack .stack-layer {
-  position: absolute;
-  width: calc(100% - var(--stack-offset));
-  height: calc(100% - var(--stack-offset));
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg, 8px);
-  background: var(--surface-image-ground);
-  box-shadow: none;
-  overflow: hidden;
-}
-
-.cover-wrapper.is-stack .stack-layer.is-front {
-  left: 0;
-  top: var(--stack-offset);
-  z-index: 3;
-}
-
-.cover-wrapper.is-stack .stack-layer.is-back-1 {
-  left: var(--stack-step);
-  top: calc(var(--stack-offset) - var(--stack-step));
-  z-index: 2;
-  filter: brightness(0.92);
-}
-
-.cover-wrapper.is-stack .stack-layer.is-back-2 {
-  left: calc(var(--stack-step) * 2);
-  top: 0;
-  z-index: 1;
-  filter: brightness(0.84);
-}
-
 /* The select-mode checkbox is visible whenever it exists, so it always takes
    the pointer. The hover-revealed controls are enabled by the reveal rule
    further down, so an invisible control can never eat the cover's click. */
@@ -237,28 +174,6 @@ app-library-empty-state {
 .book-card:active .cover-wrapper {
   transform: scale(0.98);
   box-shadow: var(--cover-shadow);
-}
-
-/* The stack's lift and press ride the same transform as a single card; its one
-   shadow lives on the layer group's filter, so the wrapper never adds one. */
-.book-card:hover .cover-wrapper.is-stack {
-  box-shadow: none;
-}
-
-.book-card:hover .cover-wrapper.is-stack .cover-stack-group {
-  filter: var(--cover-shadow-stack-hover);
-}
-
-.book-card:hover .cover-wrapper.is-stack .stack-layer {
-  border-color: color-mix(in srgb, var(--color-text-main) 18%, var(--border-color));
-}
-
-.book-card:active .cover-wrapper.is-stack {
-  box-shadow: none;
-}
-
-.book-card:active .cover-wrapper.is-stack .cover-stack-group {
-  filter: drop-shadow(var(--cover-shadow));
 }
 
 /* Buttons (Grid). The disc itself — shape, frosted ground, hairline, hover —
@@ -465,39 +380,6 @@ app-library-empty-state {
   padding: 0 7px;
 }
 
-/* Everything drawn ON the cover (hover scrim, status overlays, progress, the
-   corner discs, the select box) belongs to the FRONT cover, which sits at the
-   bottom-left of the wrapper and stops short of its top and right edges by the
-   stack offset. Without this the scrim fills the whole wrapper and shows as a
-   grey frame around the stack. */
-.cover-wrapper.is-stack .actions-overlay,
-.cover-wrapper.is-stack .import-status-overlay,
-.cover-wrapper.is-stack .cover-progress {
-  inset: var(--stack-offset) var(--stack-offset) 0 0;
-  border-radius: var(--radius-lg, 8px);
-}
-
-.cover-wrapper.is-stack .cover-progress {
-  bottom: auto;
-  border-radius: var(--radius-lg, 8px) var(--radius-lg, 8px) 0 0;
-}
-
-.cover-wrapper.is-stack .finished-btn-grid,
-.cover-wrapper.is-stack .fav-btn-grid,
-.cover-wrapper.is-stack .select-check {
-  top: calc(var(--stack-offset) + 8px);
-}
-
-.cover-wrapper.is-stack .fav-btn-grid {
-  right: calc(var(--stack-offset) + 8px);
-}
-
-/* A stacked card's badge sits on the FRONT cover, which stops short of the
-   wrapper's right edge by the stack offset. */
-.cover-wrapper.is-stack .format-badge {
-  right: calc(var(--stack-offset) + 8px);
-}
-
 /* Each glyph is a real button naming one edition. Padding grows its hit area
    while the negative margin keeps the capsule's original geometry. */
 .format-glyph {
@@ -645,20 +527,10 @@ app-library-empty-state {
     font-size: 14px;
   }
 
-  /* The stack's per-step offset tightens to 5px on a phone so the front cover
-     keeps most of its width. */
-  .cover-wrapper.is-stack {
-    --stack-step: 5px;
-  }
-
   /* Keep cover steady without hover translation on touch devices */
   .book-card:hover .cover-wrapper {
     transform: none !important;
     box-shadow: none !important;
-  }
-
-  .book-card:hover .cover-wrapper.is-stack .cover-stack-group {
-    filter: drop-shadow(var(--cover-shadow));
   }
 
   /* Hover is intentionally suppressed on touch, but pointer-down still needs a
@@ -669,16 +541,8 @@ app-library-empty-state {
     box-shadow: var(--cover-shadow) !important;
   }
 
-  .book-card:active .cover-wrapper.is-stack {
-    box-shadow: none !important;
-  }
-
-  .book-card:active .cover-wrapper.is-stack .cover-stack-group {
-    filter: drop-shadow(var(--cover-shadow)) !important;
-  }
-
   /* Hide the single format badge on mobile cards to keep artwork completely
-     clean; a stack's edition glyphs stay available via (hover: none) below. */
+     clean; a work's edition glyphs stay available via (hover: none) below. */
   .book-card .format-badge.single {
     display: none !important;
   }
@@ -692,10 +556,10 @@ app-library-empty-state {
   }
 }
 
-/* Touch has no hover to reveal the edition glyphs, so a stacked card keeps its
+/* Touch has no hover to reveal the edition glyphs, so a multi-edition card keeps its
    capsule visible and its buttons tappable. A single-edition badge is unchanged. */
 @media (hover: none) {
-  .book-card .cover-wrapper.is-stack .format-badge.micro-glyphs {
+  .book-card .cover-wrapper .format-badge.micro-glyphs {
     display: inline-flex !important;
     opacity: 1;
     transform: translateY(0) scale(1);
@@ -711,10 +575,6 @@ app-library-empty-state {
      preference the cover scale must land in the same frame as the
      pointer-down instead of easing in behind the hover transition. */
   .book-card .cover-wrapper {
-    transition-duration: 1ms;
-  }
-
-  .cover-stack-group {
     transition-duration: 1ms;
   }
 }

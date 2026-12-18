@@ -136,50 +136,31 @@ describe('LibraryBookList', () => {
     const format = row.querySelector('.col.format .list-format') as HTMLElement;
     expect(format.textContent?.trim()).toBe('Audiobook');
     expect(row.querySelector('.format-badge')).toBeNull();
-    expect(row.querySelector('.list-cover-stack')).toBeNull();
-    expect(row.querySelectorAll('.stack-layer')).toHaveLength(0);
     expect(row.querySelectorAll('button.format-glyph')).toHaveLength(0);
     expect(row.querySelectorAll('nostos-book-cover.list-cover-frame.nostos-book-cover--sm')).toHaveLength(1);
     expect(row.querySelector('.list-row-status')!.parentElement).toBe(row.querySelector('.col.title'));
   });
 
-  it('stacks a multi-edition row at thumbnail size with front + at most two stable siblings', () => {
+  it('draws a multi-edition row with one thumbnail, its own edition, and no stack', () => {
     host.books.set([multiEditionBook()]);
     fixture.detectChanges();
 
-    const stack = el('.col.title .list-cover-stack')!;
-    expect(stack.classList.contains('list-cover-frame')).toBe(true);
-    expect(stack.getAttribute('data-stack-depth')).toBe('2');
-    const layers = all('.list-cover-stack .stack-layer');
-    expect(layers).toHaveLength(3);
-    expect(layers.map((layer) => layer.getAttribute('data-edition-id'))).toEqual([
-      'b-primary',
-      'z-audio',
-      'm-epub',
-    ]);
-    expect(layers[0].classList.contains('is-front')).toBe(true);
-    expect(layers[1].classList.contains('is-back-1')).toBe(true);
-    expect(layers[2].classList.contains('is-back-2')).toBe(true);
-    expect(layers[1].querySelector('img')?.getAttribute('src')).toBe(
-      '/api/books/z-audio/cover/thumbnail?width=320&v=av',
+    const cell = el('.col.title')!;
+    const covers = cell.querySelectorAll('nostos-book-cover');
+    expect(covers).toHaveLength(1);
+    expect(covers[0].classList.contains('list-cover-frame')).toBe(true);
+    expect(covers[0].querySelector('img')?.getAttribute('src')).toBe(
+      '/api/books/b-primary/cover/thumbnail?width=320',
     );
-  });
+    expect(cell.querySelector('[data-stack-depth]')).toBeNull();
 
-  it('brings the hovered glyph’s edition to the front of the row stack, then restores', () => {
-    host.books.set([multiEditionBook()]);
-    fixture.detectChanges();
-
+    // Pointing at a glyph no longer swaps the thumbnail.
     const audio = el('button.format-glyph[aria-label="Open the audiobook edition"]')!;
     audio.dispatchEvent(new MouseEvent('mouseenter'));
     fixture.detectChanges();
-    let layers = all('.list-cover-stack .stack-layer');
-    expect(layers[0].getAttribute('data-edition-id')).toBe('z-audio');
-    expect(layers[0].classList.contains('is-front')).toBe(true);
-
-    audio.dispatchEvent(new MouseEvent('mouseleave', { relatedTarget: document.body }));
-    fixture.detectChanges();
-    layers = all('.list-cover-stack .stack-layer');
-    expect(layers[0].getAttribute('data-edition-id')).toBe('b-primary');
+    expect(cell.querySelector('nostos-book-cover img')?.getAttribute('src')).toBe(
+      '/api/books/b-primary/cover/thumbnail?width=320',
+    );
   });
 
   it('opens the glyph’s edition on click without pressing the row in Select mode', () => {
