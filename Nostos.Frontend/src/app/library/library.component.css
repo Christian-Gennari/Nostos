@@ -152,7 +152,11 @@ app-sidebar-collections.no-transition {
    anything else that addresses the shelf by them — keeps matching. */
 .results-stage > .table-view,
 .results-stage > .book-grid {
-  animation: library-content-in var(--library-swap-in) var(--ease-out) both;
+  /* `backwards`, not `both`: with `both` the finished opacity animation stays
+     current for the element's whole life, pinning the entire shelf (958x8304
+     on the bench library) as a composited layer that every hover and cover
+     change has to commit into. The block already rests at opacity 1. */
+  animation: library-content-in var(--library-swap-in) var(--ease-out) backwards;
 }
 
 @keyframes library-content-in {

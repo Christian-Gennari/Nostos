@@ -2,7 +2,16 @@
  * Copyright (C) 2026 Christian Gennari
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
+import {
+  AfterViewInit,
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  input,
+  OnDestroy,
+  output,
+  ViewChild,
+} from '@angular/core';
 import type { DropdownOption } from '../../ui/dropdown/dropdown.component';
 import { DropdownComponent } from '../../ui/dropdown/dropdown.component';
 import { ButtonComponent } from '../../ui/button/button.component';
@@ -52,8 +61,10 @@ export interface LibraryFilterChip {
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'library-toolbar' },
 })
-export class LibraryToolbar {
+export class LibraryToolbar implements AfterViewInit, OnDestroy {
   readonly searchQuery = input.required<string>();
+  /** True once results scroll under the sticky header; gates the expensive glass blur. */
+  readonly scrolled = input(false);
   readonly activeSort = input.required<string>();
   readonly sortOptions = input.required<readonly DropdownOption[]>();
   readonly viewMode = input.required<string>();
@@ -64,12 +75,36 @@ export class LibraryToolbar {
   readonly scopeLabel = input('All books');
   readonly chips = input.required<readonly LibraryFilterChip[]>();
 
-  /** The field's `input` event, debounced by the shelf. */
-  readonly search = output<Event>();
+  /**
+   * Called with the field's `input` event, synchronously, outside Angular's
+   * template-listener wrapper — the shelf debounces the value. A callback
+   * instead of an `output()` because emitting an output marks the view dirty
+   * and runs a change detection pass on every key (measured ~6 ms/key at 4x
+   * throttle); a raw input only needs the shelf to hear the value.
+   */
+  readonly searchHandler = input<((event: Event) => void) | null>(null);
   readonly sortChanged = output<string>();
   readonly viewModeChanged = output<string>();
   readonly sidebarToggled = output<void>();
   readonly selectingToggled = output<void>();
   readonly addBook = output<void>();
   readonly chipCleared = output<string>();
+
+  @ViewChild('searchInput') private searchInput?: ElementRef<HTMLInputElement>;
+
+  /**
+   * Listens natively instead of binding `(input)` in the template: a template
+   * listener marks the view dirty on every key, running a change detection pass
+   * (measured ~6 ms/key at 4x throttle). The typed text is the input's own; only
+   * the debounced query update needs Angular.
+   */
+  private readonly onInput = (event: Event): void => this.searchHandler()?.(event);
+
+  ngAfterViewInit(): void {
+    this.searchInput?.nativeElement.addEventListener('input', this.onInput);
+  }
+
+  ngOnDestroy(): void {
+    this.searchInput?.nativeElement.removeEventListener('input', this.onInput);
+  }
 }

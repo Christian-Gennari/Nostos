@@ -18,7 +18,15 @@
   transform: translateY(-50%);
   color: var(--color-text-light);
   pointer-events: none;
-  transition: color var(--motion-fast) var(--ease-plain);
+}
+
+/* A focus/hover fade is a main-thread transition; running one while the reader
+   types added a frame to the first keys (measured 32-40 ms at 4x throttle,
+   against 16-24 ms with no transition on the search field). The focus and
+   hover states themselves are unchanged — they just arrive without a fade. */
+.nostos-search-field .nostos-search-field__icon,
+.nostos-search-field > input.nostos-form-control {
+  transition: none;
 }
 
 .nostos-search-field > input {
@@ -53,6 +61,12 @@
   color: var(--color-text-light);
 }
 
+/* `.icon-btn` sets display: inline-flex, which would out-rank `[hidden]`;
+   the clear control leaves layout, focus and the accessibility tree at rest. */
+.nostos-search-field .nostos-search-field__clear[hidden] {
+  display: none;
+}
+
 .nostos-search-field .nostos-search-field__clear:hover {
   color: var(--color-text-main);
 }
@@ -72,10 +86,4 @@
 
 .nostos-search-field--sm .nostos-search-field__clear {
   right: 5px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .nostos-search-field .nostos-search-field__icon {
-    transition: none;
-  }
 }

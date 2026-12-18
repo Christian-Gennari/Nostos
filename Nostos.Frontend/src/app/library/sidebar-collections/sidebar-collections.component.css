@@ -99,7 +99,10 @@ a.nav-item {
 }
 
 .nav-item {
-  animation: nav-item-in 0.3s cubic-bezier(0.2, 0, 0, 1) forwards;
+  /* No fill mode: rows rest at opacity 1, and `forwards` would leave a
+     finished opacity animation holding a composited layer per row for the
+     page's whole life (10 layers measured on the Library). */
+  animation: nav-item-in 0.3s cubic-bezier(0.2, 0, 0, 1);
 }
 
 /* The tint is painted by a pseudo-element, so its geometry can morph between

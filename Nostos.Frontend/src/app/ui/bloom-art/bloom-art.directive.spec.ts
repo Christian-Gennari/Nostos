@@ -39,9 +39,8 @@ describe('BloomArtDirective', () => {
     fixture.detectChanges();
     image().classList.remove('is-bloomed');
 
-    // Simulate the browser finishing the decode. The app runs zoneless: this
-    // only reaches the DOM if the reveal flag is reactive, so a plain field
-    // here would leave every cover at opacity 0 forever.
+    // Simulate the browser finishing the decode. The directive writes the class
+    // straight to the element, so no change detection is needed.
     image().dispatchEvent(new Event('load'));
     await fixture.whenStable();
 

@@ -597,6 +597,27 @@ describe('Library', () => {
     for (const width of widths) expect(width % 2).toBe(0);
   });
 
+  it('turns on the toolbar glass only once the results scroll under it', () => {
+    fixture.detectChanges();
+    const scroller = fixture.nativeElement.querySelector('.library-right-side') as HTMLElement;
+    const toolbar = fixture.nativeElement.querySelector('.toolbar') as HTMLElement;
+
+    expect(component.scrolled()).toBe(false);
+    expect(toolbar.classList.contains('is-scrolled')).toBe(false);
+
+    scroller.scrollTop = 120;
+    scroller.dispatchEvent(new Event('scroll'));
+    fixture.detectChanges();
+    expect(component.scrolled()).toBe(true);
+    expect(toolbar.classList.contains('is-scrolled')).toBe(true);
+
+    scroller.scrollTop = 0;
+    scroller.dispatchEvent(new Event('scroll'));
+    fixture.detectChanges();
+    expect(component.scrolled()).toBe(false);
+    expect(toolbar.classList.contains('is-scrolled')).toBe(false);
+  });
+
   it('uses kit primitives for generic Library chrome without changing the segmented view contract', () => {
     fixture.detectChanges();
 

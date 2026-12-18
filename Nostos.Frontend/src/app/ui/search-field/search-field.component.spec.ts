@@ -54,14 +54,26 @@ describe('SearchFieldComponent', () => {
   });
 
   it('shows the clear button only once there is something to clear', async () => {
-    expect(clear('bound')).toBeNull();
+    expect(clear('bound')?.hidden).toBe(true);
 
     input('bound').value = 'dune';
     input('bound').dispatchEvent(new Event('input', { bubbles: true }));
     fixture.detectChanges();
 
     expect(host.query()).toBe('dune');
+    expect(clear('bound')?.hidden).toBe(false);
     expect(clear('bound')?.getAttribute('aria-label')).toBe('Clear search');
+  });
+
+  it('toggles the clear control straight from input, without waiting for a render', () => {
+    const field = input('bound');
+    field.value = 'dune';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(clear('bound')?.hidden).toBe(false);
+
+    field.value = '';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(clear('bound')?.hidden).toBe(true);
   });
 
   it('notices a value the owner wrote without typing', async () => {
@@ -86,7 +98,7 @@ describe('SearchFieldComponent', () => {
     expect(host.query()).toBe('');
     expect(host.cleared).toBe(1);
     expect(document.activeElement).toBe(input('bound'));
-    expect(clear('bound')).toBeNull();
+    expect(clear('bound')?.hidden).toBe(true);
   });
 
   it('draws no clear button where the caller turned it off', () => {

@@ -152,7 +152,9 @@ const ICON_SIZE: Record<BookCoverSize, number> = { xs: 13, sm: 16, md: 18, lg: 2
         height: 100%;
         object-fit: cover;
         image-rendering: high-quality;
-        backface-visibility: hidden;
+        /* No backface-visibility: hidden: the image has no 3D transform, and
+           the hint forced a layerization pass for every cover on scroll
+           (measured Layerize 1470ms -> 635ms over 4s of wheel scrolling). */
       }
 
       /* Bloom: while the reveal runs the art is its own composited layer, whose
