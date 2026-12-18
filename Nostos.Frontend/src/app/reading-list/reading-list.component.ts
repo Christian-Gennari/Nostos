@@ -14,7 +14,8 @@ import { NostosDatePipe } from '../ui/pipes/nostos-date.pipe';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Observable, finalize, switchMap, takeWhile, timer } from 'rxjs';
-import { AddBookModal, AddBookPrefill } from '../add-book-modal/add-book-modal.component';
+import { AddBookModal } from '../add-book-modal/add-book-modal.component';
+import type { AddBookPrefill } from '../add-book-modal/add-book-modal.component';
 import { Collection } from '../core/dtos/collection.dtos';
 import { ACQUISITION_FINISHED_STATES } from '../core/dtos/provider.dtos';
 import {
@@ -41,10 +42,8 @@ import { LoadingIndicatorComponent } from '../ui/loading-indicator/loading-indic
 import { ModalShell } from '../ui/modal-shell/modal-shell.component';
 import { BookCoverComponent } from '../ui/book-cover/book-cover.component';
 import { coverImageUrl } from '../core/cover-url';
-import {
-  ReadingListBookPicker,
-  ReadingListBookPick,
-} from './reading-list-book-picker.component';
+import { ReadingListBookPicker } from './reading-list-book-picker.component';
+import type { ReadingListBookPick } from './reading-list-book-picker.component';
 
 /** Muted cloth hues for the typeset covers: rust, ochre, olive, green, teal, blue, violet, plum. */
 /** Digits (and a trailing X) only, 10 or 13 long: what an ISBN looks like once its dashes are gone. */
@@ -142,10 +141,14 @@ export class ReadingList implements OnInit {
 
   // --- Link to a library book ---
   readonly linkTarget = signal<ReadingListEntry | null>(null);
+  /** Latched on first open so the deferred picker loads on first use. */
+  readonly linkPickerChunkRequested = signal(false);
   readonly dismissedSuggestions = signal<ReadonlySet<string>>(new Set());
 
   // --- Add to library ---
   readonly acquireTarget = signal<ReadingListEntry | null>(null);
+  /** Latched on first open so the deferred Add Book sheet loads on first use. */
+  readonly addBookChunkRequested = signal(false);
   readonly acquirePrefill = computed<AddBookPrefill | null>(() => {
     const entry = this.acquireTarget();
     return entry
@@ -276,6 +279,7 @@ export class ReadingList implements OnInit {
   }
 
   openLinkPicker(entry: ReadingListEntry): void {
+    this.linkPickerChunkRequested.set(true);
     this.linkTarget.set(entry);
   }
 
@@ -429,6 +433,7 @@ export class ReadingList implements OnInit {
 
   addToLibrary(entry: ReadingListEntry): void {
     this.pendingAcquire = entry;
+    this.addBookChunkRequested.set(true);
     this.acquireTarget.set(entry);
 
     if (!this.collectionsLoaded) {

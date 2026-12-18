@@ -525,23 +525,30 @@
 >
 </app-confirm-modal>
 
-<!-- "Add to library" is the ordinary Add Book sheet, opened knowing which book. -->
-<app-add-book-modal
-  [isOpen]="!!acquireTarget()"
-  [collections]="collections()"
-  [sourceFirst]="true"
-  [prefill]="acquirePrefill()"
-  (closeModal)="closeAcquire()"
-  (bookCreated)="onBookCreated($event)"
-  (importQueued)="onImportQueued($event)"
->
-</app-add-book-modal>
+<ng-container>
+  <!-- "Add to library" is the ordinary Add Book sheet, opened knowing which book.
+       It is ~29 kB brotli of deferred chunks, so the block loads on first open. -->
+  @defer (when addBookChunkRequested()) {
+    <app-add-book-modal
+      [isOpen]="!!acquireTarget()"
+      [collections]="collections()"
+      [sourceFirst]="true"
+      [prefill]="acquirePrefill()"
+      (closeModal)="closeAcquire()"
+      (bookCreated)="onBookCreated($event)"
+      (importQueued)="onImportQueued($event)"
+    >
+    </app-add-book-modal>
+  }
 
-<!-- Link to an existing library book without adding a duplicate. -->
-<app-reading-list-book-picker
-  [isOpen]="!!linkTarget()"
-  [entryTitle]="linkTarget()?.title ?? ''"
-  [currentBookId]="linkTarget()?.ownedBookId ?? null"
-  (closed)="closeLinkPicker()"
-  (picked)="onBookPicked($event)"
-></app-reading-list-book-picker>
+  <!-- Link to an existing library book without adding a duplicate. -->
+  @defer (when linkPickerChunkRequested()) {
+    <app-reading-list-book-picker
+      [isOpen]="!!linkTarget()"
+      [entryTitle]="linkTarget()?.title ?? ''"
+      [currentBookId]="linkTarget()?.ownedBookId ?? null"
+      (closed)="closeLinkPicker()"
+      (picked)="onBookPicked($event)"
+    ></app-reading-list-book-picker>
+  }
+</ng-container>

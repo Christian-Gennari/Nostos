@@ -31,24 +31,29 @@
 
     <div class="container lg">
 
-      <app-add-book-modal
-        [isOpen]="showAddModal()"
-        [collections]="collections()"
-        [sourceFirst]="true"
-        (closeModal)="closeAddModal()"
-        (bookAdded)="onBookAdded()"
-      >
-      </app-add-book-modal>
+      <!-- The Add/Edit Book sheets are ~29 kB brotli of chunks nobody needs
+           until a sheet opens, so the block loads on first open and stays
+           mounted for its close transition. -->
+      @defer (when addBookChunkRequested()) {
+        <app-add-book-modal
+          [isOpen]="showAddModal()"
+          [collections]="collections()"
+          [sourceFirst]="true"
+          (closeModal)="closeAddModal()"
+          (bookAdded)="onBookAdded()"
+        >
+        </app-add-book-modal>
 
-      <app-add-book-modal
-        [isOpen]="showEditModal()"
-        [collections]="collections()"
-        [book]="editTarget()"
-        (closeModal)="closeEditModal()"
-        (bookUpdated)="onBookUpdated($event)"
-        (deleteBook)="openDeleteModal(editTarget()!); closeEditModal()"
-      >
-      </app-add-book-modal>
+        <app-add-book-modal
+          [isOpen]="showEditModal()"
+          [collections]="collections()"
+          [book]="editTarget()"
+          (closeModal)="closeEditModal()"
+          (bookUpdated)="onBookUpdated($event)"
+          (deleteBook)="openDeleteModal(editTarget()!); closeEditModal()"
+        >
+        </app-add-book-modal>
+      }
 
       <app-confirm-modal
         [isOpen]="!!deleteTarget()"

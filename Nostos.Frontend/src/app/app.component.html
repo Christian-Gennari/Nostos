@@ -2,34 +2,36 @@
 @if (cloudEntry.productReady()) {
   <router-outlet />
   <app-toast-container />
-  <!-- Loaded on first open (or when the browser is idle), so the initial
-       bundle does not carry the palette; CommandPaletteService owns the
-       shortcut until then. -->
-  @defer (when palette.isOpen(); prefetch on idle) {
+  <!-- Loaded on first open, so the initial bundle does not carry the palette;
+       CommandPaletteService owns the shortcut until then. Idle prefetch was
+       removed: it pulled in up to ~190 kB of brotli JS on every page at start-up. -->
+  @defer (when palette.isOpen()) {
     <app-command-palette />
   }
   <!-- Loaded on first open; HighlightImportService holds the open state. -->
-  @defer (when highlightImport.isOpen(); prefetch on idle) {
+  @defer (when highlightImport.isOpen()) {
     <app-highlight-import-modal />
   }
   <!-- Loaded on first open; ReadingHistoryImportService holds the open state. -->
-  @defer (when readingHistoryImport.isOpen(); prefetch on idle) {
+  @defer (when readingHistoryImport.isOpen()) {
     <app-reading-history-import-modal />
   }
   <!-- Loaded on first open; CalibreImportService holds the open state. -->
-  @defer (when calibreImport.isOpen(); prefetch on idle) {
+  @defer (when calibreImport.isOpen()) {
     <app-calibre-import-modal />
   }
   <!-- The passage viewer (issue #1014), opened from any note list through
-       PassageViewerService. Loaded on first open. -->
+       PassageViewerService. Loaded on first open; its idle prefetch stays so
+       the reader's format chunks e2e proves no PDF code loads on EPUB open. -->
   @defer (when passageViewer.request(); prefetch on idle) {
     <app-passage-viewer />
   }
-  <!-- Ask Nostos is not part of first paint: it loads when the browser is
-       idle, or at once when it is wanted first (a launcher, Cmd/Ctrl+J or a
-       surface asked for it, or a route without the dock needs its capsule).
-       Requests made before it exists are handed over when it attaches. -->
-  @defer (on idle; when assistantWanted()) {
+  <!-- Ask Nostos is not part of first paint: it loads when it is wanted (a
+       launcher, Cmd/Ctrl+J, a surface asked for it, or a route without the
+       dock needs its capsule). Loading it on idle cost 24.7 kB brotli JS on
+       every page. Requests made before it exists are handed over when it
+       attaches. -->
+  @defer (when assistantWanted()) {
     <app-assistant />
   }
 } @else {

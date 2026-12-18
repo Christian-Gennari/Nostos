@@ -246,6 +246,9 @@ export class Library implements OnInit, OnDestroy {
   ] satisfies readonly ViewToggleOption[];
   readonly sidebarExpanded = this.preferences.sidebarExpanded;
   showAddModal = signal(false);
+  /** Latched on first open so the deferred Add Book sheet loads on first use,
+      not on page load, yet stays mounted to close after its first open. */
+  readonly addBookChunkRequested = signal(false);
 
   toggleSidebar(): void {
     this.preferences.setSidebarExpanded(!this.sidebarExpanded());
@@ -816,6 +819,7 @@ export class Library implements OnInit, OnDestroy {
    * review; manual intake is a secondary escape hatch from that first step.
    */
   openAddModal(): void {
+    this.addBookChunkRequested.set(true);
     this.showAddModal.set(true);
   }
 
@@ -824,6 +828,7 @@ export class Library implements OnInit, OnDestroy {
   }
 
   openEditModal(book: Book): void {
+    this.addBookChunkRequested.set(true);
     this.editTarget.set(book);
     this.showEditModal.set(true);
   }
