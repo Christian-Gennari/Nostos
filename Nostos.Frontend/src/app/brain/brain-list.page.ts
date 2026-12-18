@@ -227,6 +227,11 @@ export class BrainListPage {
   readonly hiddenRelated = computed(() => Math.max(0, this.related().length - RELATED_SHOWN));
 
   readonly countText = computed(() => countLabel(this.place(), this.total()));
+  /** A note dialog (delete, keep in a writing, save conflict) is waiting to show. */
+  readonly dialogsWanted = computed(() =>
+    this.noteActions.handoffIds().length > 0 ||
+    this.noteActions.editConflict() !== null ||
+    this.noteActions.deleteIds().length > 0);
   readonly topicSummary = computed(() => {
     const topic = this.topic();
     if (!topic) return '';
@@ -380,6 +385,9 @@ export class BrainListPage {
   }
 
   private open(key: string): void {
+    // The first list starts at the top already; scrolling it here forced a
+    // layout flush (~27 ms at 4x CPU) before the notes had even arrived.
+    const hadList = this.currentKey !== null;
     this.saveSnapshot();
     this.currentKey = key;
     this.letGo.clear();
@@ -410,7 +418,7 @@ export class BrainListPage {
     this.loaded.set(false);
     this.failed.set(false);
     this.lastScrollTop = 0;
-    this.scrollContainer()?.scrollTo({ top: 0 });
+    if (hadList) this.scrollContainer()?.scrollTo({ top: 0 });
     this.loadPage();
     this.loadBooks();
   }
@@ -837,6 +845,7 @@ export class BrainListPage {
   }
 
   leaveSelection(): void {
+    if (!this.selecting() && this.selected().size === 0 && !this.selectionPickerOpen()) return;
     this.selecting.set(false);
     this.selected.set(new Set());
     this.selectionPickerOpen.set(false);

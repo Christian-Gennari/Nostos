@@ -63,6 +63,9 @@ app-dropdown.topic-sort {
   border-radius: var(--radius-row);
   transition: background 0.12s ease;
   --actions-w: 64px;
+  /* Rows below the fold do not need layout or paint until scrolled to. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 34px;
 }
 
 .topic-row {

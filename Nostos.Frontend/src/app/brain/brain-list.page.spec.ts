@@ -213,8 +213,9 @@ describe('BrainListPage', () => {
       fixture.detectChanges();
     }
 
-    it('ticks rows in Select mode instead of opening them, and restores the row press after', () => {
+    it('ticks rows in Select mode instead of opening them, and restores the row press after', async () => {
       setQuery({ note: 'today-b' });
+      await fixture.whenStable();
       navigate.mockClear();
 
       select();

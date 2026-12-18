@@ -65,9 +65,13 @@
       </div>
 
       <div class="collapsible">
-        <div class="topic-list" role="list" aria-labelledby="brain-topics-label">
+        <div class="topic-list" role="list" aria-labelledby="brain-topics-label"
+          (mouseover)="onListMouseOver($event)"
+          (mouseout)="onListMouseOut($event)"
+          (focusin)="onListFocusIn($event)"
+          (focusout)="onListFocusOut($event)">
           @for (topic of state.sidebarTopics(); track topic.id) {
-          <div class="topic-row-shell" role="listitem" data-rename-row>
+          <div class="topic-row-shell" role="listitem" data-rename-row [attr.data-topic-shell]="topic.id">
             @if (isRenaming(topic)) {
             <div class="topic-row topic-row--renaming">
               <nostos-inline-rename
@@ -88,6 +92,7 @@
               <span class="name">{{ topic.name }}</span>
               <span class="count">{{ topic.usageCount }}</span>
             </a>
+            @if (showFineActions(topic.id)) {
             <div class="row-actions">
               <button appIconButton type="button" size="xxs" icon="pencil-simple" [glyphSize]="13" class="row-action"
                 [attr.aria-label]="'Rename ' + topic.name" (click)="actions.startRename(topic, 'sidebar')"></button>
@@ -95,6 +100,8 @@
                 class="row-action danger" [attr.aria-label]="'Delete ' + topic.name"
                 (click)="actions.openDelete(topic)"></button>
             </div>
+            }
+            @if (showTouchMenu()) {
             <!-- Touch-only single trigger, in flow, the Library's collection row
                  (#1514): the only secondary action surface where hover does not
                  exist, so nothing action-shaped can sit under a finger. -->
@@ -109,6 +116,7 @@
                 </nostos-menu>
               </ng-template>
             </div>
+            }
             }
           </div>
           } @empty {
