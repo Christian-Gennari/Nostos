@@ -13,7 +13,7 @@ namespace Nostos.Backend.Integrations.Mcp;
 [McpServerToolType]
 public sealed class McpWritingTools(IHttpContextAccessor http) : NostosMcpTool(http)
 {
-    [McpServerTool(Name = "list_drafts", Title = "Studio drafts", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(Name = "list_drafts", Title = "Studio drafts", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("The user's documents and folders in the Writing Studio, with their paths. Finds them by name or folder, not by what they say.")]
     public async Task<JsonElement> ListDraftsAsync(
         [Description("Words in a document's name or folder path.")] string? query = null,
@@ -34,7 +34,7 @@ public sealed class McpWritingTools(IHttpContextAccessor http) : NostosMcpTool(h
             });
     }
 
-    [McpServerTool(Name = "read_draft", Title = "Read a draft", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(Name = "read_draft", Title = "Read a draft", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("One Studio document as Markdown. Its `nostos:cite/` links are the Studio's live citations: keep them when you quote from the draft.")]
     public async Task<JsonElement> ReadDraftAsync(
         [Description("The document's id, from `list_drafts`.")] Guid writingId,

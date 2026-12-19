@@ -18,7 +18,7 @@ namespace Nostos.Backend.Integrations.Mcp;
 [McpServerToolType]
 public sealed class McpSearchTools(IHttpContextAccessor http) : NostosMcpTool(http)
 {
-    [McpServerTool(Name = "search", Title = "Search the library", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(Name = "search", Title = "Search the library", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Searches the user's own reading in one go: notes, highlights and passages they kept, topics, and the text of their imported EPUB and PDF books. Returns results with an id you can pass to `fetch`, a short excerpt, a link, and a citation. Use it before saying what a book or the user's notes say.")]
     public async Task<McpSearchResult> SearchAsync(
         [Description("What to find, in a few words or a short question.")] string query,
@@ -110,7 +110,7 @@ public sealed class McpSearchTools(IHttpContextAccessor http) : NostosMcpTool(ht
             pending.Count > 0 ? pending : null);
     }
 
-    [McpServerTool(Name = "fetch", Title = "Read a result in full", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(Name = "fetch", Title = "Read a result in full", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Reads one result from `search` in full: the whole note or highlight, a topic with its notes, or a passage of a book. Pass the result's `id`.")]
     public async Task<McpDocument> FetchAsync(
         [Description("The `id` of a result from `search`.")] string id,
@@ -175,7 +175,7 @@ public sealed class McpSearchTools(IHttpContextAccessor http) : NostosMcpTool(ht
         throw new McpException("Nothing in the library has that id any more.");
     }
 
-    [McpServerTool(Name = "find_quote", Title = "Find a passage in a book", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(Name = "find_quote", Title = "Find a passage in a book", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Finds a passage in one book by its first and last words, and returns the book's exact words. For a paper book it looks in the digital editions of the same work. Use it before quoting a passage the user names, or before `save_note` or `save_passage` with a `quoteRef`. When it asks the user to choose, call it again with `choice`.")]
     public async Task<JsonElement> FindQuoteAsync(
         [Description("The book (id from `list_books`).")] Guid bookId,
