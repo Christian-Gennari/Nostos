@@ -40,10 +40,11 @@ claude mcp add --transport http nostos "$B/mcp" --header "Authorization: Bearer 
 ```
 
 Never ask the user to paste a token into the conversation; they run that
-command themselves. A read-only token refuses `save_note`, `save_passage`,
+command themselves. With a read-only token, `save_note`, `save_passage`,
 `update_note`, `update_passage`, `delete_note`, `delete_passage`,
-`create_draft`, `add_to_reading_list`, `add_book` and `update_book` with a clear
-error: say so, do not retry. `update_book` keeps a detail a book already has
+`create_draft`, `add_to_reading_list`, `add_book`, `update_book`,
+`set_topic_kinds` and `create_topic_kind` are not in the tool list, and Nostos
+refuses them with a clear error: say so, do not retry. `update_book` keeps a detail a book already has
 unless you pass `replace: true`, and returns the old values. `update_note` and
 `update_passage` also return `undo` (the previous words and topics); the delete
 tools are destructive, so ask the user before you call one. MCP does not upload

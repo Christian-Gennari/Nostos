@@ -36,6 +36,12 @@ public sealed class McpEndpointFactory : LibraryEndpointFactory
 
     /// <summary>A token whose caller was granted <c>nostos:read</c> only.</summary>
     public const string ReadOnlyToken = "test-mcp-read-only-token";
+
+    /// <summary>A token whose caller carries no scope claim at all.</summary>
+    public const string NoScopeToken = "test-mcp-no-scope-token";
+
+    /// <summary>A token whose caller was granted <c>nostos:write</c> without <c>nostos:read</c>.</summary>
+    public const string WriteWithoutReadToken = "test-mcp-write-without-read-token";
     private const string SchemeName = "TestMcp";
 
     /// <summary>
@@ -101,15 +107,14 @@ public sealed class McpEndpointFactory : LibraryEndpointFactory
             var header = Request.Headers.Authorization.ToString();
             var scope = header == $"Bearer {Token}" ? $"{NostosMcp.ReadScope} {NostosMcp.WriteScope}"
                 : header == $"Bearer {ReadOnlyToken}" ? NostosMcp.ReadScope
+                : header == $"Bearer {WriteWithoutReadToken}" ? NostosMcp.WriteScope
+                : header == $"Bearer {NoScopeToken}" ? string.Empty
                 : null;
             if (scope is null)
                 return Task.FromResult(AuthenticateResult.NoResult());
-            var identity = new ClaimsIdentity(
-                [
-                    new Claim(ClaimTypes.Name, "agent"),
-                    new Claim(NostosMcp.ScopeClaimType, scope),
-                ],
-                SchemeName);
+            var identity = new ClaimsIdentity([new Claim(ClaimTypes.Name, "agent")], SchemeName);
+            if (scope.Length > 0)
+                identity.AddClaim(new Claim(NostosMcp.ScopeClaimType, scope));
             return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName)));
         }
     }
