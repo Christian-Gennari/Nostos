@@ -576,8 +576,11 @@
    document in the Studio (and to reach a collection in the Library). The row
    itself stays 34px tall: the controls are out-of-flow overlays on the row, so
    growing them costs no list height. Touch gets its 44px target from
-   `.row-menu`; the rules below still cover a narrow window driven by a mouse. */
-@media (max-width: 768px) {
+   `.row-menu`; a narrow window driven by a mouse keeps the compact desktop
+   buttons, because the 44px boxes belong to a coarse pointer — on a fine
+   pointer they painted a 44px hover tile across a 34px row and squeezed the
+   name to fit three of them. */
+@media (max-width: 768px) and (pointer: coarse) {
   .toggle-btn {
     /* --indent-base drives the row's own left gutter and the chevron's offset,
        so growing the variable would also shift every row's text. Instead hold
