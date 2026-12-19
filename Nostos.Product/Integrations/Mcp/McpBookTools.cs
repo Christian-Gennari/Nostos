@@ -22,7 +22,7 @@ namespace Nostos.Backend.Integrations.Mcp;
 [McpServerToolType]
 public sealed class McpBookTools(IHttpContextAccessor http) : NostosMcpTool(http)
 {
-    [McpServerTool(Name = "overview", Title = "Library and Brain at a glance", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(Name = "overview", Title = "Library and Brain at a glance", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("A compact picture of the whole library and the Brain: every book with its collections, note totals, the most used topics, how many topic kinds exist and how many topics have none, and the books with the most notes. Use it for questions about the library as a whole.")]
     public async Task<McpOverview> OverviewAsync(CancellationToken cancellationToken = default)
     {
@@ -42,7 +42,7 @@ public sealed class McpBookTools(IHttpContextAccessor http) : NostosMcpTool(http
                 topics.Count(t => t.KindId is null)));
     }
 
-    [McpServerTool(Name = "list_books", Title = "Find books", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(Name = "list_books", Title = "Find books", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Lists or finds books in the library by title, author, ISBN, collection or shelf. Returns each book's id for the other tools.")]
     public async Task<McpBookList> ListBooksAsync(
         [Description("Words in the title or author.")] string? search = null,
@@ -84,7 +84,7 @@ public sealed class McpBookTools(IHttpContextAccessor http) : NostosMcpTool(http
         return new McpBookList(items, total, Math.Max(1, page), items.Count == 0 ? "No books match." : null);
     }
 
-    [McpServerTool(Name = "get_book", Title = "One book", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(Name = "get_book", Title = "One book", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("One book's details: title, author, year, publisher, ISBN, description, progress, rating, the user's review, and a citation for the book as a whole.")]
     public async Task<McpBook> GetBookAsync(
         [Description("The book's id.")] Guid bookId,

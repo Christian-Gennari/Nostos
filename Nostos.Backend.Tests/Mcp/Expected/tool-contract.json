@@ -339,7 +339,7 @@
       "description": "Reads one result from `search` in full: the whole note or highlight, a topic with its notes, or a passage of a book. Pass the result's `id`.",
       "annotations": {
         "title": "Read a result in full",
-        "destructiveHint": null,
+        "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true
@@ -363,7 +363,7 @@
       "description": "Finds a passage in one book by its first and last words, and returns the book's exact words. For a paper book it looks in the digital editions of the same work. Use it before quoting a passage the user names, or before `save_note` or `save_passage` with a `quoteRef`. When it asks the user to choose, call it again with `choice`.",
       "annotations": {
         "title": "Find a passage in a book",
-        "destructiveHint": null,
+        "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true
@@ -422,7 +422,7 @@
       "description": "One book's details: title, author, year, publisher, ISBN, description, progress, rating, the user's review, and a citation for the book as a whole.",
       "annotations": {
         "title": "One book",
-        "destructiveHint": null,
+        "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true
@@ -447,7 +447,7 @@
       "description": "One topic: its kind when it has one, the user's own words about it and the notes linked to it across books, newest first, each with a citation. Pass a topic id from `list_topics` or `search`.",
       "annotations": {
         "title": "One topic",
-        "destructiveHint": null,
+        "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true
@@ -479,7 +479,7 @@
       "description": "Lists or finds books in the library by title, author, ISBN, collection or shelf. Returns each book's id for the other tools.",
       "annotations": {
         "title": "Find books",
-        "destructiveHint": null,
+        "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true
@@ -547,7 +547,7 @@
       "description": "The user's documents and folders in the Writing Studio, with their paths. Finds them by name or folder, not by what they say.",
       "annotations": {
         "title": "Studio drafts",
-        "destructiveHint": null,
+        "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true
@@ -588,7 +588,7 @@
       "description": "Every highlight, note and passage the user kept from one book, in page order where Nostos knows the page, each with a citation.",
       "annotations": {
         "title": "A book's notes",
-        "destructiveHint": null,
+        "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true
@@ -623,7 +623,7 @@
       "description": "The kinds a topic can have, each with its palette colour key and how many topics use it, and how many of the 12 slots are still free. Use a kind's `id` with `set_topic_kinds`.",
       "annotations": {
         "title": "Topic kinds",
-        "destructiveHint": null,
+        "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true
@@ -639,7 +639,7 @@
       "description": "The topics that connect the user's notes across books, most used first, or those matching a search, each with its kind when it has one. Pass a topic's `id` to `fetch` to read its notes. Pass `withoutKind` to list only topics no kind has been given to yet.",
       "annotations": {
         "title": "Topics",
-        "destructiveHint": null,
+        "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true
@@ -669,7 +669,7 @@
       "description": "A compact picture of the whole library and the Brain: every book with its collections, note totals, the most used topics, how many topic kinds exist and how many topics have none, and the books with the most notes. Use it for questions about the library as a whole.",
       "annotations": {
         "title": "Library and Brain at a glance",
-        "destructiveHint": null,
+        "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true
@@ -685,7 +685,7 @@
       "description": "One Studio document as Markdown. Its `nostos:cite/` links are the Studio's live citations: keep them when you quote from the draft.",
       "annotations": {
         "title": "Read a draft",
-        "destructiveHint": null,
+        "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true
@@ -710,7 +710,7 @@
       "description": "The books the user wants to read, whether or not they own them yet: Next up first, then the rest. An entry with `ownedBookId` is already in the library (that book's id); the user keeps it on To read until they take it off the list.",
       "annotations": {
         "title": "To read",
-        "destructiveHint": null,
+        "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true
@@ -868,7 +868,7 @@
       "description": "Searches the user's own reading in one go: notes, highlights and passages they kept, topics, and the text of their imported EPUB and PDF books. Returns results with an id you can pass to `fetch`, a short excerpt, a link, and a citation. Use it before saying what a book or the user's notes say.",
       "annotations": {
         "title": "Search the library",
-        "destructiveHint": null,
+        "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true
