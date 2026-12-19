@@ -5,11 +5,13 @@
   signal,
   computed,
   inject,
+  DestroyRef,
   ElementRef,
   ChangeDetectionStrategy,
   effect,
   untracked,
 } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
 import { DragDropModule, CdkDragMove } from '@angular/cdk/drag-drop';
 import { buildFlatTree, FlatTreeNode, TreeItem } from './flat-tree.helper';
 import { NostosIconComponent } from '../icon/nostos-icon.component';
@@ -17,10 +19,43 @@ import { IconButtonComponent } from '../icon-button/icon-button.component';
 import { InlineRenameComponent } from '../inline-rename/inline-rename.component';
 import { EmptyStateComponent } from '../empty-state/empty-state.component';
 import { NOSTOS_MENU } from '../menu/menu.component';
+import {
+  AnchoredPopoverDirective,
+  type PopoverPlacement,
+} from '../anchored-popover/anchored-popover';
 
 export interface DropIndicator {
   nodeId: string;
   zone: 'inside';
+}
+
+/** How long a truncated row name must stay hovered or focused before its full text shows. */
+export const NAME_TOOLTIP_DELAY_MS = 500;
+
+/** Under the name when there is room; flip above or to the trailing edge if not. */
+const NAME_TOOLTIP_PLACEMENTS: readonly PopoverPlacement[] = [
+  { side: 'bottom', align: 'start', gap: 6 },
+  { side: 'top', align: 'start', gap: 6 },
+  { side: 'bottom', align: 'end', gap: 6 },
+  { side: 'top', align: 'end', gap: 6 },
+];
+
+export interface NameTooltipState {
+  readonly text: string;
+  readonly anchor: HTMLElement;
+}
+
+function isTruncatedText(el: HTMLElement): boolean {
+  return el.scrollWidth > el.clientWidth;
+}
+
+function isKeyboardFocusVisible(el: HTMLElement): boolean {
+  try {
+    return el.matches(':focus-visible');
+  } catch {
+    // Engines (and jsdom) without :focus-visible fall back to no keyboard tip.
+    return false;
+  }
 }
 
 @Component({
@@ -31,6 +66,7 @@ export interface DropIndicator {
     DragDropModule,
     NostosIconComponent,
     EmptyStateComponent,
+    AnchoredPopoverDirective,
     ...NOSTOS_MENU,
   ],
   templateUrl: './flat-tree.component.html',
@@ -84,7 +120,32 @@ export class FlatTreeComponent {
   readonly dropIndicator = signal<DropIndicator | null>(null);
   readonly isDragging = signal(false);
 
+  /** The truncated row name whose full text is showing, if any. */
+  readonly nameTooltip = signal<NameTooltipState | null>(null);
+  protected readonly tooltipPlacements = NAME_TOOLTIP_PLACEMENTS;
+  private tooltipTimer: ReturnType<typeof setTimeout> | null = null;
+  private tooltipTrigger: { el: HTMLElement; nodeId: string; kind: 'pointer' | 'focus' } | null =
+    null;
+
   constructor() {
+    const view = inject(DOCUMENT).defaultView;
+    if (view) {
+      view.addEventListener('scroll', this.onViewportChange, { capture: true, passive: true });
+      view.addEventListener('resize', this.onViewportChange, { passive: true });
+      inject(DestroyRef).onDestroy(() => {
+        view.removeEventListener('scroll', this.onViewportChange, { capture: true });
+        view.removeEventListener('resize', this.onViewportChange);
+        this.hideNameTooltip();
+      });
+    }
+
+    // A rename, a reload, or a row changing its label invalidates any open tip.
+    effect(() => {
+      this.items();
+      this.editingId();
+      untracked(() => this.hideNameTooltip());
+    });
+
     // The marked row is never hidden inside a closed folder: a page made in a
     // folder, or opened from outside the list, shows where it lives.
     effect(() => {
@@ -144,6 +205,7 @@ export class FlatTreeComponent {
   toggleExpand(event: MouseEvent, node: FlatTreeNode): void {
     event.stopPropagation();
     if (!node.expandable) return;
+    this.hideNameTooltip();
     this.toggleExpandState(node.id);
   }
 
@@ -153,8 +215,79 @@ export class FlatTreeComponent {
   }
 
   handleSelect(node: FlatTreeNode): void {
+    this.hideNameTooltip();
     this.nodeSelected.emit(node.originalData);
   }
+
+  // ── Truncated name tooltip ──────────────────────────────────
+  // The full text is already in the DOM (the ellipsis is painted, not cut),
+  // so this is a sighted-pointer/keyboard aid only: it never replaces the
+  // accessible name and is marked decorative.
+
+  onNamePointerEnter(node: FlatTreeNode, event: Event): void {
+    const pointer = event as PointerEvent;
+    if (pointer.pointerType === 'touch') return;
+    const target = event.currentTarget as HTMLElement | null;
+    if (!target) return;
+    this.scheduleNameTooltip(node, target, 'pointer');
+  }
+
+  onNamePointerLeave(event: Event): void {
+    const pointer = event as PointerEvent;
+    if (pointer.pointerType === 'touch') return;
+    const target = event.currentTarget as HTMLElement | null;
+    if (this.tooltipTrigger?.el === target) this.hideNameTooltip();
+  }
+
+  onRowFocusIn(node: FlatTreeNode, event: FocusEvent): void {
+    if (event.target !== event.currentTarget) return;
+    const row = event.currentTarget as HTMLElement | null;
+    if (!row || !isKeyboardFocusVisible(row)) return;
+    const name = row.querySelector<HTMLElement>('.node-name');
+    if (name) this.scheduleNameTooltip(node, name, 'focus');
+  }
+
+  onRowFocusOut(): void {
+    if (this.tooltipTrigger?.kind === 'focus') this.hideNameTooltip();
+  }
+
+  hideNameTooltip(): void {
+    this.clearTooltipTimer();
+    this.tooltipTrigger = null;
+    if (this.nameTooltip()) this.nameTooltip.set(null);
+  }
+
+  private scheduleNameTooltip(
+    node: FlatTreeNode,
+    anchor: HTMLElement,
+    kind: 'pointer' | 'focus',
+  ): void {
+    this.hideNameTooltip();
+    if (!isTruncatedText(anchor)) return;
+    this.tooltipTrigger = { el: anchor, nodeId: node.id, kind };
+    this.tooltipTimer = setTimeout(() => {
+      this.tooltipTimer = null;
+      const trigger = this.tooltipTrigger;
+      if (!trigger || trigger.el !== anchor || trigger.nodeId !== node.id) return;
+      if (!anchor.isConnected || this.editingId() === node.id) return;
+      const current = this.items().find((item) => item.id === node.id);
+      if (!current || current.name !== node.name) return;
+      if (!isTruncatedText(anchor)) return;
+      this.nameTooltip.set({ text: node.name, anchor });
+    }, NAME_TOOLTIP_DELAY_MS);
+  }
+
+  private clearTooltipTimer(): void {
+    if (this.tooltipTimer === null) return;
+    clearTimeout(this.tooltipTimer);
+    this.tooltipTimer = null;
+  }
+
+  private readonly onViewportChange = (): void => {
+    if (this.tooltipTimer !== null || this.tooltipTrigger || this.nameTooltip()) {
+      this.hideNameTooltip();
+    }
+  };
 
   /**
    * `event` is absent when the move comes from the touch row menu: that menu
@@ -163,6 +296,7 @@ export class FlatTreeComponent {
    */
   moveToRoot(node: FlatTreeNode, event?: Event): void {
     event?.stopPropagation();
+    this.hideNameTooltip();
     this.nodeMoved.emit({ item: node.originalData, newParentId: null });
   }
 
@@ -196,6 +330,7 @@ export class FlatTreeComponent {
   }
 
   onDragStarted(node: FlatTreeNode): void {
+    this.hideNameTooltip();
     this.draggedNode = node;
     this.isDragging.set(true);
 

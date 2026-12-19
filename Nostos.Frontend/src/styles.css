@@ -735,8 +735,11 @@
   scroll-padding-bottom: calc(var(--dock-bar-h) + var(--dock-float-bottom) + env(safe-area-inset-bottom, 0px) + 1rem);
   overflow-y: auto;
   overflow-x: hidden;
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
+  /* The rail still scrolls by wheel, trackpad, touch and keyboard, but the
+     bar itself stays out of the panel's way: a 248px rail has no room for a
+     scrollbar beside its rows. High-contrast and forced-colors modes bring
+     the native bar back below — there it is the only scroll indicator. */
+  scrollbar-width: none;
   display: flex;
   flex-direction: column;
   /* Groups are separated by more room than rows are, so the space itself says
@@ -744,30 +747,34 @@
   gap: 1.75rem;
 }
 
-.side-nav:is(:hover, :focus-within) .nav-scroll-area {
-  scrollbar-color: var(--scrollbar-thumb) transparent;
+@supports not (scrollbar-width: none) {
+  .side-nav .nav-scroll-area::-webkit-scrollbar {
+    display: none;
+  }
 }
 
-@supports not (scrollbar-color: auto) {
+@media (forced-colors: active), (prefers-contrast: more) {
   .side-nav .nav-scroll-area {
     scrollbar-width: auto;
+    scrollbar-color: auto;
   }
+}
 
-  .side-nav .nav-scroll-area::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
+@supports not (scrollbar-width: none) {
+  @media (forced-colors: active), (prefers-contrast: more) {
+    .side-nav .nav-scroll-area::-webkit-scrollbar {
+      display: block;
+      width: 8px;
+      height: 8px;
+    }
 
-  .side-nav .nav-scroll-area::-webkit-scrollbar-thumb {
-    background: transparent;
-  }
+    .side-nav .nav-scroll-area::-webkit-scrollbar-thumb {
+      background: var(--scrollbar-thumb);
+    }
 
-  .side-nav:is(:hover, :focus-within) .nav-scroll-area::-webkit-scrollbar-thumb {
-    background: var(--scrollbar-thumb);
-  }
-
-  .side-nav:is(:hover, :focus-within) .nav-scroll-area::-webkit-scrollbar-thumb:hover {
-    background: var(--scrollbar-thumb-hover);
+    .side-nav .nav-scroll-area::-webkit-scrollbar-track {
+      background: transparent;
+    }
   }
 }
 

@@ -1,7 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CdkDragMove } from '@angular/cdk/drag-drop';
 
-import { FlatTreeComponent } from './flat-tree.component';
+import { FlatTreeComponent, NAME_TOOLTIP_DELAY_MS } from './flat-tree.component';
 
 const items = [
   { id: 'a', name: 'Alpha', parentId: null },
@@ -412,6 +412,136 @@ describe('FlatTreeComponent', () => {
       component.nodeAddChild.subscribe(emitted);
       add.click();
       expect(emitted).toHaveBeenCalledWith(expect.objectContaining({ id: 'b' }));
+    });
+  });
+
+  describe('truncated name tooltip', () => {
+    function nameOf(id: string): HTMLElement {
+      return row(id).querySelector('.node-name') as HTMLElement;
+    }
+
+    function setWidths(el: HTMLElement, clientWidth: number, scrollWidth: number): void {
+      Object.defineProperty(el, 'clientWidth', { configurable: true, value: clientWidth });
+      Object.defineProperty(el, 'scrollWidth', { configurable: true, value: scrollWidth });
+    }
+
+    function pointer(type: string, pointerType = 'mouse'): Event {
+      const event = new MouseEvent(type, { bubbles: false });
+      Object.defineProperty(event, 'pointerType', { configurable: true, value: pointerType });
+      return event;
+    }
+
+    function tooltip(): HTMLElement | null {
+      return fixture.nativeElement.querySelector('.name-tooltip') as HTMLElement | null;
+    }
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('shows the full name after a long hover only when the label is truncated', () => {
+      vi.useFakeTimers();
+      const name = nameOf('b');
+      setWidths(name, 120, 240);
+
+      name.dispatchEvent(pointer('pointerenter'));
+      vi.advanceTimersByTime(NAME_TOOLTIP_DELAY_MS - 1);
+      fixture.detectChanges();
+      expect(tooltip()).toBeNull();
+
+      vi.advanceTimersByTime(1);
+      fixture.detectChanges();
+      expect(tooltip()?.textContent?.trim()).toBe('Beta');
+      expect(tooltip()?.getAttribute('aria-hidden')).toBe('true');
+      expect(component.nameTooltip()?.text).toBe('Beta');
+    });
+
+    it('never opens for a label that fits', () => {
+      vi.useFakeTimers();
+      const name = nameOf('b');
+      setWidths(name, 120, 120);
+
+      name.dispatchEvent(pointer('pointerenter'));
+      vi.advanceTimersByTime(NAME_TOOLTIP_DELAY_MS * 2);
+      fixture.detectChanges();
+
+      expect(component.nameTooltip()).toBeNull();
+      expect(tooltip()).toBeNull();
+    });
+
+    it('cancels a pending tip when the pointer leaves before the delay', () => {
+      vi.useFakeTimers();
+      const name = nameOf('b');
+      setWidths(name, 120, 240);
+
+      name.dispatchEvent(pointer('pointerenter'));
+      vi.advanceTimersByTime(NAME_TOOLTIP_DELAY_MS - 1);
+      name.dispatchEvent(pointer('pointerleave'));
+      vi.advanceTimersByTime(NAME_TOOLTIP_DELAY_MS);
+      fixture.detectChanges();
+
+      expect(component.nameTooltip()).toBeNull();
+    });
+
+    it('rechecks truncation just before opening', () => {
+      vi.useFakeTimers();
+      const name = nameOf('b');
+      setWidths(name, 120, 240);
+
+      name.dispatchEvent(pointer('pointerenter'));
+      setWidths(name, 120, 120);
+      vi.advanceTimersByTime(NAME_TOOLTIP_DELAY_MS);
+      fixture.detectChanges();
+
+      expect(component.nameTooltip()).toBeNull();
+    });
+
+    it('ignores synthesized touch pointers', () => {
+      vi.useFakeTimers();
+      const name = nameOf('b');
+      setWidths(name, 120, 240);
+
+      name.dispatchEvent(pointer('pointerenter', 'touch'));
+      vi.advanceTimersByTime(NAME_TOOLTIP_DELAY_MS);
+      fixture.detectChanges();
+
+      expect(component.nameTooltip()).toBeNull();
+    });
+
+    it('reveals on keyboard focus-visible and hides when focus leaves', () => {
+      vi.useFakeTimers();
+      const name = nameOf('b');
+      setWidths(name, 120, 240);
+      const rowEl = row('b');
+      vi.spyOn(rowEl, 'matches').mockImplementation(
+        (selector) => selector === ':focus-visible',
+      );
+
+      rowEl.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+      vi.advanceTimersByTime(NAME_TOOLTIP_DELAY_MS);
+      fixture.detectChanges();
+      expect(component.nameTooltip()?.text).toBe('Beta');
+
+      rowEl.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      fixture.detectChanges();
+      expect(component.nameTooltip()).toBeNull();
+    });
+
+    it('closes an open tip when the pointer leaves', () => {
+      vi.useFakeTimers();
+      const name = nameOf('b');
+      setWidths(name, 120, 240);
+
+      name.dispatchEvent(pointer('pointerenter'));
+      vi.advanceTimersByTime(NAME_TOOLTIP_DELAY_MS);
+      fixture.detectChanges();
+      expect(tooltip()).toBeTruthy();
+
+      name.dispatchEvent(pointer('pointerleave'));
+      fixture.detectChanges();
+
+      expect(component.nameTooltip()).toBeNull();
+      expect(tooltip()).toBeNull();
     });
   });
 
