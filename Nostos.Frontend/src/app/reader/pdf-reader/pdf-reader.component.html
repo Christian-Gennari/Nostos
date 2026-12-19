@@ -32,6 +32,8 @@
       (scrollModeChange)="onScrollModeChange($event)"
       [showBorders]="false"
       [zoom]="zoomLevel()"
+      (zoomChange)="onViewerZoomChange($event)"
+      (currentZoomFactor)="onCurrentZoomFactor($event)"
       [rotation]="rotation()"
       [ignoreKeys]="ignoredViewerKeys"
       (pagesLoaded)="onPagesLoaded($event)"
