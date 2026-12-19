@@ -52,7 +52,9 @@ public sealed record BookTextQuoteCandidate(
     string Text,
     int WordCount,
     string? Chapter,
-    int PositionPercent);
+    int PositionPercent,
+    int? PdfPage = null,
+    string? PdfPageLabel = null);
 
 public sealed record BookTextQuoteFindResult(
     BookTextQuoteFindStatus Status,
@@ -331,6 +333,7 @@ public sealed class BookTextQuoteFinder(
                 var position = state.ChunkCount > 0
                     ? (chunks[first].Ordinal + 0.5) / state.ChunkCount
                     : 0;
+                var pdf = window.PdfPlaceOf(chunks, span.Start, span.End);
                 matches[key] = new Match(
                     reference,
                     source.Book,
@@ -338,6 +341,8 @@ public sealed class BookTextQuoteFinder(
                     chunks[first].HeadingPath,
                     Math.Clamp(position, 0, 1),
                     span.Score,
+                    pdf?.Page,
+                    pdf?.Label,
                     (chunks[last].Ordinal, span.End - window.Starts[last]));
             }
         }
@@ -399,6 +404,8 @@ public sealed class BookTextQuoteFinder(
         IReadOnlyList<string> Headings,
         double Position,
         double Score,
+        int? PdfPage,
+        string? PdfPageLabel,
         (int Ordinal, int Offset) EndKey)
     {
         public string Fingerprint => string.Join(' ', QuoteMatcher.Tokenize(Text).Select(token => token.Value));
@@ -411,8 +418,10 @@ public sealed class BookTextQuoteFinder(
             Book.Type,
             Text,
             QuoteMatcher.Tokenize(Text).Count,
-            Headings.Count > 0 ? Headings[^1] : null,
-            (int)Math.Round(Position * 100));
+            Headings.FirstOrDefault(heading => !string.IsNullOrWhiteSpace(heading))?.Trim(),
+            (int)Math.Round(Position * 100),
+            PdfPage,
+            PdfPageLabel);
     }
 }
 
@@ -507,10 +516,22 @@ internal sealed record QuoteWindow(string Text, IReadOnlyList<int> Starts, IRead
     /// The 1-based PDF page all of <paramref name="start"/>..<paramref name="end"/>
     /// stands on, or null when it crosses pages or is not PDF text.
     /// </summary>
-    public int? PdfPageOf(IReadOnlyList<BookTextIndexedChunk> chunks, int start, int end)
+    public int? PdfPageOf(IReadOnlyList<BookTextIndexedChunk> chunks, int start, int end) =>
+        PdfPlaceOf(chunks, start, end)?.Page;
+
+    /// <summary>
+    /// The 1-based PDF page and its printed label that all of <paramref name="start"/>..<paramref name="end"/>
+    /// stands on, or null when it crosses pages or is not PDF text.
+    /// </summary>
+    public (int Page, string? Label)? PdfPlaceOf(IReadOnlyList<BookTextIndexedChunk> chunks, int start, int end)
     {
-        var first = PdfPageIndexAt(chunks, start);
-        return first is { } page && page == PdfPageIndexAt(chunks, end - 1) ? page + 1 : null;
+        var first = PdfAt(chunks, start);
+        var last = PdfAt(chunks, end - 1);
+        if (first is null || last is null || first.PageIndex < 0 || first.PageIndex != last.PageIndex)
+            return null;
+
+        var label = string.IsNullOrWhiteSpace(first.PageLabel) ? null : first.PageLabel.Trim();
+        return (first.PageIndex + 1, label);
     }
 
     /// <summary>
@@ -536,13 +557,13 @@ internal sealed record QuoteWindow(string Text, IReadOnlyList<int> Starts, IRead
         return new BookTextQuoteEnd(segment.Locator, (start ?? 0) + within - segment.TextStart);
     }
 
-    private int? PdfPageIndexAt(IReadOnlyList<BookTextIndexedChunk> chunks, int offset)
+    private PdfBookTextSourceLocator? PdfAt(IReadOnlyList<BookTextIndexedChunk> chunks, int offset)
     {
         var index = ChunkAt(offset);
         var within = offset - Starts[index];
         var segment = chunks[index].SourceSegments.FirstOrDefault(
             candidate => within >= candidate.TextStart && within < candidate.TextStart + candidate.TextLength);
-        return (segment?.Locator as PdfBookTextSourceLocator)?.PageIndex;
+        return segment?.Locator as PdfBookTextSourceLocator;
     }
 
     private static int Overlap(StringBuilder previous, string next)

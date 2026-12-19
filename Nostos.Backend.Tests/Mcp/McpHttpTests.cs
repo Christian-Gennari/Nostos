@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -20,6 +21,7 @@ using Nostos.Backend.Integrations.Mcp;
 using Nostos.Backend.Providers.Acquisition;
 using Nostos.Backend.Services;
 using Nostos.Backend.Tests.Support;
+using Nostos.Product.BookText;
 using Nostos.Shared.Dtos;
 using Xunit;
 
@@ -317,6 +319,115 @@ public sealed class McpHttpTests : IAsyncLifetime
         var note = (await CallAsync("list_notes", new() { ["bookId"] = bookId })).GetProperty("notes")[0];
 
         note.GetProperty("citation").GetProperty("location").GetString().Should().Be("The Storm");
+    }
+
+    [Fact]
+    public async Task Find_quote_names_the_same_chapter_as_search_for_an_epub_passage()
+    {
+        var bookId = await CreateBookAsync("Twilight of the Idols", "Friedrich Nietzsche", "1889", "ebook");
+        const string text = "Morality as Anti-Nature\n\n1\n\nWhat is good? All that heightens the feeling of power, the feeling of power in man.";
+        await SeedIndexedTextAsync(bookId, "twilight.epub", BookTextSourceFormat.Epub,
+            [(text, ["Morality as Anti-Nature", "1"], [EpubSegment(text, "chapter.xhtml")])]);
+
+        var found = await CallAsync("find_quote", new()
+        {
+            ["bookId"] = bookId,
+            ["startsWith"] = "What is good?",
+            ["endsWith"] = "in man.",
+        });
+        var searched = (await CallAsync("search", new() { ["query"] = "heightens", ["kind"] = "book_text" })).GetProperty("results")[0];
+
+        var candidate = found.GetProperty("candidates")[0];
+        var citation = candidate.GetProperty("citation");
+        candidate.GetProperty("chapter").GetString().Should().Be("Morality as Anti-Nature");
+        citation.GetProperty("location").GetString().Should().Be(searched.GetProperty("citation").GetProperty("location").GetString());
+        citation.GetProperty("link").GetString().Should().Be(searched.GetProperty("citation").GetProperty("link").GetString());
+        citation.GetProperty("link").GetString().Should().Be($"nostos:cite/{bookId:D}?loc=c%3AMorality%20as%20Anti-Nature&as=quote");
+        candidate.TryGetProperty("pdfPage", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Find_quote_cites_a_pdf_passages_page_when_it_is_certain()
+    {
+        var bookId = await CreateBookAsync("The Salt Meridian", "Ada Author", "1900", "ebook");
+        const string onePage = "Ropes coil best when they are dry, and a dry rope holds.";
+        const string acrossPages = "The ford was shallow at dawn, and the drovers crossed before the tide turned.";
+        var split = acrossPages.IndexOf(" and the drovers", StringComparison.Ordinal);
+        await SeedIndexedTextAsync(bookId, "salt.pdf", BookTextSourceFormat.Pdf,
+        [
+            (onePage, [], [new BookTextSourceSegment(0, onePage.Length, new PdfBookTextSourceLocator(4, "31", 0, onePage.Length))]),
+            (acrossPages, [],
+            [
+                new BookTextSourceSegment(0, split, new PdfBookTextSourceLocator(10, "20", 0, split)),
+                new BookTextSourceSegment(split, acrossPages.Length - split, new PdfBookTextSourceLocator(11, "21", 0, acrossPages.Length - split)),
+            ]),
+        ]);
+
+        var found = await CallAsync("find_quote", new()
+        {
+            ["bookId"] = bookId,
+            ["startsWith"] = "Ropes coil best",
+            ["endsWith"] = "a dry rope holds.",
+        });
+        var searched = (await CallAsync("search", new() { ["query"] = "Ropes coil", ["kind"] = "book_text" })).GetProperty("results")[0];
+        var candidate = found.GetProperty("candidates")[0];
+        var citation = candidate.GetProperty("citation");
+
+        candidate.GetProperty("pdfPage").GetInt32().Should().Be(5);
+        citation.GetProperty("location").GetString().Should().Be("p. 31").And.Be(searched.GetProperty("citation").GetProperty("location").GetString());
+        citation.GetProperty("link").GetString().Should().Be($"nostos:cite/{bookId:D}?p=5&as=quote")
+            .And.Be(searched.GetProperty("citation").GetProperty("link").GetString());
+
+        var across = await CallAsync("find_quote", new()
+        {
+            ["bookId"] = bookId,
+            ["startsWith"] = "The ford was shallow",
+            ["endsWith"] = "before the tide turned.",
+        });
+        var uncertain = across.GetProperty("candidates")[0];
+        uncertain.TryGetProperty("pdfPage", out _).Should().BeFalse();
+        var uncertainCitation = uncertain.GetProperty("citation");
+        if (uncertainCitation.TryGetProperty("location", out var uncertainLocation))
+            uncertainLocation.ValueKind.Should().Be(JsonValueKind.Null);
+        uncertainCitation.GetProperty("link").GetString().Should().NotContain("p=");
+    }
+
+    private static BookTextSourceSegment EpubSegment(string text, string href, int spineIndex = 0) =>
+        new(0, text.Length, new EpubBookTextSourceLocator(spineIndex, href));
+
+    private async Task SeedIndexedTextAsync(
+        Guid bookId,
+        string fileName,
+        BookTextSourceFormat format,
+        IReadOnlyList<(string Text, IReadOnlyList<string> Headings, IReadOnlyList<BookTextSourceSegment> Segments)> chunks)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var index = scope.ServiceProvider.GetRequiredService<IBookTextIndex>();
+        await index.EnsureSchemaAsync();
+
+        var sha = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(bookId.ToString("D"))));
+        const string version = BookTextArtifactSchema.CurrentExtractorVersion;
+        await index.ScheduleAsync(bookId, fileName, format);
+        var work = await index.TryClaimNextAsync(TimeSpan.FromMinutes(5));
+        work.Should().NotBeNull();
+        var revision = new BookTextSourceRevision(bookId, sha, version, format);
+        var indexed = chunks.Select((chunk, ordinal) => new BookTextIndexedChunk(
+            BookTextIdentity.ChunkId(revision, ordinal),
+            bookId,
+            sha,
+            version,
+            format,
+            ordinal,
+            chunk.Text,
+            chunk.Headings,
+            chunk.Segments)).ToList();
+        (await index.ReplaceReadyAsync(revision, indexed, indexed.Sum(chunk => (long)chunk.Text.Length), work!.Attempt)).Should().BeTrue();
+
+        await using var db = await Contexts().CreateDbContextAsync();
+        var book = await db.Books.SingleAsync(b => b.Id == bookId);
+        book.FileDetails.HasFile = true;
+        book.FileDetails.FileName = fileName;
+        await db.SaveChangesAsync();
     }
 
     private async Task<Guid> CreateEpubAsync(string title, string author)
@@ -1201,9 +1312,9 @@ public sealed class McpHttpTests : IAsyncLifetime
     private static string Text(CallToolResult result) =>
         string.Concat(result.Content.OfType<TextContentBlock>().Select(c => c.Text));
 
-    private async Task<Guid> CreateBookAsync(string title, string author, string publishedDate)
+    private async Task<Guid> CreateBookAsync(string title, string author, string publishedDate, string type = "physical")
     {
-        var response = await _http.PostAsJsonAsync("/api/books", new { type = "physical", title, author, publishedDate });
+        var response = await _http.PostAsJsonAsync("/api/books", new { type, title, author, publishedDate });
         response.EnsureSuccessStatusCode();
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         return body.GetProperty("id").GetGuid();

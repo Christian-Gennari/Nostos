@@ -216,6 +216,8 @@ internal sealed record McpQuoteCandidate(
     int Words,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Text,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Preview,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? PdfPage = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PdfPageLabel = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] McpCitation? Citation = null);
 
 /// <summary>The Studio documents <c>list_drafts</c> returns; a folder has no link to open.</summary>
