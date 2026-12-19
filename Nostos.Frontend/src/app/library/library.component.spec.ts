@@ -494,7 +494,7 @@ describe('Library', () => {
     expect(toast.toasts().map((t) => t.message)).toContain('Marked all editions as finished');
   });
 
-  it('reloads the shelf book and says so when finishing all editions fails', () => {
+  it('reloads every affected shelf row and says so when finishing all editions fails', () => {
     const books = TestBed.inject(BooksService) as unknown as {
       update: ReturnType<typeof vi.fn>;
       get: ReturnType<typeof vi.fn>;
@@ -510,18 +510,26 @@ describe('Library', () => {
       progressPercent: 40,
       otherEditions: [edition],
     } as Book;
-    component.rawBooks.set([card]);
+    const sibling = {
+      ...card,
+      id: 'e2',
+      type: 'audiobook',
+      progressPercent: 0,
+      otherEditions: [{ ...edition, id: 'b1' }],
+    } as Book;
+    component.rawBooks.set([card, sibling]);
     books.update.mockImplementation((id: string) =>
       id === 'b1' ? of({ ...card, finishedAt: '2026-10-01T10:00:00Z', progressPercent: 100 }) : throwError(() => new Error('boom')),
     );
     books.update.mockClear();
-    books.get.mockReturnValue(of(card));
+    books.get.mockImplementation((id: string) => of(id === 'b1' ? card : sibling));
 
     component.toggleFinished(card, new Event('click'));
     finishEditions.resolve('all');
 
-    expect(books.get).toHaveBeenCalledWith('b1');
+    expect(books.get.mock.calls.map((call: unknown[]) => call[0]).sort()).toEqual(['b1', 'e2']);
     expect(component.rawBooks()[0].finishedAt).toBeNull();
+    expect(component.rawBooks()[1].finishedAt).toBeNull();
     expect(toast.toasts().map((t) => t.message)).toContain('Could not update the status');
   });
 

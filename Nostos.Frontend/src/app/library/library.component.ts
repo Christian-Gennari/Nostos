@@ -1217,21 +1217,40 @@ export class Library implements OnInit, AfterViewInit, OnDestroy {
           this.toast.success('Marked all editions as finished');
         },
         error: () => {
-          this.reloadBook(book.id);
+          this.reloadEditions(finishTargetIds(book));
           this.toast.error('Could not update the status');
         },
       });
   }
 
-  /** After a failed multi-edition write, reads the book's real state back. */
-  private reloadBook(id: string): void {
-    this.booksService
-      .get(id)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (updated) => this.syncToggledBook(updated),
-        error: () => this.refreshBooks(),
-      });
+  /**
+   * After a failed multi-edition write, reads every affected edition's real
+   * state back. A sibling edition can have its own shelf row, and some writes
+   * may have landed before another failed.
+   */
+  private reloadEditions(ids: readonly string[]): void {
+    let remaining = ids.length;
+    let fellBack = false;
+    const done = () => {
+      remaining -= 1;
+      if (remaining === 0 && !fellBack) this.refreshStatusCounts();
+    };
+    for (const id of ids) {
+      this.booksService
+        .get(id)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (updated) => this.syncToggledBook(updated, false),
+          error: () => {
+            if (!fellBack) {
+              fellBack = true;
+              this.refreshBooks();
+            }
+            done();
+          },
+          complete: done,
+        });
+    }
   }
 
   updateRating(book: Book, newRating: number): void {

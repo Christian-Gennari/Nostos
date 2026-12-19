@@ -721,6 +721,36 @@ describe('BookDetailStore', () => {
       progressWrites()[0].flush({});
     });
 
+    it('offers to finish the other editions when the last page flips it to finished', () => {
+      store.book.set({ ...PAPER_BOOK, workId: 'w1', otherEditions: [EDITION] });
+      store.setPaperPage(880);
+
+      expect(finishEditions.pending()?.prompt.description).toBe('Audiobook is not finished.');
+      finishEditions.resolve('all');
+
+      const siblingWrite = httpMock.expectOne('/api/books/e2');
+      expect(siblingWrite.request.body).toEqual({ isFinished: true });
+      siblingWrite.flush({
+        ...BOOK,
+        id: 'e2',
+        finishedAt: '2026-10-01T10:00:05Z',
+        progressPercent: 100,
+      });
+      const selfWrite = httpMock.expectOne(
+        (request) => request.method === 'PUT' && request.url === '/api/books/b1',
+      );
+      expect(selfWrite.request.body).toEqual({ isFinished: true });
+      selfWrite.flush({
+        ...PAPER_BOOK,
+        finishedAt: '2026-10-01T10:00:00Z',
+        progressPercent: 100,
+      });
+
+      expect(store.book()?.otherEditions?.[0].finishedAt).toBe('2026-10-01T10:00:05Z');
+      store.flushPaperPage();
+      progressWrites()[0].flush({});
+    });
+
     it('ignores a book that is not paper, and a page that is not finite', () => {
       store.book.set(BOOK);
       store.setPaperPage(10);
