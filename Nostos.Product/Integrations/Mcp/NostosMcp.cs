@@ -25,7 +25,8 @@ namespace Nostos.Backend.Integrations.Mcp;
 ///
 /// What a caller may do comes from <see cref="McpScopes"/>: the host puts
 /// <c>nostos:read</c> / <c>nostos:write</c> in a <c>scope</c> claim, and a
-/// write tool called without <c>nostos:write</c> answers with a tool error.
+/// write tool called without <c>nostos:write</c> answers with a tool error. The
+/// tool list leaves out what the caller may not use.
 /// </summary>
 public static class NostosMcp
 {
@@ -47,7 +48,7 @@ public static class NostosMcp
     /// <summary>Needed for every tool.</summary>
     public const string ReadScope = "nostos:read";
 
-    /// <summary>Also needed for the tools that change something: save, create, add or edit.</summary>
+    /// <summary>Also needed for the tools that change something: save, create, add, edit or delete.</summary>
     public const string WriteScope = "nostos:write";
 
     /// <summary>The client id MCP captures carry, so their receipts are their own.</summary>
@@ -79,6 +80,7 @@ public static class NostosMcp
         - Edit or delete a note, highlight or passage only when the user asks. `update_note` and `update_passage` change only what you pass and return an `undo` that puts the previous words and topics back; `delete_note` and `delete_passage` remove it after the user confirms, and answer with what was removed.
         - Add a book or change a book's details only when the user asks. `update_book` keeps a detail the book already has unless the user asked to change it (`replace: true`).
         - Books on paper have notes but no searchable text. A book that is still being indexed may return no passages yet.
+        - A connection can be read-only. Then the tools that save, add, change or remove something are not in your tool list: when the user asks for one, say that this connection can only read, and that they can connect Nostos again with read and write access.
         """;
 
     /// <summary>Registers the MCP server and its tools. A host calls it to offer MCP.</summary>
@@ -114,8 +116,11 @@ public static class NostosMcp
                 typeof(McpWritingTools),
                 typeof(McpReadingListTools),
             ], Json)
-            // Writes need the nostos:write scope; see McpScopes.
-            .WithRequestFilters(filters => filters.AddCallToolFilter(McpScopes.Enforce));
+            // Writes need the nostos:write scope; see McpScopes. Enforce is
+            // the guard, ListCovered keeps the tool list in step with it.
+            .WithRequestFilters(filters => filters
+                .AddListToolsFilter(McpScopes.ListCovered)
+                .AddCallToolFilter(McpScopes.Enforce));
         return services;
     }
 

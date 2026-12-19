@@ -227,7 +227,9 @@ public sealed class McpOAuthTests : IAsyncLifetime
             ["thought"] = "Simplify.",
         });
         var read = await mcp.CallToolAsync("list_books", new Dictionary<string, object?>());
+        var listed = (await mcp.ListToolsAsync()).Select(t => t.Name);
 
+        listed.Should().Contain("list_books").And.NotContain(["save_note", "delete_note", "update_book"]);
         save.IsError.Should().BeTrue();
         Text(save).Should().Be(McpScopes.ReadOnlyRefusal);
         read.IsError.Should().NotBe(true, Text(read));

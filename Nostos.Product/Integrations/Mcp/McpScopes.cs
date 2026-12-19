@@ -6,7 +6,9 @@ namespace Nostos.Backend.Integrations.Mcp;
 
 /// <summary>
 /// What a connected app may do (issue #1469), checked once for every tool
-/// call by the filter <see cref="NostosMcp.AddNostosMcp"/> installs.
+/// call by the filter <see cref="NostosMcp.AddNostosMcp"/> installs. A second
+/// filter leaves the tools a caller may not use out of its tool list
+/// (issue #1957); that only describes the access, the call filter enforces it.
 ///
 /// The host's authentication says it in OAuth's own words: a
 /// <see cref="NostosMcp.ScopeClaimType"/> claim holding space-separated scopes
@@ -68,8 +70,17 @@ public static class McpScopes
     /// A tool without annotations counts as one that writes, so a new tool is
     /// refused to a read-only caller until it is marked read-only.
     /// </summary>
-    internal static bool IsWriteTool(McpServerTool tool) =>
-        tool.ProtocolTool.Annotations?.ReadOnlyHint != true;
+    internal static bool IsWriteTool(Tool tool) =>
+        tool.Annotations?.ReadOnlyHint != true;
+
+    /// <summary>
+    /// Why the caller may not use the tool, or null when it may. The one rule
+    /// behind both the refusal and the tool list, so they cannot disagree.
+    /// </summary>
+    internal static string? RefusalFor(ClaimsPrincipal? user, Tool tool) =>
+        !CanRead(user) ? NoReadRefusal
+        : IsWriteTool(tool) && !CanWrite(user) ? ReadOnlyRefusal
+        : null;
 
     /// <summary>
     /// The call-tool filter: a tool the caller's scopes do not cover answers
@@ -79,21 +90,31 @@ public static class McpScopes
         McpRequestHandler<CallToolRequestParams, CallToolResult> next) =>
         (context, cancellationToken) =>
         {
-            if (context.MatchedPrimitive is McpServerTool tool)
+            if (context.MatchedPrimitive is McpServerTool tool
+                && RefusalFor(context.User, tool.ProtocolTool) is { } refusal)
             {
-                var refusal = !CanRead(context.User) ? NoReadRefusal
-                    : IsWriteTool(tool) && !CanWrite(context.User) ? ReadOnlyRefusal
-                    : null;
-                if (refusal is not null)
+                return ValueTask.FromResult(new CallToolResult
                 {
-                    return ValueTask.FromResult(new CallToolResult
-                    {
-                        IsError = true,
-                        Content = [new TextContentBlock { Text = refusal }],
-                    });
-                }
+                    IsError = true,
+                    Content = [new TextContentBlock { Text = refusal }],
+                });
             }
 
             return next(context, cancellationToken);
+        };
+
+    /// <summary>
+    /// The list-tools filter: the caller sees only the tools its scopes cover.
+    /// The list differs per caller, so it is marked private: a cache shared
+    /// between callers must not serve one caller's list to another.
+    /// </summary>
+    internal static McpRequestHandler<ListToolsRequestParams, ListToolsResult> ListCovered(
+        McpRequestHandler<ListToolsRequestParams, ListToolsResult> next) =>
+        async (context, cancellationToken) =>
+        {
+            var result = await next(context, cancellationToken);
+            result.Tools = [.. result.Tools.Where(tool => RefusalFor(context.User, tool) is null)];
+            result.CacheScope = CacheScope.Private;
+            return result;
         };
 }

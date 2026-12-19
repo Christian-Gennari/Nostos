@@ -116,6 +116,15 @@ describe('ConnectedAppsSettingsComponent', () => {
     expect(text('connected-apps-empty')).toContain('No tokens yet');
   });
 
+  it('says what a read and write app can change and delete', () => {
+    const copy = text('connected-apps-create')!;
+    expect(copy).toContain('change notes, passages and book details');
+    expect(copy).toContain('set or create topic kinds');
+    expect(copy).toContain('delete notes, highlights and passages');
+    expect(copy).toContain('No app can delete a book or a draft');
+    expect(copy).not.toContain('never deletes');
+  });
+
   it('needs a name before it makes a token', () => {
     expect((el('connected-apps-make') as HTMLButtonElement).disabled).toBe(true);
     typeName('   ');
@@ -132,6 +141,7 @@ describe('ConnectedAppsSettingsComponent', () => {
 
     expect(api.createToken).toHaveBeenCalledWith('Claude Code', 'read_write');
     expect(text('connected-apps-token-value')).toBe(secret);
+    expect(text('connected-apps-new-token')).toContain('read, add to, change and delete from your library');
     expect(text('connected-apps-snippet')).toContain(`Authorization: Bearer ${secret}`);
     expect(all('connected-apps-item')).toHaveLength(2);
     expect(all('connected-apps-item')[0].textContent).toContain('Read and write');

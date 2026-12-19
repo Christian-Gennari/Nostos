@@ -190,13 +190,26 @@ curl -si https://nostos.example.com/api/books | head -n 1                      #
 3. Continue with steps 3 to 5 above. The code page names the app as ChatGPT
    calls itself.
 
+## What a connected app may do
+
+- **Read only:** search, read and quote your books, notes, topics, drafts and To
+  read list. The app does not see the tools that change something, and Nostos
+  refuses them if it calls one.
+- **Read and write:** also save notes, passages, drafts and To read entries, add
+  books, change notes, passages and book details, set or create topic kinds, and
+  delete notes, highlights and passages. Nostos does not ask you before a change
+  and keeps no copy of what an app deletes. Your AI app may ask you first: that
+  is the app's setting. No tool deletes a book or a draft, or changes an
+  existing draft.
+
 ## What a connected app may do with topics
 
 With read and write access, an app can classify the Brain's topics: it reads
 their kind with `list_topics` / `get_topic`, lists the kinds with
 `list_topic_kinds`, and gives topics a kind with `set_topic_kinds` (at most 100
-in one call, in one transaction). With read-only access those tools are refused
-like every other write.
+in one call, in one transaction). With read-only access the app does not see
+`set_topic_kinds` and `create_topic_kind`, and Nostos refuses them, like every
+other write.
 
 A kind you set by hand in Nostos is yours: `set_topic_kinds` skips topics whose
 kind source is `reader` and says which ones in `skippedReaderKinds`, unless the

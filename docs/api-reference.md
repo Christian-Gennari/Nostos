@@ -1352,7 +1352,8 @@ During a restore the application enters maintenance mode: `/api` and `/mcp` retu
 
 A Model Context Protocol server (Streamable HTTP, stateless) for the user's own
 AI app: Claude, ChatGPT, Gemini or a local agent. It lets that app search,
-quote and cite the library and keep notes in it, on the app's own plan.
+quote and cite the library and, with write access, add to it, change it and
+delete notes and passages, on the app's own plan.
 
 **Off until a host turns it on.** The product registers the server everywhere
 but maps `/mcp` only when the host registers the `NostosMcp` authorization
@@ -1373,8 +1374,13 @@ read across every `scope` claim (and the type ASP.NET's JWT handler maps it to).
 claim at all counts as read-only. A tool the scopes do not cover answers with a tool error
 (`isError: true`, e.g. "This connection to Nostos is read-only, so nothing was
 saved…") and never runs; a tool without a `readOnlyHint` counts as a write.
-The check is the call-tool filter `McpScopes.Enforce`
-(`Nostos.Product/Integrations/Mcp/McpScopes.cs`), installed by
+`tools/list` leaves those tools out (#1957): a read-only caller, or one with no
+scope claim, sees only the read tools, and a caller without `nostos:read` sees
+none. The list differs per caller, so it carries `cacheScope: "private"`. It
+only describes the access; the refusal is the guard.
+The check is the call-tool filter `McpScopes.Enforce`, and the list filter is
+`McpScopes.ListCovered` (`Nostos.Product/Integrations/Mcp/McpScopes.cs`). Both
+ask `McpScopes.RefusalFor`, and both are installed by
 `AddNostosMcp`, so a host only fills the claim: SelfHosted from the token's
 scope, Cloud straight from the Clerk OAuth access token's `scope`
 (e.g. `"openid profile email offline_access nostos:read nostos:write"`).
@@ -1601,7 +1607,8 @@ of its ends stay where they are. The result carries the new `note` and
 topics, empty when nothing changed. `delete_note` and `delete_passage` call
 `INoteService.DeleteAsync` and answer with what was removed (`quote`, `note`,
 `topics`, and a passage's `title`), so the user can keep it again. All four are
-annotated destructive, so a client asks the user to confirm before calling one.
+annotated destructive, so a client can ask the user to confirm first; Nostos
+itself does not ask.
 `create_draft` never changes an existing document; a resend with the same
 name, folder and words within ten minutes returns the document it already
 made (`duplicate: true`). `add_to_reading_list` returns an existing entry
@@ -1628,8 +1635,9 @@ publisher, language, series and volume through `ILibraryService.UpdateBookAsync`
 the call passes `replace: true`, and returns `changed` (each field with `from`
 and `to`), `kept` (details it left because they had a value) and `undo` (the
 `update_book` arguments that put the old values back). It is annotated
-destructive because `replace` overwrites. There is no cover-by-URL: Nostos has
-no server-side cover download for an arbitrary URL with SSRF protection.
+destructive because `replace` overwrites. `add_book` and `update_book` also take
+an https `coverUrl`, which Nostos downloads; an existing cover is replaced only
+by `update_book` with `replace: true`, and the old one cannot be put back.
 Writes advance the library revision, so open tabs update through
 `/api/library/changes`.
 
