@@ -36,14 +36,18 @@ public sealed class McpNoteTools(IHttpContextAccessor http) : NostosMcpTool(http
             .ToList();
         var take = Math.Clamp(limit, 1, MaxNotesPage);
         var skip = Math.Max(0, offset);
-        var page = ordered.Skip(skip).Take(take).Select(n => new McpNote(
-            McpEvidenceId.ForNote(n.Id),
-            n.Kind,
-            McpText.Blank(n.SelectedText),
-            McpText.Blank(n.Content),
-            McpText.Blank(n.PassageTitle),
-            n.CreatedAt,
-            citations.ForNote(n.Id, book, n.Content, n.SelectedText, n.SourceAnchorKind, n.SourceAnchorValue, n.AnchorVerified))).ToList();
+        var page = new List<McpNote>();
+        foreach (var n in ordered.Skip(skip).Take(take))
+        {
+            page.Add(new McpNote(
+                McpEvidenceId.ForNote(n.Id),
+                n.Kind,
+                McpText.Blank(n.SelectedText),
+                McpText.Blank(n.Content),
+                McpText.Blank(n.PassageTitle),
+                n.CreatedAt,
+                await citations.ForNoteAsync(n, book, n.Content, cancellationToken)));
+        }
 
         return new McpNoteList(book.Title, page, ordered.Count, skip + page.Count < ordered.Count ? skip + page.Count : null);
     }
@@ -125,7 +129,7 @@ public sealed class McpNoteTools(IHttpContextAccessor http) : NostosMcpTool(http
             McpEvidenceId.ForNote(note.Id),
             book.Title,
             citations.NoteUrl(note.Id),
-            citations.ForNote(note.Id, book, note.Content, note.SelectedText, note.SourceAnchorKind, note.SourceAnchorValue, note.AnchorVerified));
+            await citations.ForNoteAsync(note, book, note.Content, ct));
     }
 
     // ------------------------------------------------------------------
@@ -230,7 +234,7 @@ public sealed class McpNoteTools(IHttpContextAccessor http) : NostosMcpTool(http
             changed
                 ? "Changed. `undo` puts the previous words and topics back."
                 : "Nothing changed.",
-            citations.ForNote(id, book, newWords, updated.SelectedText, updated.SourceAnchorKind, updated.SourceAnchorValue, updated.AnchorVerified),
+            await citations.ForNoteAsync(updated, book, newWords, ct),
             McpText.Blank(updated.PassageTitle));
     }
 

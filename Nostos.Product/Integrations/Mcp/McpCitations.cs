@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http;
 using Nostos.Backend.Services.Knowledge;
 using Nostos.Backend.Services.Library;
+using Nostos.Backend.Services.Notes;
 using Nostos.Product.BookText;
 using Nostos.Shared.Dtos;
 
@@ -44,7 +45,7 @@ internal sealed record McpBookInfo(Guid Id, string Title, string? Author, string
 /// caches the books it looks up and reads the public origin from the request,
 /// so every link points at the Nostos the app connected to.
 /// </summary>
-internal sealed partial class McpCitations(ILibraryService library, IHttpContextAccessor http, IMcpAppOrigin? appOrigin = null)
+internal sealed partial class McpCitations(ILibraryService library, IHttpContextAccessor http, McpChapters chapters, IMcpAppOrigin? appOrigin = null)
 {
     private const string Scheme = "nostos:cite/";
     private readonly Dictionary<Guid, McpBookInfo?> _books = [];
@@ -69,17 +70,39 @@ internal sealed partial class McpCitations(ILibraryService library, IHttpContext
     public static string? YearOf(string? publishedDate) =>
         publishedDate is null ? null : YearPattern().Match(publishedDate) is { Success: true } m ? m.Value : null;
 
-    /// <summary>A kept note, highlight or passage.</summary>
-    public McpCitation ForNote(
+    /// <summary>A kept note, highlight or passage, as the note service reads it.</summary>
+    public Task<McpCitation> ForNoteAsync(NoteDto note, McpBookInfo book, string? content, CancellationToken ct) =>
+        ForNoteAsync(
+            note.Id, book, content, note.SelectedText,
+            Place(note.SourceAnchorKind, note.SourceAnchorValue, note.AnchorVerified, note.CfiRange, note.SelectedText, note.Kind), ct);
+
+    /// <summary>
+    /// A kept note, highlight or passage, as a list or search reads it. A hit
+    /// has only a passage's opening; <paramref name="fullText"/> is all of it.
+    /// </summary>
+    public Task<McpCitation> ForNoteAsync(NoteSearchHitDto note, McpBookInfo book, CancellationToken ct, string? fullText = null) =>
+        ForNoteAsync(
+            note.Id, book, note.Content, fullText ?? note.SelectedText,
+            Place(note.SourceAnchorKind, note.SourceAnchorValue, note.AnchorVerified, note.CfiRange, note.SelectedText, note.Kind), ct);
+
+    private static McpNotePlace Place(string? kind, string? value, bool verified, string? cfiRange, string? selectedText, string? noteKind) =>
+        new(kind, value, verified, cfiRange, Blank(selectedText) is not null, noteKind == NoteKinds.Passage);
+
+    private async Task<McpCitation> ForNoteAsync(
         Guid noteId,
         McpBookInfo book,
         string? content,
         string? selectedText,
-        string? sourceAnchorKind,
-        string? sourceAnchorValue,
-        bool anchorVerified)
+        McpNotePlace place,
+        CancellationToken ct)
     {
-        var (page, loc, label) = NoteLocator(sourceAnchorKind, sourceAnchorValue, anchorVerified);
+        var (page, loc, label) = NoteLocator(place.Kind, place.Value, place.Verified);
+        if (label is null && Blank(await chapters.ChapterAsync(book.Id, place, ct)) is { } chapter
+            && CleanLoc($"c:{chapter}") is { } chapterLoc)
+        {
+            (loc, label) = (chapterLoc, chapter);
+        }
+
         var quote = Blank(selectedText);
         var role = quote is null ? "note" : "quote";
         var link = CiteHref(book.Id, page, loc, role, noteId.ToString("D"));
@@ -195,7 +218,8 @@ internal sealed partial class McpCitations(ILibraryService library, IHttpContext
     /// <summary>
     /// Where a note is, when Nostos knows it for certain (the Studio's
     /// <c>citationLocator</c>): a PDF page only when verified, a paper book's
-    /// page as the reader typed it, a time in a recording when verified.
+    /// page as the reader typed it, a time in a recording when verified. An
+    /// EPUB's chapter needs the book's contents, so it comes from <see cref="McpChapters"/>.
     /// </summary>
     internal static (int? Page, string? Loc, string? Label) NoteLocator(string? kind, string? value, bool verified)
     {

@@ -254,6 +254,83 @@ public sealed class McpHttpTests : IAsyncLifetime
         citation.GetProperty("link").GetString().Should().Be($"nostos:cite/{bookId:D}?p=3&as=quote&src={noteId:D}");
     }
 
+    private const string StormCfi = "epubcfi(/6/4!/4/4,/1:0,/1:9)";
+
+    [Fact]
+    public async Task Every_tool_that_cites_a_verified_epub_highlight_names_its_chapter_in_the_Studios_own_format()
+    {
+        var bookId = await CreateEpubAsync("Candide", "Voltaire");
+        var noteId = await CreateNoteAsync(bookId, new CreateNoteDto("On shipwreck", CfiRange: StormCfi, SelectedText: "The tempest rose."));
+        var topic = (await CallAsync("update_note", new() { ["noteId"] = $"note:{noteId:D}", ["topics"] = new[] { "Disaster" } }));
+        var link = $"nostos:cite/{bookId:D}?loc=c%3AThe%20Storm&as=quote&src={noteId:D}";
+
+        var searched = (await CallAsync("search", new() { ["query"] = "tempest", ["kind"] = "notes" })).GetProperty("results")[0];
+        var fetched = await CallAsync("fetch", new() { ["id"] = $"note:{noteId:D}" });
+        var listed = (await CallAsync("list_notes", new() { ["bookId"] = bookId })).GetProperty("notes")[0];
+        var topicId = (await CallAsync("list_topics", new() { ["search"] = "Disaster" })).GetProperty("topics")[0].GetProperty("id").GetString();
+        var linked = (await CallAsync("get_topic", new() { ["topicId"] = topicId })).GetProperty("linkedNotes")[0];
+
+        foreach (var result in new[] { topic, searched, fetched, listed, linked })
+        {
+            var citation = result.GetProperty("citation");
+            citation.GetProperty("location").GetString().Should().Be("The Storm");
+            citation.GetProperty("link").GetString().Should().Be(link);
+            citation.GetProperty("markdown").GetString().Should().Be($"[The tempest rose.]({link})");
+        }
+    }
+
+    [Fact]
+    public async Task An_epub_note_whose_place_is_not_certain_has_no_chapter()
+    {
+        var bookId = await CreateEpubAsync("Candide", "Voltaire");
+        // Not verified against the current file.
+        await CreateNoteAsync(bookId, new CreateNoteDto("", StormCfi, "Unverified words",
+            SourceAnchorKind: "epub_cfi", SourceAnchorValue: "epubcfi(/6/4!/4/4/1:0)", AnchorVerified: false));
+        // The anchor is the page the reader was on, not where the quote stands.
+        await CreateNoteAsync(bookId, new CreateNoteDto("", SelectedText: "Page-top words",
+            SourceAnchorKind: "epub_cfi", SourceAnchorValue: "epubcfi(/6/4!/4/4/1:0)", AnchorVerified: true));
+        // Before the first chapter the contents name.
+        await CreateNoteAsync(bookId, new CreateNoteDto("", "epubcfi(/6/2!/4/2,/1:0,/1:5)", "Cover words"));
+        // No stored file to read the contents from.
+        var paper = await CreateBookAsync("No file", "Nobody", "1900");
+        await CreateNoteAsync(paper, new CreateNoteDto("", StormCfi, "Fileless words"));
+
+        var notes = (await CallAsync("list_notes", new() { ["bookId"] = bookId })).GetProperty("notes").EnumerateArray()
+            .Concat((await CallAsync("list_notes", new() { ["bookId"] = paper })).GetProperty("notes").EnumerateArray())
+            .ToList();
+
+        notes.Should().HaveCount(4);
+        foreach (var note in notes)
+        {
+            note.GetProperty("citation").TryGetProperty("location", out _).Should().BeFalse();
+            note.GetProperty("citation").GetProperty("link").GetString().Should().NotContain("loc=");
+        }
+    }
+
+    [Fact]
+    public async Task A_thought_kept_on_an_open_page_is_cited_at_that_pages_chapter()
+    {
+        var bookId = await CreateEpubAsync("Candide", "Voltaire");
+        await CreateNoteAsync(bookId, new CreateNoteDto("My own thought",
+            SourceAnchorKind: "epub_cfi", SourceAnchorValue: "epubcfi(/6/4!/4/4/1:0)", AnchorVerified: true));
+
+        var note = (await CallAsync("list_notes", new() { ["bookId"] = bookId })).GetProperty("notes")[0];
+
+        note.GetProperty("citation").GetProperty("location").GetString().Should().Be("The Storm");
+    }
+
+    private async Task<Guid> CreateEpubAsync(string title, string author)
+    {
+        var bookId = await CreateBookAsync(title, author, "1759");
+        using var scope = _factory.Services.CreateScope();
+        var storage = scope.ServiceProvider.GetRequiredService<IBookAssetStorage>();
+        using var epub = new MemoryStream(TestEpub.Build(
+            [("cover.xhtml", "<p>Cover words</p>"), ("storm.xhtml", "<h1>The Storm</h1><p>The tempest rose.</p>")],
+            "<li><a href=\"storm.xhtml\">The Storm</a></li>"));
+        await storage.SaveBookFileAsync(bookId, epub, "book.epub");
+        return bookId;
+    }
+
     [Fact]
     public async Task Fetch_reads_a_search_result_in_full()
     {

@@ -36,18 +36,28 @@ public static class EpubSections
     }
 
     /// <summary>The titles of the book's stored EPUB; empty when it has none or it cannot be read.</summary>
-    public static async Task<IReadOnlyList<string?>> ReadAsync(
+    public static Task<IReadOnlyList<string?>> ReadAsync(
         IBookAssetStorage storage,
         Guid bookId,
         CancellationToken ct = default,
-        IProductScratchStorage? scratchStorage = null)
+        IProductScratchStorage? scratchStorage = null) =>
+        ReadStoredAsync(storage, bookId, Titles, [], scratchStorage, ct);
+
+    /// <summary>Reads the book's stored EPUB as a seekable stream; <paramref name="none"/> when it has none.</summary>
+    internal static async Task<T> ReadStoredAsync<T>(
+        IBookAssetStorage storage,
+        Guid bookId,
+        Func<Stream, T> read,
+        T none,
+        IProductScratchStorage? scratchStorage,
+        CancellationToken ct)
     {
         await using var stored = await storage.OpenBookFileAsync(bookId, ct: ct);
         if (stored is null || !string.Equals(Path.GetExtension(stored.Info.FileName), ".epub", StringComparison.OrdinalIgnoreCase))
-            return [];
+            return none;
 
         if (stored.Content.CanSeek)
-            return Titles(stored.Content);
+            return read(stored.Content);
 
         // Object storage streams forward only; a zip needs to seek. The copy is
         // staged on the host's scratch root, not the process temp path
@@ -58,44 +68,15 @@ public static class EpubSections
             temp, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920,
             FileOptions.Asynchronous | FileOptions.DeleteOnClose);
         await stored.Content.CopyToAsync(copy, ct);
-        return Titles(copy);
+        return read(copy);
     }
 
     private static IReadOnlyList<string?> Read(ZipArchive archive)
     {
-        var container = ReadEntry(archive, "META-INF/container.xml");
-        var packagePath = container is null
-            ? null
-            : XDocument.Parse(container).Descendants().FirstOrDefault(e => e.Name.LocalName == "rootfile")?.Attribute("full-path")?.Value;
-        if (string.IsNullOrWhiteSpace(packagePath)) return [];
-
-        var packageXml = ReadEntry(archive, packagePath);
-        if (packageXml is null) return [];
-        var package = XDocument.Parse(packageXml);
-        var packageDir = Directory(packagePath);
-
-        var manifest = package.Descendants().Where(e => e.Name.LocalName == "item" && e.Attribute("id") is not null && e.Attribute("href") is not null)
-            .GroupBy(e => e.Attribute("id")!.Value, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-        var spine = package.Descendants().Where(e => e.Name.LocalName == "itemref")
-            .Select(e => e.Attribute("idref")?.Value)
-            .ToList();
-        if (spine.Count == 0) return [];
-
-        var spineIndex = new Dictionary<string, int>(StringComparer.Ordinal);
-        for (var i = 0; i < spine.Count; i++)
-        {
-            if (spine[i] is { } id && manifest.TryGetValue(id, out var item))
-                spineIndex.TryAdd(Resolve(packageDir, item.Attribute("href")!.Value), i);
-        }
-
-        var entries = TocEntries(archive, package, manifest, packageDir);
-        var titles = new string?[spine.Count];
-        foreach (var (path, title) in entries)
-        {
-            if (spineIndex.TryGetValue(path, out var index) && titles[index] is null)
-                titles[index] = title;
-        }
+        if (ReadContents(archive) is not { } contents) return [];
+        var titles = new string?[contents.Spine.Count];
+        foreach (var entry in contents.Entries)
+            titles[entry.Section] ??= entry.Title;
 
         // A section the contents do not name carries on the chapter before it.
         string? current = null;
@@ -107,7 +88,59 @@ public static class EpubSections
         return titles.All(t => t is null) ? [] : titles;
     }
 
-    private static List<(string Path, string Title)> TocEntries(
+    /// <summary>The book's spine files in order, and its contents entries that point into them, in contents order.</summary>
+    internal static EpubContents? ReadContents(ZipArchive archive)
+    {
+        var container = ReadEntry(archive, "META-INF/container.xml");
+        var packagePath = container is null
+            ? null
+            : XDocument.Parse(container).Descendants().FirstOrDefault(e => e.Name.LocalName == "rootfile")?.Attribute("full-path")?.Value;
+        if (string.IsNullOrWhiteSpace(packagePath)) return null;
+
+        var packageXml = ReadEntry(archive, packagePath);
+        if (packageXml is null) return null;
+        var package = XDocument.Parse(packageXml);
+        var packageDir = Directory(packagePath);
+
+        var manifest = package.Descendants().Where(e => e.Name.LocalName == "item" && e.Attribute("id") is not null && e.Attribute("href") is not null)
+            .GroupBy(e => e.Attribute("id")!.Value, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        var spine = package.Descendants().Where(e => e.Name.LocalName == "itemref")
+            .Select(e => e.Attribute("idref")?.Value)
+            .ToList();
+        if (spine.Count == 0) return null;
+
+        var paths = new string?[spine.Count];
+        var spineIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < spine.Count; i++)
+        {
+            if (spine[i] is { } id && manifest.TryGetValue(id, out var item))
+            {
+                paths[i] = Resolve(packageDir, item.Attribute("href")!.Value);
+                spineIndex.TryAdd(paths[i]!, i);
+            }
+        }
+
+        var entries = new List<EpubContentsEntry>();
+        foreach (var entry in TocEntries(archive, package, manifest, packageDir))
+        {
+            if (spineIndex.TryGetValue(entry.Path, out var index))
+                entries.Add(new EpubContentsEntry(index, entry.Fragment, entry.Title, entry.Node, entry.Ancestors));
+        }
+        return new EpubContents(paths, entries);
+    }
+
+    /// <param name="Spine">Each section's file inside the archive; null when the package does not name one.</param>
+    internal sealed record EpubContents(IReadOnlyList<string?> Spine, IReadOnlyList<EpubContentsEntry> Entries);
+
+    /// <param name="Section">The spine index of the file the entry points into.</param>
+    /// <param name="Fragment">The element id it points at, or null for the top of the file.</param>
+    /// <param name="Node">The entry's own place in the contents tree, which its sub-entries list in <paramref name="Ancestors"/>.</param>
+    internal sealed record EpubContentsEntry(int Section, string? Fragment, string Title, object Node, IReadOnlyList<object> Ancestors);
+
+    private sealed record TocEntry(string Path, string? Fragment, string Title, object Node, IReadOnlyList<object> Ancestors);
+
+    private static List<TocEntry> TocEntries(
         ZipArchive archive,
         XDocument package,
         Dictionary<string, XElement> manifest,
@@ -136,28 +169,31 @@ public static class EpubSections
         return [];
     }
 
-    private static List<(string Path, string Title)> NavEntries(string html, string navDir)
+    private static List<TocEntry> NavEntries(string html, string navDir)
     {
         var document = new HtmlDocument { OptionFixNestedTags = true, OptionAutoCloseOnEnd = true };
         document.LoadHtml(html);
         var navs = document.DocumentNode.Descendants("nav").ToList();
         var toc = navs.FirstOrDefault(n => n.GetAttributeValue("epub:type", string.Empty).Split(' ').Contains("toc"))
             ?? navs.FirstOrDefault();
-        var entries = new List<(string, string)>();
+        var entries = new List<TocEntry>();
         if (toc is null) return entries;
         foreach (var anchor in toc.Descendants("a"))
         {
             var href = anchor.GetAttributeValue("href", string.Empty);
             var title = Clean(HtmlEntity.DeEntitize(anchor.InnerText));
             if (href.Length > 0 && title.Length > 0 && !href.StartsWith('#'))
-                entries.Add((Resolve(navDir, StripFragment(href)), title));
+            {
+                var items = anchor.Ancestors("li").ToList<object>();
+                entries.Add(new TocEntry(Resolve(navDir, StripFragment(href)), Fragment(href), title, items.FirstOrDefault() ?? anchor, items.Skip(1).ToList()));
+            }
         }
         return entries;
     }
 
-    private static List<(string Path, string Title)> NcxEntries(string xml, string ncxDir)
+    private static List<TocEntry> NcxEntries(string xml, string ncxDir)
     {
-        var entries = new List<(string, string)>();
+        var entries = new List<TocEntry>();
         foreach (var point in XDocument.Parse(xml).Descendants().Where(e => e.Name.LocalName == "navPoint"))
         {
             var src = point.Elements().FirstOrDefault(e => e.Name.LocalName == "content")?.Attribute("src")?.Value;
@@ -165,7 +201,7 @@ public static class EpubSections
                 .Elements().FirstOrDefault(e => e.Name.LocalName == "text")?.Value;
             var title = Clean(label ?? string.Empty);
             if (!string.IsNullOrEmpty(src) && title.Length > 0)
-                entries.Add((Resolve(ncxDir, StripFragment(src)), title));
+                entries.Add(new TocEntry(Resolve(ncxDir, StripFragment(src)), Fragment(src), title, point, point.Ancestors().ToList<object>()));
         }
         return entries;
     }
@@ -176,6 +212,12 @@ public static class EpubSections
     {
         var hash = href.IndexOf('#');
         return hash >= 0 ? href[..hash] : href;
+    }
+
+    private static string? Fragment(string href)
+    {
+        var hash = href.IndexOf('#');
+        return hash >= 0 && hash < href.Length - 1 ? Uri.UnescapeDataString(href[(hash + 1)..]) : null;
     }
 
     private static string Directory(string path)
@@ -198,7 +240,7 @@ public static class EpubSections
         return string.Join('/', parts);
     }
 
-    private static string? ReadEntry(ZipArchive archive, string path)
+    internal static string? ReadEntry(ZipArchive archive, string path)
     {
         var entry = archive.GetEntry(path)
             ?? archive.Entries.FirstOrDefault(e => string.Equals(e.FullName, path, StringComparison.OrdinalIgnoreCase));

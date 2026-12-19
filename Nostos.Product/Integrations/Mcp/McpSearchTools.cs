@@ -43,7 +43,7 @@ public sealed class McpSearchTools(IHttpContextAccessor http) : NostosMcpTool(ht
         if (kind is null or "notes")
         {
             // The evidence carries a snippet only. The notes themselves say
-            // whether each one quotes the book, which decides the citation.
+            // whether each one quotes the book and where, which decides the citation.
             var full = response.Notes.Count == 0
                 ? new Dictionary<Guid, NoteSearchHitDto>()
                 : (await Services.GetRequiredService<INoteService>()
@@ -52,21 +52,16 @@ public sealed class McpSearchTools(IHttpContextAccessor http) : NostosMcpTool(ht
             foreach (var note in response.Notes)
             {
                 var book = await citations.BookAsync(note.BookId, note.BookTitle, cancellationToken);
-                full.TryGetValue(note.NoteId, out var kept);
+                // Removed since the search read it: there is nothing to cite.
+                if (!full.TryGetValue(note.NoteId, out var kept))
+                    continue;
                 results.Add(new McpSearchHit(
                     McpEvidenceId.ForNote(note.NoteId),
                     "note",
                     book?.Title ?? note.BookTitle ?? "Note",
                     McpText.Clip(note.Snippet),
                     citations.NoteUrl(note.NoteId),
-                    book is null ? null : citations.ForNote(
-                        note.NoteId,
-                        book,
-                        kept?.Content ?? note.Snippet,
-                        kept?.SelectedText,
-                        note.SourceAnchorKind,
-                        note.SourceAnchorValue,
-                        note.AnchorVerified),
+                    book is null ? null : await citations.ForNoteAsync(kept, book, cancellationToken),
                     note.TopicNames.Count > 0 ? note.TopicNames : null));
             }
         }
@@ -129,6 +124,8 @@ public sealed class McpSearchTools(IHttpContextAccessor http) : NostosMcpTool(ht
         if (read.Note is { } note)
         {
             var book = await citations.BookAsync(note.BookId, note.BookTitle, cancellationToken);
+            var kept = await Services.GetRequiredService<INoteService>().GetAsync(note.NoteId, cancellationToken)
+                ?? throw new McpException("Nothing in the library has that id any more.");
             var text = string.IsNullOrWhiteSpace(note.SelectedText)
                 ? note.Content
                 : string.IsNullOrWhiteSpace(note.Content) ? $"“{note.SelectedText}”" : $"“{note.SelectedText}”\n\n{note.Content}";
@@ -138,7 +135,7 @@ public sealed class McpSearchTools(IHttpContextAccessor http) : NostosMcpTool(ht
                 book?.Title ?? note.BookTitle ?? "Note",
                 text,
                 citations.NoteUrl(note.NoteId),
-                book is null ? null : citations.ForNote(note.NoteId, book, note.Content, note.SelectedText, note.SourceAnchorKind, note.SourceAnchorValue, note.AnchorVerified),
+                book is null ? null : await citations.ForNoteAsync(kept, book, cancellationToken, note.SelectedText),
                 new McpNoteDocument(
                     note.BookId,
                     string.IsNullOrWhiteSpace(note.SelectedText) ? null : note.SelectedText,
