@@ -85,6 +85,8 @@ public static class NostosMcp
     public static IServiceCollection AddNostosMcp(this IServiceCollection services)
     {
         services.AddHttpContextAccessor();
+        services.AddSingleton<McpChapterCache>();
+        services.AddScoped<McpChapters>();
         services.AddScoped<McpCitations>();
         services.AddSingleton<McpRegistered>();
         services

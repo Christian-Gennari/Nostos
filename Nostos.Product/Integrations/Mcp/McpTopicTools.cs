@@ -110,7 +110,7 @@ public sealed class McpTopicTools(IHttpContextAccessor http) : NostosMcpTool(htt
                     McpText.Blank(n.Content),
                     null,
                     n.CreatedAt,
-                    citations.ForNote(n.Id, book, n.Content, n.SelectedText, n.SourceAnchorKind, n.SourceAnchorValue, n.AnchorVerified)));
+                    await citations.ForNoteAsync(n, book, cancellationToken)));
             }
         }
 
