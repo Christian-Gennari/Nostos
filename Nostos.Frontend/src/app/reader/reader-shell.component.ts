@@ -1932,8 +1932,11 @@ export class ReaderShell implements OnInit, OnDestroy {
    * the panel opens and the listener types never moves it.
    */
   addNoteAtCurrentMoment(): void {
-    const reader = this.audioReader() ?? this.activeReader();
-    this.quickNotePinnedLocation.set(reader?.getCurrentLocation() ?? null);
+    // A draft already in progress keeps the moment it was started at.
+    if (!this.quickNoteReady()) {
+      const reader = this.audioReader() ?? this.activeReader();
+      this.quickNotePinnedLocation.set(reader?.getCurrentLocation() ?? null);
+    }
     if (!this.notesOpen()) {
       this.closeSearch(false);
       this.dismissHighlightCardForTool();

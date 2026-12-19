@@ -1063,6 +1063,11 @@ describe('ReaderShell shared save and load ownership (#479)', () => {
     expect(component.quickNotePinnedLocation()).toBe('754');
     expect(pinnedTime()).toBe('at 12:34');
     expect(player.pause).not.toHaveBeenCalled();
+
+    // A second tap while that draft is open keeps the draft's moment.
+    addButton.click();
+    fixture.detectChanges();
+    expect(component.quickNotePinnedLocation()).toBe('754');
     fixture.destroy();
   });
 
