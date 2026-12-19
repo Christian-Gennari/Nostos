@@ -131,7 +131,10 @@ describe('citation styles (issue #1109): Markdown it produces', () => {
   });
 });
 
-describe('citation styles (issue #1109): the bundled CSL styles format a real book', () => {
+// Each test builds a real citeproc engine from a full CSL file (Chicago notes is
+// ~240 kB of XML). With the suite's four workers on a busy
+// host that passed the default 5 s and failed with a timeout, not a wrong citation.
+describe('citation styles (issue #1109): the bundled CSL styles format a real book', { timeout: 30_000 }, () => {
   // The files the app serves under /csl/, bundled into the spec as text.
   const files: Record<string, string> = {
     '/csl/styles/apa.csl': apaCsl,
