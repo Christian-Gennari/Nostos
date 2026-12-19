@@ -179,4 +179,20 @@ describe('finish editions decisions', () => {
     const unchanged = withEditions([audio]);
     expect(mergeFinishedUpdates(unchanged, [])).toBe(unchanged);
   });
+
+  it('clears a sibling summary when its edition goes back to Reading', () => {
+    const finishedAudio = { ...audio, finishedAt: '2026-09-01T08:00:00Z', progressPercent: 100 };
+    const book = withEditions([finishedAudio]);
+    const reopened: Book = {
+      ...epub,
+      id: 'b2',
+      type: 'audiobook',
+      finishedAt: null,
+      progressPercent: 40,
+    };
+    const merged = mergeFinishedUpdates(book, [{ id: 'b2', book: reopened }]);
+
+    expect(merged.otherEditions?.[0]?.finishedAt).toBeNull();
+    expect(merged.otherEditions?.[0]?.progressPercent).toBe(40);
+  });
 });

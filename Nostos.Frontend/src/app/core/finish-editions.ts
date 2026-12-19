@@ -161,7 +161,7 @@ export function mergeFinishedUpdates(
   const nextOthers = book.otherEditions?.map((edition) => {
     const updated = byId.get(edition.id);
     if (!updated) return edition;
-    const finishedAt = updated.finishedAt ?? edition.finishedAt;
+    const finishedAt = updated.finishedAt ?? null;
     const progressPercent = updated.finishedAt ? 100 : updated.progressPercent;
     if (finishedAt === edition.finishedAt && progressPercent === edition.progressPercent) {
       return edition;

@@ -111,7 +111,6 @@ describe('Library', () => {
             getCounts: vi.fn(() => of([])),
             create: vi.fn(() => of({})),
             update: vi.fn(() => of({})),
-            get: vi.fn(() => of({} as Book)),
             delete: vi.fn(() => of(null)),
           } as unknown as CollectionsService,
         },
@@ -531,6 +530,44 @@ describe('Library', () => {
     expect(component.rawBooks()[0].finishedAt).toBeNull();
     expect(component.rawBooks()[1].finishedAt).toBeNull();
     expect(toast.toasts().map((t) => t.message)).toContain('Could not update the status');
+  });
+
+  it('finishes this edition only and updates sibling rows\' summaries', () => {
+    const books = TestBed.inject(BooksService) as unknown as { update: ReturnType<typeof vi.fn> };
+    const finishEditions = TestBed.inject(FinishEditionsService);
+    const edition = { id: 'e2', type: 'audiobook', progressPercent: 0, finishedAt: null, hasFile: true };
+    const card = {
+      id: 'b1',
+      workId: 'w1',
+      title: 'Dune',
+      finishedAt: null,
+      progressPercent: 40,
+      otherEditions: [edition],
+    } as Book;
+    const sibling = {
+      ...card,
+      id: 'e2',
+      type: 'audiobook',
+      progressPercent: 0,
+      otherEditions: [{ ...edition, id: 'b1' }],
+    } as Book;
+    component.rawBooks.set([card, sibling]);
+    books.update.mockImplementation(() =>
+      of({ ...card, finishedAt: '2026-10-01T10:00:00Z', progressPercent: 100 }),
+    );
+    books.update.mockClear();
+
+    component.toggleFinished(card, new Event('click'));
+    finishEditions.resolve('only');
+
+    expect(books.update.mock.calls.map((call: unknown[]) => call[0])).toEqual(['b1']);
+    expect(component.rawBooks()[0].finishedAt).toBe('2026-10-01T10:00:00Z');
+    expect(component.rawBooks()[1].otherEditions?.[0].finishedAt).toBe('2026-10-01T10:00:00Z');
+
+    // Finishing the sibling now sees the first edition as finished, so it does not ask again.
+    component.toggleFinished(component.rawBooks()[1], new Event('click'));
+    expect(finishEditions.pending()).toBeNull();
+    expect(books.update.mock.calls.map((call: unknown[]) => call[0])).toEqual(['b1', 'e2']);
   });
 
   /** Books as the server would page them (20 to a reader's page), every title renamed. */
