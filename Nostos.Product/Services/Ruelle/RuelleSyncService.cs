@@ -79,6 +79,7 @@ public sealed class RuelleSyncService(
             var fileSha256 = string.Empty;
             long fileSize = 0;
             var format = InferFormat(book.FileDetails.FileName);
+            var hasFile = false;
 
             if (book.FileDetails.HasFile)
             {
@@ -87,6 +88,7 @@ public sealed class RuelleSyncService(
                 {
                     fileSize = info.Length;
                     format = InferFormat(info.FileName);
+                    hasFile = IsReadableFile(info.FileName);
                     fileSha256 = await ResolveFileSha256Async(
                         db, cachedHashes, book.Id, info, hashClock, ct);
                 }
@@ -111,7 +113,9 @@ public sealed class RuelleSyncService(
                 ShelfTags: shelfTags,
                 ReadingStatus: ReadingStatusFor(book),
                 UpdatedAt: FormatUtc(updatedAt),
-                Deleted: false));
+                Deleted: false,
+                WorkId: book.WorkId == Guid.Empty ? null : book.WorkId.ToString("D"),
+                HasFile: hasFile));
         }
 
         var bookTombstones = await RuelleTombstones
@@ -132,7 +136,9 @@ public sealed class RuelleSyncService(
                 ShelfTags: Array.Empty<string>(),
                 ReadingStatus: "unread",
                 UpdatedAt: FormatUtc(tombstone.DeletedAtUtc),
-                Deleted: true));
+                Deleted: true,
+                WorkId: null,
+                HasFile: false));
         }
 
         await db.SaveChangesAsync(ct);
@@ -909,6 +915,10 @@ public sealed class RuelleSyncService(
             return "epub";
         return fileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? "pdf" : "epub";
     }
+
+    private static bool IsReadableFile(string fileName) =>
+        fileName.EndsWith(".epub", StringComparison.OrdinalIgnoreCase)
+        || fileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
 
     private static string ReadingStatusFor(BookModel book)
     {
