@@ -59,17 +59,32 @@ describe('pdf-reader-settings', () => {
   });
 
   it('computes zoom steps, preset matching, and labels', () => {
+    // No rendered scale yet: keep the old fallback around 100%.
     expect(nextPdfZoom('page-width', 'in')).toBe(110);
     expect(nextPdfZoom('page-width', 'out')).toBe(90);
+    // A named fit steps from what pdf.js actually rendered.
+    expect(nextPdfZoom('page-width', 'in', 156.7)).toBe(167);
+    expect(nextPdfZoom('page-width', 'out', 156.7)).toBe(147);
+    expect(nextPdfZoom('page-fit', 'out', 48)).toBe(38);
     expect(nextPdfZoom(395, 'in')).toBe(400);
-    expect(nextPdfZoom(25, 'out')).toBe(20);
+    expect(nextPdfZoom(25, 'out')).toBe(15);
+    expect(nextPdfZoom(12, 'out')).toBe(10);
 
     expect(isPdfZoomPreset('page-width', 'PAGE-WIDTH')).toBe(true);
     expect(isPdfZoomPreset(100, 'page-width')).toBe(false);
     expect(isPdfZoomPreset(100, 100)).toBe(true);
+    expect(isPdfZoomPreset(100.4, 100)).toBe(true);
 
     expect(formatPdfZoomLabel('page-width')).toBe('Fit width');
     expect(formatPdfZoomLabel('page-fit')).toBe('Whole page');
     expect(formatPdfZoomLabel(125)).toBe('125%');
+    expect(formatPdfZoomLabel(156.7)).toBe('157%');
+  });
+
+  it('ignores invalid stored zoom values', () => {
+    localStorage.setItem('nostos.pdf-zoom.bad-string', JSON.stringify('auto'));
+    localStorage.setItem('nostos.pdf-zoom.bad-number', JSON.stringify(-5));
+    expect(readPdfZoom('bad-string')).toBe(DEFAULT_PDF_ZOOM);
+    expect(readPdfZoom('bad-number')).toBe(DEFAULT_PDF_ZOOM);
   });
 });

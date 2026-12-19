@@ -293,20 +293,28 @@
 /* --- Page-colour inversion (issue #259) ---
    When the `.inverted` class is on `.pdf-container`, invert the rendered page
    canvases and text layer so white paper becomes dark and dark ink becomes
-   light. `hue-rotate(180deg)` corrects the colour shift from pure inversion.
-   Images inside the PDF will also be inverted — this is the same trade-off
-   every dark-mode PDF reader makes (and the best one: CSS filter is GPU-
-   composited and does not touch the rasteriser, so text selection, highlights,
-   find-bar matches and the annotation layer all keep working).
+   light. This is a CSS filter: it is GPU-composited and does not touch the
+   rasteriser, so text selection, highlights, find-bar matches and the
+   annotation layer all keep working.
 
    0.93, not a full inversion: invert(1) turned white paper into pure #000, a
    black slab darker than the app's own dark ground around it and under the
    toolbar, with pure-white ink glaring off it. At 0.93 paper lands on #121212
    (the dark theme's ground is #121318) and ink on #ededed, the dark theme's
-   own text tone, so the page sits in the reader instead of on top of it. */
+   own text tone, so the page sits in the reader instead of on top of it.
+
+   Grayscale before inverting, not hue-rotate: pdf.js paints text into an
+   opaque canvas, which Chromium anti-aliases with RGB subpixel fringes. A
+   180-degree hue rotation flips those fringes into purple/blue halos around
+   every glyph, so black text read as lavender instead of white. Grayscale
+   collapses the fringes to the same neutral as the ink; the inverted page is
+   monochrome, while "As printed" still shows the original colours. */
 .pdf-container.inverted ::ng-deep .canvasWrapper {
-  filter: invert(0.93) hue-rotate(180deg);
+  filter: grayscale(1) invert(0.93);
 }
+/* The text layer itself is transparent (pdf.js paints the glyphs on the
+   canvas); its filter is for the highlight boxes, note rules and selection
+   drawn inside it, so keep their hues by rotating instead of grayscaling. */
 .pdf-container.inverted ::ng-deep .textLayer {
   filter: invert(0.93) hue-rotate(180deg);
 }

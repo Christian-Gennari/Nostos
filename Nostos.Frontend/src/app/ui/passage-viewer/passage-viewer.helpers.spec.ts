@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { passageBodyHtml, passageSourceParams, pdfSelectionText } from './passage-viewer.helpers';
 
 describe('passage viewer helpers (issue #1014)', () => {
@@ -42,5 +43,11 @@ describe('passage viewer helpers (issue #1014)', () => {
     );
     expect(pdfSelectionText('a hyphen-\nated word and a well-\nKnown one')).toBe('a hyphenated word and a well- Known one');
     expect(pdfSelectionText('  \n ')).toBe('');
+  });
+
+  it('matches the PDF reader dark page filter without colour fringes', () => {
+    const css = readFileSync('src/app/ui/passage-viewer/passage-viewer.component.css', 'utf-8');
+    expect(css).toContain('filter: grayscale(1) invert(0.93)');
+    expect(css).not.toContain('invert(1) hue-rotate(180deg)');
   });
 });

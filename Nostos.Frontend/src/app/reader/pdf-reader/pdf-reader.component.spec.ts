@@ -45,6 +45,8 @@ class PdfViewerStub {
   theme = input<string>('light');
   showBorders = input<boolean>(true);
   zoom = input<string | number>('page-fit');
+  zoomChange = output<string | number | undefined>();
+  currentZoomFactor = output<number>();
   rotation = input<number>(0);
   ignoreKeys = input<string[]>([]);
   showToolbar = input<boolean>(true);
@@ -535,7 +537,18 @@ describe('PdfReader theme-following surround and page inversion (#259)', () => {
   it('declares the inversion filter in CSS behind the .inverted class', () => {
     const css = readSource('./pdf-reader.component.css');
     expect(css).toContain('.pdf-container.inverted');
-    expect(css).toContain('filter: invert(0.93) hue-rotate(180deg)');
+    // Page pixels are grayscaled before inversion: hue-rotate over the
+    // opaque pdf.js canvas turns Chromium's subpixel fringes purple.
+    const canvasRule = css.slice(css.indexOf('.pdf-container.inverted ::ng-deep .canvasWrapper'));
+    expect(canvasRule.slice(0, canvasRule.indexOf('}'))).toContain(
+      'filter: grayscale(1) invert(0.93)',
+    );
+    expect(canvasRule.slice(0, canvasRule.indexOf('}'))).not.toContain('hue-rotate');
+    // The text layer keeps its hue rotation for highlights inside it.
+    const textRule = css.slice(css.indexOf('.pdf-container.inverted ::ng-deep .textLayer'));
+    expect(textRule.slice(0, textRule.indexOf('}'))).toContain(
+      'filter: invert(0.93) hue-rotate(180deg)',
+    );
   });
 
   it('hidden-toolbar state uses no negative margin (offset reset at #viewerContainer)', () => {
@@ -1033,13 +1046,57 @@ describe('PdfReader reading mode', () => {
   it('lets the header zoom controls move the zoom away from the default', () => {
     withViewport(390, () => {
       fixture = make();
-      expect(fixture.componentInstance.zoomLevel()).toBe('page-width');
+      const component = fixture.componentInstance;
+      expect(component.zoomLevel()).toBe('page-width');
 
-      fixture.componentInstance.zoomIn();
-      // From a named fit the first step lands on a concrete percentage, so the
-      // phone reader is never stuck on a fit it cannot enlarge.
-      expect(fixture.componentInstance.zoomLevel()).toBe(110);
+      // On a phone fit-width renders at about 48%: the first step must land
+      // near it, not jump to a hardcoded 110%.
+      component.onCurrentZoomFactor(0.478);
+      component.zoomIn();
+      expect(component.zoomLevel()).toBe(58);
+      expect(component.zoomLabel()).toBe('58%');
     });
+  });
+
+  it('steps from the rendered scale of a fit, so + enlarges and - shrinks', () => {
+    fixture = make();
+    const component = fixture.componentInstance;
+    component.onCurrentZoomFactor(1.567);
+
+    component.zoomIn();
+    expect(component.zoomLevel()).toBe(167);
+    component.zoomOut();
+    expect(component.zoomLevel()).toBe(157);
+  });
+
+  it('keeps rapid zoom steps immediate instead of waiting on the viewer effect', () => {
+    fixture = make();
+    const component = fixture.componentInstance as any;
+    const setViewerZoom = vi.fn();
+    const setSignal = vi.fn();
+    component.pdfViewer = { initialized: true, zoom: { set: setSignal }, setZoom: setViewerZoom };
+
+    component.setZoom(120);
+    component.setZoom(140);
+
+    expect(component.zoomLevel()).toBe(140);
+    expect(setSignal).toHaveBeenLastCalledWith(140);
+    expect(setViewerZoom).toHaveBeenCalledTimes(2);
+  });
+
+  it('adopts zoom changes made by the viewer (wheel, pinch) and saves them', () => {
+    fixture = make();
+    const component = fixture.componentInstance;
+
+    component.onViewerZoomChange(215.4);
+    expect(component.zoomLevel()).toBe(215.4);
+    expect(component.zoomLabel()).toBe('215%');
+    expect(JSON.parse(localStorage.getItem('nostos.pdf-zoom.book-1')!)).toBe(215.4);
+
+    // The viewer echoing the value already selected is not a change.
+    const before = component.zoomLevel();
+    component.onViewerZoomChange(215.4);
+    expect(component.zoomLevel()).toBe(before);
   });
 
   it('blocks pdf.js rotation shortcuts and keeps app-owned rotation recoverable', () => {

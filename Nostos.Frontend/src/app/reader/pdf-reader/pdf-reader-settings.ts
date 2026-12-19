@@ -78,7 +78,8 @@ export function readPdfZoom(bookId: string): string | number {
     const raw = localStorage.getItem(pdfZoomStorageKey(bookId));
     if (raw === null) return DEFAULT_PDF_ZOOM;
     const parsed = JSON.parse(raw) as unknown;
-    if (typeof parsed === 'number' || typeof parsed === 'string') return parsed;
+    if (typeof parsed === 'number' && Number.isFinite(parsed) && parsed > 0) return parsed;
+    if (parsed === 'page-width' || parsed === 'page-fit') return parsed;
   } catch {
     // Unreadable storage falls back to the viewport default.
   }
@@ -93,19 +94,46 @@ export function savePdfZoom(bookId: string, zoom: string | number): void {
   }
 }
 
-export function nextPdfZoom(current: string | number, direction: 'in' | 'out'): number {
-  if (direction === 'in') {
-    return typeof current === 'number' ? Math.min(current + 10, 400) : 110;
-  }
-  return typeof current === 'number' ? Math.max(current - 10, 20) : 90;
+export const PDF_ZOOM_STEP = 10;
+export const MIN_PDF_ZOOM = 10;
+export const MAX_PDF_ZOOM = 400;
+
+/**
+ * The next explicit percentage from the zoom currently on screen.
+ *
+ * A named fit has no percentage of its own: fit-width is about 157% on a
+ * desktop and about 48% on a phone for the same PDF. Stepping to a hardcoded
+ * 110%/90% from a fit therefore shrank the page on desktop and jumped it far
+ * past the viewport on a phone. Pass the rendered percentage reported by the
+ * viewer so +/- always moves one step in the requested direction.
+ */
+export function nextPdfZoom(
+  current: string | number,
+  direction: 'in' | 'out',
+  renderedPercent?: number | null,
+): number {
+  const currentPercent =
+    typeof current === 'number' && Number.isFinite(current)
+      ? current
+      : typeof renderedPercent === 'number'
+        && Number.isFinite(renderedPercent)
+        && renderedPercent > 0
+        ? renderedPercent
+        : 100;
+  const base = Math.round(currentPercent);
+  const next = direction === 'in' ? base + PDF_ZOOM_STEP : base - PDF_ZOOM_STEP;
+  return Math.min(Math.max(next, MIN_PDF_ZOOM), MAX_PDF_ZOOM);
 }
 
 export function isPdfZoomPreset(current: string | number, preset: string | number): boolean {
-  if (typeof current === 'number' || typeof preset === 'number') return current === preset;
+  if (typeof current === 'number' || typeof preset === 'number') {
+    return typeof current === 'number' && typeof preset === 'number'
+      && Math.round(current) === Math.round(preset);
+  }
   return String(current).toLowerCase() === String(preset).toLowerCase();
 }
 
 export function formatPdfZoomLabel(current: string | number): string {
-  if (typeof current === 'number') return `${current}%`;
-  return current === 'page-width' ? 'Fit width' : 'Whole page';
+  if (typeof current === 'number') return `${Math.round(current)}%`;
+  return current === 'page-fit' ? 'Whole page' : 'Fit width';
 }

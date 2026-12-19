@@ -325,6 +325,13 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
   zoomLevel = signal<string | number>(DEFAULT_PDF_ZOOM);
 
   /**
+   * The percentage the viewer actually rendered, reported by pdf.js. A named
+   * fit ("Fit width", "Whole page") has no fixed percentage, so +/- must step
+   * from this rather than from a hardcoded number.
+   */
+  private renderedZoomPercent = signal<number | null>(null);
+
+  /**
    * pdf.js binds bare R / Shift+R to document rotation even when the viewer
    * toolbar is hidden. Nostos owns rotation explicitly instead: those library
    * shortcuts are disabled below, while this session-local angle is exposed in
@@ -570,6 +577,7 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
     // Zoom, reading mode, and inversion are per-book preferences; reset to
     // defaults first so a book without stored choices never inherits the prior
     // book's settings.
+    this.renderedZoomPercent.set(null);
     this.zoomLevel.set(DEFAULT_PDF_ZOOM);
     this.restoreSavedZoom();
     this.scrollMode.set(DEFAULT_PDF_SCROLL_MODE);
@@ -695,11 +703,11 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
   zoomIn(): void {
     // From a named fit, the first step lands on a concrete percentage so the
     // reader is never stuck on a fit it cannot enlarge.
-    this.setZoom(nextPdfZoom(this.zoomLevel(), 'in'));
+    this.setZoom(nextPdfZoom(this.zoomLevel(), 'in', this.renderedZoomPercent()));
   }
 
   zoomOut(): void {
-    this.setZoom(nextPdfZoom(this.zoomLevel(), 'out'));
+    this.setZoom(nextPdfZoom(this.zoomLevel(), 'out', this.renderedZoomPercent()));
   }
 
   /**
@@ -710,6 +718,49 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
   setZoom(zoom: string | number): void {
     this.zoomLevel.set(zoom);
     savePdfZoom(this.bookId(), zoom);
+    this.applyZoomImmediately(zoom);
+  }
+
+  /**
+   * Apply a zoom step now instead of waiting for the library's 500 ms gesture
+   * deferral. pdf.js reports every scale change as a gesture (including our
+   * own `currentScaleValue` write), so the viewer's Angular effect drops rapid
+   * +/- clicks while a scalechanging-triggered window is open and only applies
+   * the last value once it closes: the label advanced while the page lagged
+   * behind. Writing the viewer's own zoom model and calling its setter keeps
+   * each click immediate; its deferred effect then sees the same value and is
+   * a no-op.
+   */
+  private applyZoomImmediately(zoom: string | number): void {
+    const viewer = this.pdfViewer as unknown as
+      | {
+          initialized?: boolean;
+          zoom?: { set(value: string | number): void };
+          setZoom?: () => Promise<void>;
+        }
+      | undefined;
+    if (!viewer?.initialized || typeof viewer.setZoom !== 'function') return;
+    viewer.zoom?.set(zoom);
+    void viewer.setZoom();
+  }
+
+  /**
+   * The viewer changes its own zoom on Ctrl+wheel, pinch, or its shortcuts.
+   * Its `zoom` model is bound one way, so without this the reader's label and
+   * saved zoom stayed on the old value and the next +/- jumped back to it.
+   */
+  onViewerZoomChange(zoom: string | number | undefined): void {
+    if (zoom === undefined) return;
+    if (typeof zoom === 'number' && !Number.isFinite(zoom)) return;
+    if (this.isZoomPreset(zoom) || zoom === this.zoomLevel()) return;
+    this.zoomLevel.set(zoom);
+    savePdfZoom(this.bookId(), zoom);
+  }
+
+  /** Track pdf.js's rendered scale so fit steps know where they start. */
+  onCurrentZoomFactor(factor: number): void {
+    if (!Number.isFinite(factor) || factor <= 0) return;
+    this.renderedZoomPercent.set(factor * 100);
   }
 
   /** Whether a preset is the zoom currently in effect (drives the active chip). */

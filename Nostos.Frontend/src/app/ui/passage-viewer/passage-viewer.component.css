@@ -262,10 +262,10 @@
   background: color-mix(in srgb, var(--color-accent) 35%, transparent);
 }
 
-/* The PDF reader's dark page (issue #259): the same filter, so a page reads
-   the same in the viewer as in the book. */
+/* The PDF reader's dark page (issue #259): the same grayscale inversion, so a
+   page reads the same in the viewer as in the book. */
 .pv-pdf-page.is-inverted {
-  filter: invert(1) hue-rotate(180deg);
+  filter: grayscale(1) invert(0.93);
 }
 
 .pv-pdf-status {
