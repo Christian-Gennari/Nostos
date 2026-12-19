@@ -696,6 +696,21 @@ describe('PdfReader contents rail from the embedded outline', () => {
     expect(dts).toContain('pagesCount');
     expect(dts).not.toContain('pdfDocument');
   });
+
+  it('keeps the library sidebar closed and unstyled; the shared drawer renders the outline', () => {
+    setupComponent();
+    const viewer = fixture.debugElement.query(By.directive(PdfViewerStub))
+      .componentInstance as PdfViewerStub;
+    expect(viewer.sidebarVisible()).toBe(false);
+
+    const template = readSource('./pdf-reader.component.html');
+    const css = readSource('./pdf-reader.component.css');
+    expect(template).toContain('[sidebarVisible]="false"');
+    expect(template).not.toContain('sidebarVisible()');
+    expect(template).not.toContain('sidebarVisibleChange');
+    expect(css).not.toContain('#viewsManager');
+    expect(css).not.toContain('.treeItem');
+  });
 });
 
 /**

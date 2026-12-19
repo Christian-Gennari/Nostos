@@ -410,7 +410,6 @@ describe('ReaderTocPanel (#1607)', () => {
 
   it('renders the outline, marks the reader’s place and reports the chosen row', () => {
     fixture.componentRef.setInput('open', true);
-    fixture.componentRef.setInput('fileType', 'epub');
     fixture.componentRef.setInput('items', items);
     fixture.componentRef.setInput('activeTarget', 'epubcfi(/6/4)');
     fixture.detectChanges();
@@ -426,13 +425,21 @@ describe('ReaderTocPanel (#1607)', () => {
     expect(chosen[0].label).toBe('Book II');
   });
 
-  it('stays shut for a PDF, which draws its own sidebar', () => {
+  it('renders a PDF outline in the same drawer, with the current page marked', () => {
     fixture.componentRef.setInput('open', true);
-    fixture.componentRef.setInput('fileType', 'pdf');
-    fixture.componentRef.setInput('items', items);
+    fixture.componentRef.setInput('items', [
+      { label: 'Preface', target: 3 },
+      { label: 'Part One', target: 10, children: [{ label: 'Chapter 1', target: 12 }] },
+    ]);
+    fixture.componentRef.setInput('activeTarget', 12);
     fixture.detectChanges();
 
-    expect((fixture.nativeElement.querySelector('.toc-panel') as HTMLElement).classList).not.toContain('open');
+    const panel = fixture.nativeElement.querySelector('.toc-panel') as HTMLElement;
+    expect(panel.classList).toContain('open');
+    expect(panel.querySelectorAll('.toc-item').length).toBe(3);
+    expect((panel.querySelector('.toc-item.active') as HTMLElement).textContent).toContain(
+      'Chapter 1',
+    );
   });
 });
 

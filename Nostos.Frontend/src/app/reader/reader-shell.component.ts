@@ -2381,9 +2381,7 @@ export class ReaderShell implements OnInit, OnDestroy {
     this.typoOpen.set(false);
     this.tocOpen.set(true);
     this.focusOverlay('.toc-panel.open .panel-header button');
-    if (this.fileType() === 'epub' || this.fileType() === 'audio') {
-      this.timers.after(0, () => this.scrollActiveTocItemIntoView());
-    }
+    this.timers.after(0, () => this.scrollActiveTocItemIntoView());
   }
 
   /** The audio player's chapter line opens Contents; it never closes it. */
