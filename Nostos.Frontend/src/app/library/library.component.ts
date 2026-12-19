@@ -1168,26 +1168,42 @@ export class Library implements OnInit, AfterViewInit, OnDestroy {
     const newFinishedAt = isFinished ? new Date().toISOString() : null;
     const newProgress = isFinished ? 100 : book.progressPercent;
 
-    // Optimistic update via signal
-    this.rawBooks.update((books) =>
-      books.map((b) =>
-        b.id === book.id ? { ...b, finishedAt: newFinishedAt, progressPercent: newProgress } : b,
-      ),
-    );
+    // Optimistic: this row and every sibling row's summary of this edition.
+    this.applyEditionToRows({
+      ...book,
+      finishedAt: newFinishedAt,
+      progressPercent: newProgress,
+    });
 
     this.booksService.update(book.id, { isFinished }, HANDLED).subscribe({
-      next: (updated) => this.syncToggledBook(updated),
+      next: (updated) => this.applyEditionToRows(updated, true),
       error: () => {
-        this.rawBooks.update((books) =>
-          books.map((b) =>
-            b.id === book.id
-              ? { ...b, finishedAt: oldFinishedAt, progressPercent: oldProgress }
-              : b,
-          ),
-        );
+        this.applyEditionToRows({
+          ...book,
+          finishedAt: oldFinishedAt,
+          progressPercent: oldProgress,
+        });
         this.toast.error('Could not update the status');
       },
     });
+  }
+
+  /**
+   * Applies one edition's state to the shelf: its own row and any sibling
+   * row's summary of it. After a server answer (`settle`), a row that no longer
+   * matches the active filter leaves the page.
+   */
+  private applyEditionToRows(updated: Book, settle = false): void {
+    const before = this.rawBooks().length;
+    this.rawBooks.update((books) =>
+      books
+        .map((row) => mergeFinishedUpdates(row, [{ id: updated.id, book: updated }]))
+        .filter((row) => !settle || row.id !== updated.id || this.matchesActiveFilter(row)),
+    );
+    if (!settle) return;
+    const removed = before - this.rawBooks().length;
+    if (removed > 0) this.totalItems.update((c) => Math.max(0, c - removed));
+    this.refreshStatusCounts();
   }
 
   /** Finishes the shelf's work: this edition and every unfinished sibling. */
@@ -1196,30 +1212,30 @@ export class Library implements OnInit, AfterViewInit, OnDestroy {
     const now = new Date().toISOString();
     this.rawBooks.update((books) => books.map((row) => markEditionsFinished(row, ids, now)));
 
+    // The service owns the PUTs; this subscription only applies their outcome.
     this.finishEditions
       .finishAll(book)
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (updates) => {
-          const updatedById = new Map(updates.map((update) => [update.id, update.book]));
-          const before = this.rawBooks().length;
-          this.rawBooks.update((books) =>
-            books
-              .map((row) => mergeFinishedUpdates(row, updates))
-              .filter((row) => {
-                const updated = updatedById.get(row.id);
-                return !updated || this.matchesActiveFilter(updated);
-              }),
-          );
-          const removed = before - this.rawBooks().length;
-          if (removed > 0) this.totalItems.update((c) => Math.max(0, c - removed));
-          this.refreshStatusCounts();
-          this.toast.success('Marked all editions as finished');
-        },
-        error: () => {
-          this.reloadEditions(finishTargetIds(book));
+      .subscribe((outcome) => {
+        if (outcome.failedIds.length > 0) {
+          this.reloadEditions(ids);
           this.toast.error('Could not update the status');
-        },
+          return;
+        }
+        const updatedById = new Map(outcome.updates.map((update) => [update.id, update.book]));
+        const before = this.rawBooks().length;
+        this.rawBooks.update((books) =>
+          books
+            .map((row) => mergeFinishedUpdates(row, outcome.updates))
+            .filter((row) => {
+              const updated = updatedById.get(row.id);
+              return !updated || this.matchesActiveFilter(updated);
+            }),
+        );
+        const removed = before - this.rawBooks().length;
+        if (removed > 0) this.totalItems.update((c) => Math.max(0, c - removed));
+        this.refreshStatusCounts();
+        this.toast.success('Marked all editions as finished');
       });
   }
 

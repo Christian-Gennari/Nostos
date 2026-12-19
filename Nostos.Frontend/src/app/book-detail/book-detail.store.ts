@@ -2,7 +2,7 @@ import { Injectable, inject, signal, computed, DestroyRef } from '@angular/core'
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ToastService } from '../core/services/toast.service';
 import { HttpEventType } from '@angular/common/http';
-import { finalize } from 'rxjs';
+import { finalize, Subject, takeUntil } from 'rxjs';
 
 // DTOs & Services
 import { Book, LinkableBookDto, type UpdateBookDto } from '../core/dtos/book.dtos';
@@ -60,6 +60,11 @@ export class BookDetailStore {
   private imports = inject(ImportService);
   private finishEditions = inject(FinishEditionsService);
   private destroyRef = inject(DestroyRef);
+  /** Closes an open finish question when the page moves to another book. */
+  private readonly bookChanged$ = new Subject<void>();
+  /** Paper book whose last-page finish prompt was already offered. */
+  private paperFinishPromptedBookId: string | null = null;
+  private storeDestroyed = false;
   readonly importConnectionState = this.imports.connectionState;
 
   // --- STATE ---
@@ -98,7 +103,10 @@ export class BookDetailStore {
 
   constructor() {
     // A page set just before leaving is still saved.
-    this.destroyRef.onDestroy(() => this.flushPaperPage());
+    this.destroyRef.onDestroy(() => {
+      this.storeDestroyed = true;
+      this.flushPaperPage();
+    });
     // Terminal import updates are already fetched by ImportService. Apply the
     // resulting single-book patch here as well as in Library, without a reload.
     this.imports.bookPatched.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((book) => {
@@ -128,6 +136,8 @@ export class BookDetailStore {
     const current = this.book();
     let background = false;
     if (current?.id !== id) {
+      this.bookChanged$.next();
+      this.paperFinishPromptedBookId = null;
       const sameWork = !!current?.otherEditions?.some((edition) => edition.id === id);
       if (sameWork) {
         background = true;
@@ -374,7 +384,7 @@ export class BookDetailStore {
 
     this.finishEditions
       .ask(b)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(takeUntil(this.bookChanged$), takeUntilDestroyed(this.destroyRef))
       .subscribe((choice) => {
         if (choice === 'cancel') return;
         if (choice === 'only') this.writeFinished(b, true);
@@ -389,22 +399,24 @@ export class BookDetailStore {
 
     // 1. Optimistic
     this.book.update((curr) =>
-      curr
+      curr && curr.id === b.id
         ? {
             ...curr,
             finishedAt: newDate,
             progressPercent: newProgress,
           }
-        : null,
+        : curr,
     );
 
     // 2. API
     this.booksService.update(b.id, { isFinished }, HANDLED).subscribe({
       next: (updated) => {
+        if (this.book()?.id !== b.id) return;
         this.book.set(updated);
         this.toast.success(isFinished ? 'Marked as finished' : 'Marked as reading');
       },
       error: () => {
+        if (this.book()?.id !== b.id) return;
         this.loadBook(b.id, { background: true });
         this.toast.error('Could not update the status');
       },
@@ -415,21 +427,23 @@ export class BookDetailStore {
   private finishAllEditions(b: Book) {
     const ids = finishTargetIds(b);
     const now = new Date().toISOString();
-    this.book.update((curr) => (curr ? markEditionsFinished(curr, ids, now) : null));
+    this.book.update((curr) =>
+      curr && curr.id === b.id ? markEditionsFinished(curr, ids, now) : curr,
+    );
 
-    this.finishEditions
-      .finishAll(b)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (updates) => {
-          this.book.update((curr) => (curr ? mergeFinishedUpdates(curr, updates) : null));
-          this.toast.success('Marked all editions as finished');
-        },
-        error: () => {
-          this.loadBook(b.id, { background: true });
-          this.toast.error('Could not update the status');
-        },
-      });
+    // The service owns the PUTs; this subscription only applies their outcome.
+    this.finishEditions.finishAll(b).subscribe((outcome) => {
+      if (this.storeDestroyed || this.book()?.id !== b.id) return;
+      if (outcome.failedIds.length > 0) {
+        this.loadBook(b.id, { background: true });
+        this.toast.error('Could not update the status');
+        return;
+      }
+      this.book.update((curr) =>
+        curr ? mergeFinishedUpdates(curr, outcome.updates) : null,
+      );
+      this.toast.success('Marked all editions as finished');
+    });
   }
 
   /** Sets the day this edition was finished ("yyyy-mm-dd", the reader's local day). */
@@ -497,32 +511,52 @@ export class BookDetailStore {
 
     // Reaching the last page finishes this edition through the progress save,
     // as the page readers do at 100%; offer to finish the other editions too.
-    if (flipsToFinished && finishEditionsPrompt(b)) {
+    if (
+      flipsToFinished &&
+      this.paperFinishPromptedBookId !== b.id &&
+      finishEditionsPrompt(b)
+    ) {
+      this.paperFinishPromptedBookId = b.id;
       this.finishEditions
         .ask(b)
-        .pipe(takeUntilDestroyed(this.destroyRef))
+        .pipe(takeUntil(this.bookChanged$), takeUntilDestroyed(this.destroyRef))
         .subscribe((choice) => {
-          if (choice === 'all') this.finishAllEditions(b);
+          if (choice !== 'all') return;
+          // Save the page first so the finish answers cannot put the old page back.
+          this.flushPaperPage().then(() => this.finishAllEditions(b));
         });
     }
   }
 
-  /** Sends the pending page now: after the pause, and when the page is left. */
-  flushPaperPage() {
+  /** In-flight save of the page, so a finish write can wait for it. */
+  private paperPageSaveInFlight: Promise<void> = Promise.resolve();
+
+  /**
+   * Sends the pending page now: after the pause, and when the page is left.
+   * Returns a promise that settles when the pending page is stored (or its
+   * write fails), without cancelling the write when the page goes away.
+   */
+  flushPaperPage(): Promise<void> {
     if (this.paperPageTimer !== null) {
       clearTimeout(this.paperPageTimer);
       this.paperPageTimer = null;
     }
     const pending = this.paperPageSave;
     this.paperPageSave = null;
-    if (!pending) return;
+    if (!pending) return this.paperPageSaveInFlight;
 
-    this.booksService.updateProgress(pending.bookId, pending.location, pending.percent).subscribe({
-      error: () => {
-        if (this.book()?.id === pending.bookId) this.loadBook(pending.bookId, { background: true });
-        this.toast.error('Could not save the page');
-      },
+    const save = new Promise<void>((resolve) => {
+      this.booksService.updateProgress(pending.bookId, pending.location, pending.percent).subscribe({
+        error: () => {
+          if (this.book()?.id === pending.bookId) this.loadBook(pending.bookId, { background: true });
+          this.toast.error('Could not save the page');
+          resolve();
+        },
+        complete: () => resolve(),
+      });
     });
+    this.paperPageSaveInFlight = save;
+    return save;
   }
 
   rate(rating: number) {

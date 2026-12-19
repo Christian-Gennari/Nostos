@@ -622,6 +622,8 @@ export class ReaderShell implements OnInit, OnDestroy {
   private finishProgressBookId: string | null = null;
   /** Whether this session saw the open book below 100%, so crossing 100 is a flip. */
   private finishProgressSawBelow100 = false;
+  /** Whether the open book was already finished when the reader loaded it. */
+  private finishProgressStartedFinished = false;
   private readonly assistant = inject(AssistantService);
   private readonly assistantLauncher = inject(AssistantLauncherService);
   private readonly modalStack = inject(ModalStack);
@@ -1471,7 +1473,10 @@ export class ReaderShell implements OnInit, OnDestroy {
     if (this.finishProgressBookId !== book.id) {
       this.finishProgressBookId = book.id;
       this.finishProgressSawBelow100 = false;
+      this.finishProgressStartedFinished = !!book.finishedAt;
     }
+    // Opened already finished: restoring the saved end position is not a flip.
+    if (this.finishProgressStartedFinished) return;
     if (percent < 100) {
       this.finishProgressSawBelow100 = true;
       return;
@@ -1500,28 +1505,31 @@ export class ReaderShell implements OnInit, OnDestroy {
   private finishAllEditions(book: Book, now: string): void {
     const ids = finishTargetIds(book);
     this.book.update((curr: Book | null) =>
-      curr ? markEditionsFinished(curr, ids, now) : curr,
+      curr && curr.id === book.id ? markEditionsFinished(curr, ids, now) : curr,
     );
+    // The service owns the PUTs; this subscription only applies their outcome.
     this.finishEditions
       .finishAll(book)
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (updates) => {
-          this.book.update((curr: Book | null) =>
-            curr ? mergeFinishedUpdates(curr, updates) : curr,
-          );
-          this.toast.success('Marked all editions as finished');
-        },
-        error: () => {
+      .subscribe((outcome) => {
+        if (this.book()?.id !== book.id) return;
+        if (outcome.failedIds.length > 0) {
           this.booksService
             .get(book.id)
             .pipe(takeUntilDestroyed(this.destroyRef))
             .subscribe({
-              next: (updated) => this.book.set(updated),
+              next: (updated) => {
+                if (this.book()?.id === book.id) this.book.set(updated);
+              },
               error: () => undefined,
             });
           this.toast.error('Could not update the status');
-        },
+          return;
+        }
+        this.book.update((curr: Book | null) =>
+          curr ? mergeFinishedUpdates(curr, outcome.updates) : curr,
+        );
+        this.toast.success('Marked all editions as finished');
       });
   }
 

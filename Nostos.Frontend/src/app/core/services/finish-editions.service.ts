@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { Observable, Subscriber, forkJoin, of } from 'rxjs';
-import { map } from 'rxjs/operators';
+import { Observable, ReplaySubject, Subscriber, forkJoin, of } from 'rxjs';
+import { catchError, map } from 'rxjs/operators';
 import type { Book } from '../dtos/book.dtos';
 import {
   finishEditionsPrompt,
@@ -21,6 +21,12 @@ const HANDLED = { handledLocally: true } as const;
 export interface PendingFinishEditions {
   book: Book;
   prompt: FinishEditionsPrompt;
+}
+
+/** What one "Finish all editions" call settled on, after every PUT answered. */
+export interface FinishAllOutcome {
+  updates: FinishedEditionUpdate[];
+  failedIds: string[];
 }
 
 interface FinishEditionsRequest extends PendingFinishEditions {
@@ -79,16 +85,30 @@ export class FinishEditionsService {
 
   /**
    * Finishes this edition and every unfinished other edition in parallel, one
-   * PUT each. The caller applies the optimistic state and reconciles from the
-   * returned per-edition answers.
+   * PUT each. Every request settles before the outcome is emitted, and the
+   * service owns the subscriptions, so leaving the screen does not cancel a
+   * write that is already on its way. The caller applies the optimistic state
+   * and reconciles from the returned per-edition answers.
    */
-  finishAll(book: Book): Observable<FinishedEditionUpdate[]> {
-    return forkJoin(
-      finishTargetIds(book).map((id) =>
-        this.booksService
-          .update(id, { isFinished: true }, HANDLED)
-          .pipe(map((updated) => ({ id, book: updated }))),
+  finishAll(book: Book): Observable<FinishAllOutcome> {
+    const outcome = new ReplaySubject<FinishAllOutcome>(1);
+    const requests = finishTargetIds(book).map((id) =>
+      this.booksService.update(id, { isFinished: true }, HANDLED).pipe(
+        map((updated) => ({ id, updated })),
+        catchError(() => of({ id, updated: null })),
       ),
     );
+
+    forkJoin(requests).subscribe((results) => {
+      outcome.next({
+        updates: results
+          .filter((result): result is { id: string; updated: Book } => result.updated !== null)
+          .map((result) => ({ id: result.id, book: result.updated })),
+        failedIds: results.filter((result) => result.updated === null).map((result) => result.id),
+      });
+      outcome.complete();
+    });
+
+    return outcome.asObservable();
   }
 }

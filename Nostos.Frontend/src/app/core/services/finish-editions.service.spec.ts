@@ -1,8 +1,8 @@
 import { TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import type { Book, EditionSummaryDto } from '../dtos/book.dtos';
-import { FinishEditionsService } from './finish-editions.service';
+import { FinishEditionsService, type FinishAllOutcome } from './finish-editions.service';
 import { BooksService } from './books.service';
 
 const base: Book = {
@@ -101,13 +101,46 @@ describe('FinishEditionsService', () => {
     expect(service.isOpen()).toBe(false);
   });
 
-  it('finishes this edition and every unfinished sibling in one forkJoin', () => {
+  it('finishes this edition and every unfinished sibling, and reports each answer', () => {
     const finished: EditionSummaryDto = { ...unfinishedAudio, id: 'b3', finishedAt: '2026-09-01T08:00:00Z' };
-    const updates: unknown[] = [];
-    service.finishAll(book([unfinishedAudio, finished])).subscribe((result) => updates.push(...result));
+    let outcome: FinishAllOutcome | null = null;
+    service.finishAll(book([unfinishedAudio, finished])).subscribe((result) => (outcome = result));
 
     expect(update.mock.calls.map((call) => call[0])).toEqual(['b1', 'b2']);
     expect(update.mock.calls.every((call) => JSON.stringify(call[1]) === '{"isFinished":true}')).toBe(true);
-    expect(updates).toHaveLength(2);
+    expect(outcome!.failedIds).toEqual([]);
+    expect(outcome!.updates.map((entry) => entry.id)).toEqual(['b1', 'b2']);
+  });
+
+  it('waits for every write and reports the failed ones', () => {
+    update.mockImplementation((id: string) =>
+      id === 'b2'
+        ? throwError(() => new Error('boom'))
+        : of({ ...book([unfinishedAudio]), id, finishedAt: '2026-10-01T10:00:00Z' }),
+    );
+    let outcome: FinishAllOutcome | null = null;
+    service.finishAll(book([unfinishedAudio])).subscribe((result) => (outcome = result));
+
+    expect(update.mock.calls.map((call) => call[0])).toEqual(['b1', 'b2']);
+    expect(outcome!.failedIds).toEqual(['b2']);
+    expect(outcome!.updates.map((entry) => entry.id)).toEqual(['b1']);
+  });
+
+  it('keeps the writes running after the subscribing screen unsubscribes', () => {
+    const b1 = new Subject<Book>();
+    const b2 = new Subject<Book>();
+    update.mockImplementation((id: string) => (id === 'b1' ? b1 : b2));
+    let outcome: FinishAllOutcome | null = null;
+
+    const subscription = service.finishAll(book([unfinishedAudio])).subscribe((result) => (outcome = result));
+    expect(update).toHaveBeenCalledTimes(2);
+    subscription.unsubscribe();
+
+    b1.next({ ...book([unfinishedAudio]), id: 'b1', finishedAt: '2026-10-01T10:00:00Z' });
+    b1.complete();
+    b2.next({ ...book([unfinishedAudio]), id: 'b2', finishedAt: '2026-10-01T10:00:05Z' });
+    b2.complete();
+
+    expect(outcome).toBeNull();
   });
 });

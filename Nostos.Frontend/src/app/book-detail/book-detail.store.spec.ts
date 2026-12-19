@@ -653,20 +653,40 @@ describe('BookDetailStore', () => {
       finishEditions.resolve('all');
 
       const writes = httpMock.match((request) => request.method === 'PUT');
+      // The failure settles first; the reload waits for the other write too.
+      writes.find((write) => write.request.url === '/api/books/e2')!.flush(
+        { error: 'boom' },
+        { status: 500, statusText: 'Server Error' },
+      );
+      expect(store.book()?.finishedAt).toBeTruthy();
+      httpMock.expectNone('/api/books/b1');
+
       writes.find((write) => write.request.url === '/api/books/b1')!.flush({
         ...MULTI_EDITION_BOOK,
         finishedAt,
         progressPercent: 100,
       });
-      writes.find((write) => write.request.url === '/api/books/e2')!.flush(
-        { error: 'boom' },
-        { status: 500, statusText: 'Server Error' },
-      );
 
       httpMock.expectOne('/api/books/b1').flush(MULTI_EDITION_BOOK);
       expect(store.book()?.finishedAt).toBeNull();
       expect(store.book()?.otherEditions?.[0].finishedAt).toBeUndefined();
       expect(toast.toasts().map((t) => t.message)).toContain('Could not update the status');
+    });
+
+    it('closes the question when the page moves to another book', () => {
+      open(MULTI_EDITION_BOOK);
+      store.setFinished(true);
+      expect(finishEditions.pending()).not.toBeNull();
+
+      store.loadAllData('b9');
+      expect(finishEditions.pending()).toBeNull();
+      notesRequest({ bookId: 'b9' }).flush(page([]));
+      httpMock.expectOne('/api/books/b9').flush({ ...BOOK, id: 'b9', title: 'Other' });
+      httpMock.expectOne('/api/collections').flush([]);
+
+      expect(store.book()?.id).toBe('b9');
+      expect(store.book()?.finishedAt).toBeNull();
+      httpMock.expectNone((request) => request.method === 'PUT');
     });
   });
 
@@ -721,12 +741,20 @@ describe('BookDetailStore', () => {
       progressWrites()[0].flush({});
     });
 
-    it('offers to finish the other editions when the last page flips it to finished', () => {
+    it('saves the last page before finishing all editions and keeps it on screen', async () => {
       store.book.set({ ...PAPER_BOOK, workId: 'w1', otherEditions: [EDITION] });
       store.setPaperPage(880);
 
       expect(finishEditions.pending()?.prompt.description).toBe('Audiobook is not finished.');
       finishEditions.resolve('all');
+
+      // The page save goes first; no finish write starts before it answers.
+      expect(httpMock.match((request) => request.url === '/api/books/e2')).toHaveLength(0);
+      const [pageWrite] = progressWrites();
+      expect(pageWrite.request.body).toEqual({ location: '{"page":880}', percentage: 100 });
+      pageWrite.flush({});
+      await Promise.resolve();
+      await Promise.resolve();
 
       const siblingWrite = httpMock.expectOne('/api/books/e2');
       expect(siblingWrite.request.body).toEqual({ isFinished: true });
@@ -742,11 +770,23 @@ describe('BookDetailStore', () => {
       expect(selfWrite.request.body).toEqual({ isFinished: true });
       selfWrite.flush({
         ...PAPER_BOOK,
+        lastLocation: '{"page":880}',
         finishedAt: '2026-10-01T10:00:00Z',
         progressPercent: 100,
       });
 
+      expect(store.book()?.lastLocation).toBe('{"page":880}');
       expect(store.book()?.otherEditions?.[0].finishedAt).toBe('2026-10-01T10:00:05Z');
+    });
+
+    it('asks once when stepping back from the last page and returning', () => {
+      store.book.set({ ...PAPER_BOOK, workId: 'w1', otherEditions: [EDITION] });
+      store.setPaperPage(880);
+      finishEditions.resolve('only');
+      store.setPaperPage(879);
+      store.setPaperPage(880);
+
+      expect(finishEditions.pending()).toBeNull();
       store.flushPaperPage();
       progressWrites()[0].flush({});
     });

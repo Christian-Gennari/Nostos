@@ -4271,4 +4271,65 @@ describe('ReaderShell finishing at 100%', () => {
     expect(finishEditions.pending()).toBeNull();
     fixture.destroy();
   });
+
+  it('does not ask when an already finished edition opens at its saved end', async () => {
+    booksGetSpy.mockReturnValue(
+      of({ ...pdfWithAudio, finishedAt: '2026-10-01T10:00:00Z', progressPercent: 100 }),
+    );
+    const fixture = await configureReaderShell();
+    const finishEditions = TestBed.inject(FinishEditionsService);
+
+    fixture.detectChanges();
+    fixture.detectChanges();
+    await mountReader(fixture);
+    fixture.componentInstance.ready.set(true);
+    fixture.detectChanges();
+    const stub = fixture.debugElement.query(By.directive(PdfReaderStub))
+      .componentInstance as PdfReaderStub;
+
+    stub.progress.set({ label: 'Page 10', percentage: 100 });
+    fixture.detectChanges();
+
+    expect(finishEditions.pending()).toBeNull();
+    fixture.destroy();
+  });
+
+  it('keeps finishing every edition after the reader is closed', async () => {
+    booksGetSpy.mockReturnValue(of(pdfWithAudio));
+    const fixture = await configureReaderShell();
+    const updates = new Map<string, Subject<Book>>();
+    const books = TestBed.inject(BooksService) as unknown as {
+      update: ReturnType<typeof vi.fn>;
+    };
+    books.update = vi.fn((id: string) => {
+      const request = new Subject<Book>();
+      updates.set(id, request);
+      return request;
+    });
+    const finishEditions = TestBed.inject(FinishEditionsService);
+
+    fixture.detectChanges();
+    fixture.detectChanges();
+    await mountReader(fixture);
+    fixture.componentInstance.ready.set(true);
+    fixture.detectChanges();
+    const stub = fixture.debugElement.query(By.directive(PdfReaderStub))
+      .componentInstance as PdfReaderStub;
+    stub.progress.set({ label: 'Page 9', percentage: 99 });
+    fixture.detectChanges();
+    stub.progress.set({ label: 'Page 10', percentage: 100 });
+    fixture.detectChanges();
+    finishEditions.resolve('all');
+
+    expect(updates.has('book-1')).toBe(true);
+    expect(updates.has('audio-9')).toBe(true);
+    fixture.destroy();
+
+    expect(updates.get('book-1')!.observed).toBe(true);
+    expect(updates.get('audio-9')!.observed).toBe(true);
+    for (const [id, request] of updates) {
+      request.next({ ...pdfWithAudio, id, finishedAt: '2026-10-01T10:00:00Z', progressPercent: 100 });
+      request.complete();
+    }
+  });
 });
