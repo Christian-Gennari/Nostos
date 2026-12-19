@@ -40,6 +40,7 @@ import { BrainTopicSuggestionsService } from '../brain/brain-topic-suggestions.s
 import { AlignmentService } from '../core/services/alignment.service';
 import { EditionPlaceKeeper, rememberSwitched } from './switch-edition/edition-place-keeper';
 import { BooksService } from '../core/services/books.service';
+import { FinishEditionsService } from '../core/services/finish-editions.service';
 import { NotesService } from '../core/services/notes.service';
 import { TopicsService } from '../core/services/topics.service';
 import { TopicAutocompleteService } from '../ui/topic-autocomplete-panel/topic-autocomplete.service';
@@ -4198,5 +4199,76 @@ describe('ReaderShell stale anchor re-pin (#1887)', () => {
 
     expect(component.repinNote()).toBeNull();
     expect(notes.repin).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('ReaderShell finishing at 100%', () => {
+  const pdfWithAudio = {
+    ...audiobook,
+    id: 'book-1',
+    type: 'ebook',
+    fileName: 'book.pdf',
+    finishedAt: null,
+    progressPercent: 10,
+    otherEditions: [
+      {
+        id: 'audio-9',
+        type: 'audiobook',
+        progressPercent: 0,
+        finishedAt: null,
+        hasFile: true,
+        fileName: null,
+      },
+    ],
+  } as unknown as Book;
+
+  beforeEach(() => {
+    booksGetSpy.mockReset();
+    localStorage.clear();
+    document.documentElement.removeAttribute('data-theme');
+    mockMatchMedia();
+  });
+
+  it('offers to finish the other editions once when the open edition reaches 100%', async () => {
+    booksGetSpy.mockReturnValue(of(pdfWithAudio));
+    const fixture = await configureReaderShell();
+    const books = TestBed.inject(BooksService) as unknown as {
+      update: ReturnType<typeof vi.fn>;
+      get: ReturnType<typeof vi.fn>;
+    };
+    books.update = vi.fn((id: string) =>
+      of({ ...pdfWithAudio, id, finishedAt: '2026-10-01T10:00:00Z', progressPercent: 100 }),
+    );
+    const finishEditions = TestBed.inject(FinishEditionsService);
+
+    fixture.detectChanges();
+    fixture.detectChanges();
+    await mountReader(fixture);
+    fixture.componentInstance.ready.set(true);
+    fixture.detectChanges();
+    const stub = fixture.debugElement.query(By.directive(PdfReaderStub))
+      .componentInstance as PdfReaderStub;
+
+    stub.progress.set({ label: 'Page 9', percentage: 99 });
+    fixture.detectChanges();
+    expect(finishEditions.pending()).toBeNull();
+
+    stub.progress.set({ label: 'Page 10', percentage: 100 });
+    fixture.detectChanges();
+
+    expect(finishEditions.pending()?.prompt.description).toBe('Audiobook is not finished.');
+    expect(fixture.componentInstance.book()?.finishedAt).toBeTruthy();
+
+    finishEditions.resolve('all');
+    expect(books.update.mock.calls.map((call: unknown[]) => call[0]).sort()).toEqual([
+      'audio-9',
+      'book-1',
+    ]);
+
+    stub.progress.set({ label: 'Page 10', percentage: 100 });
+    fixture.detectChanges();
+    expect(finishEditions.pending()).toBeNull();
+    fixture.destroy();
   });
 });

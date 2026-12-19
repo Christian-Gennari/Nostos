@@ -14,6 +14,8 @@ import { RecentItemsService } from './ui/command-palette/recent-items.service';
 import { HighlightImportModal } from './ui/highlight-import-modal/highlight-import-modal.component';
 import { ReadingHistoryImportModal } from './ui/reading-history-import-modal/reading-history-import-modal.component';
 import { CalibreImportModal } from './ui/calibre-import-modal/calibre-import-modal.component';
+import { FinishEditionsModal } from './ui/finish-editions-modal/finish-editions-modal.component';
+import { FinishEditionsService } from './core/services/finish-editions.service';
 import { AssistantComponent } from './ui/assistant/assistant.component';
 import { AssistantService } from './ui/assistant/assistant.service';
 import { AssistantLauncherService } from './ui/assistant/assistant-launcher.service';
@@ -41,6 +43,7 @@ import { LibraryActivationController } from './library-transfer/services/library
     HighlightImportModal,
     ReadingHistoryImportModal,
     CalibreImportModal,
+    FinishEditionsModal,
     PassageViewerComponent,
     AssistantComponent,
     CloudEntryComponent,
@@ -63,6 +66,7 @@ export class App {
   readonly highlightImport = inject(HighlightImportService);
   readonly readingHistoryImport = inject(ReadingHistoryImportService);
   readonly calibreImport = inject(CalibreImportService);
+  readonly finishEditions = inject(FinishEditionsService);
   private readonly assistant = inject(AssistantService);
   private readonly assistantLauncher = inject(AssistantLauncherService);
   /** True once the first navigation has rendered, so the dock's presence is known. */

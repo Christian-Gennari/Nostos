@@ -46,6 +46,18 @@
       >
         {{ cancelLabel() }}
       </button>
+      @if (secondaryLabel()) {
+        <button
+          appButton
+          type="button"
+          variant="secondary"
+          class="btn-alternate"
+          (click)="secondary.emit()"
+          [disabled]="busy()"
+        >
+          {{ secondaryLabel() }}
+        </button>
+      }
       <button
         appButton
         type="button"

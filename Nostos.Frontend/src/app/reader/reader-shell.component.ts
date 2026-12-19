@@ -72,6 +72,14 @@ import { ModalStack } from '../ui/modal-shell/modal-stack.service';
 import { NostosIconComponent } from '../ui/icon/nostos-icon.component';
 import { readReaderReturnOrigin } from '../core/navigation/studio-reader-navigation';
 import { ToastService } from '../core/services/toast.service';
+import { FinishEditionsService } from '../core/services/finish-editions.service';
+import {
+  finishEditionsPrompt,
+  finishTargetIds,
+  markEditionsFinished,
+  mergeFinishedUpdates,
+} from '../core/finish-editions';
+import type { Book } from '../core/dtos/book.dtos';
 import { Passage } from '../core/dtos/note.dtos';
 import { PassageViewerRequest } from '../ui/passage-viewer/passage-viewer.service';
 import {
@@ -252,6 +260,16 @@ export class ReaderShell implements OnInit, OnDestroy {
 
     // The pager's service follows the mounted reader's report as it changes.
     effect(() => this.progress.update(this.progressState()));
+
+    // The progress endpoint finishes an edition at 100% (LibraryProgressService
+    // sets FinishedAt). When that happens and other editions are unfinished,
+    // offer to finish them too, once per book.
+    effect(() => {
+      const book = this.book() as Book | null;
+      const percent = this.progressState()?.percentage;
+      if (!book || typeof percent !== 'number') return;
+      untracked(() => this.noteReaderProgress(book, percent));
+    });
 
     // The Ask Nostos capsule rests with the reader chrome (#1345). The hold is
     // released when chrome shows and when the reader goes, so other routes
@@ -597,6 +615,13 @@ export class ReaderShell implements OnInit, OnDestroy {
   private autocompleteService = inject(TopicAutocompleteService);
 
   private toast = inject(ToastService);
+  private readonly finishEditions = inject(FinishEditionsService);
+  /** Book whose 100% finish has been offered, so returning to the end never asks twice. */
+  private finishPromptedBookId: string | null = null;
+  /** The book the progress watcher below is currently following. */
+  private finishProgressBookId: string | null = null;
+  /** Whether this session saw the open book below 100%, so crossing 100 is a flip. */
+  private finishProgressSawBelow100 = false;
   private readonly assistant = inject(AssistantService);
   private readonly assistantLauncher = inject(AssistantLauncherService);
   private readonly modalStack = inject(ModalStack);
@@ -1436,6 +1461,68 @@ export class ReaderShell implements OnInit, OnDestroy {
 
   toggleProgressScope(): void {
     this.progress.toggle();
+  }
+
+  /**
+   * Reaching 100% in a reader finishes the edition in the API. Mirror that in
+   * the page's book and ask whether to finish its other editions once.
+   */
+  private noteReaderProgress(book: Book, percent: number): void {
+    if (this.finishProgressBookId !== book.id) {
+      this.finishProgressBookId = book.id;
+      this.finishProgressSawBelow100 = false;
+    }
+    if (percent < 100) {
+      this.finishProgressSawBelow100 = true;
+      return;
+    }
+    // Opened already finished at the end: this is not a flip from Reading.
+    if (book.finishedAt && !this.finishProgressSawBelow100) return;
+
+    const flipped = !book.finishedAt || this.finishProgressSawBelow100;
+    if (!flipped) return;
+    const now = new Date().toISOString();
+    this.book.set(markEditionsFinished(book, [book.id], now));
+    this.finishProgressSawBelow100 = false;
+    if (this.finishPromptedBookId === book.id) return;
+    if (!finishEditionsPrompt(book)) return;
+    this.finishPromptedBookId = book.id;
+
+    this.finishEditions
+      .ask(book)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((choice) => {
+        if (choice === 'all') this.finishAllEditions(book, now);
+      });
+  }
+
+  /** Finishes the reader's work after "Finish all editions" was chosen. */
+  private finishAllEditions(book: Book, now: string): void {
+    const ids = finishTargetIds(book);
+    this.book.update((curr: Book | null) =>
+      curr ? markEditionsFinished(curr, ids, now) : curr,
+    );
+    this.finishEditions
+      .finishAll(book)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (updates) => {
+          this.book.update((curr: Book | null) =>
+            curr ? mergeFinishedUpdates(curr, updates) : curr,
+          );
+          this.toast.success('Marked all editions as finished');
+        },
+        error: () => {
+          this.booksService
+            .get(book.id)
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe({
+              next: (updated) => this.book.set(updated),
+              error: () => undefined,
+            });
+          this.toast.error('Could not update the status');
+        },
+      });
   }
 
 

@@ -48,6 +48,14 @@ export class ConfirmModal {
   confirmLabel = input<string>('Delete');
   cancelLabel = input<string>('Cancel');
 
+  /**
+   * Optional middle action, in the same secondary style as Cancel, for a
+   * question with three outcomes (e.g. "Only this edition" between Cancel and
+   * "Finish all editions"). Hidden when empty, so existing two-action callers
+   * render exactly as before.
+   */
+  secondaryLabel = input<string>('');
+
   /** Label shown on the action while `busy` is true. */
   busyLabel = input<string>('Working…');
 
@@ -69,6 +77,7 @@ export class ConfirmModal {
   icon = input<NostosIconName>('trash');
 
   confirm = output<void>();
+  secondary = output<void>();
   cancel = output<void>();
   /**
    * The card belongs to the shell, so its class is handed over rather than
