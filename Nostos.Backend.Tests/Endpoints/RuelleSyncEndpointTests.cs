@@ -115,6 +115,44 @@ public sealed class RuelleSyncEndpointTests : IClassFixture<LibraryEndpointFacto
     }
 
     [Fact]
+    public async Task Library_links_editions_of_one_work_and_marks_books_without_a_file()
+    {
+        var authed = AuthedClient(await PairRuelleDeviceAsync("Kobo Clara BW"));
+        var epub = await CreateBookAsync("Postmodern Ethics (Ruelle Edition Test)", "Zygmunt Bauman");
+        var pdf = await CreateBookAsync("Postmodern Ethics, PDF (Ruelle Edition Test)", "Zygmunt Bauman");
+        var paper = await CreateBookAsync("Paper Only (Ruelle Edition Test)", "Zygmunt Bauman");
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var storage = scope.ServiceProvider.GetRequiredService<IBookAssetStorage>();
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+            var epubRow = await db.Books.SingleAsync(b => b.Id == epub.Id);
+            foreach (var (id, name) in new[] { (epub.Id, "ethics.epub"), (pdf.Id, "ethics.pdf") })
+            {
+                await using var ms = new MemoryStream(Encoding.UTF8.GetBytes(name));
+                var row = await db.Books.SingleAsync(b => b.Id == id);
+                row.FileDetails.FileName = await storage.SaveBookFileAsync(id, ms, name);
+                row.FileDetails.HasFile = true;
+                row.WorkId = epubRow.WorkId;
+            }
+            await db.SaveChangesAsync();
+        }
+
+        var lib = await authed.GetFromJsonAsync<JsonElement>("/ruelle/v1/library");
+        JsonElement Entry(Guid id) => lib.GetProperty("books").EnumerateArray()
+            .Single(b => b.GetProperty("book_id").GetString() == id.ToString("D"));
+
+        Entry(epub.Id).GetProperty("has_file").GetBoolean().Should().BeTrue();
+        Entry(pdf.Id).GetProperty("has_file").GetBoolean().Should().BeTrue();
+        Entry(pdf.Id).GetProperty("format").GetString().Should().Be("pdf");
+        Entry(pdf.Id).GetProperty("work_id").GetString()
+            .Should().NotBeNullOrEmpty().And.Be(Entry(epub.Id).GetProperty("work_id").GetString());
+        Entry(paper.Id).GetProperty("has_file").GetBoolean().Should().BeFalse();
+        Entry(paper.Id).GetProperty("work_id").GetString()
+            .Should().NotBe(Entry(epub.Id).GetProperty("work_id").GetString());
+    }
+
+    [Fact]
     public async Task Library_caches_file_sha256_and_recomputes_it_when_the_stored_file_changes()
     {
         var token = await PairRuelleDeviceAsync("Kobo Hash Cache");

@@ -47,7 +47,14 @@ public sealed record RuelleLibraryBookDto(
     [property: JsonPropertyName("shelf_tags")] IReadOnlyList<string> ShelfTags,
     [property: JsonPropertyName("reading_status")] string ReadingStatus,
     [property: JsonPropertyName("updated_at")] string UpdatedAt,
-    [property: JsonPropertyName("deleted")] bool Deleted);
+    [property: JsonPropertyName("deleted")] bool Deleted,
+    // Editions of one work share this id, so Ruelle can show one entry.
+    [property: JsonPropertyName("work_id")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? WorkId,
+    // False for a book Ruelle cannot open, such as a paper book. It is still
+    // listed because its notes refer to it.
+    [property: JsonPropertyName("has_file")] bool HasFile);
 
 public sealed record RuelleLibrarySyncResponse(
     [property: JsonPropertyName("books")] IReadOnlyList<RuelleLibraryBookDto> Books,
