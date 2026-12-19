@@ -164,18 +164,21 @@ internal sealed partial class McpCitations(ILibraryService library, IHttpContext
 
     /// <summary>
     /// A passage <c>find_quote</c> found by its first and last words, before it
-    /// is saved: the book the user named, at the chapter it is in when known.
+    /// is saved: the book the user named, at its page when the source is a PDF
+    /// passage on one page, else at its chapter when known.
     /// </summary>
-    public McpCitation ForQuote(McpBookInfo book, string? chapter, string? text)
+    public McpCitation ForQuote(McpBookInfo book, string? chapter, string? text, int? pdfPage = null, string? pdfPageLabel = null)
     {
-        var loc = Blank(chapter) is { } title ? CleanLoc($"c:{title}") : null;
-        var link = CiteHref(book.Id, null, loc, "quote", src: null);
+        var page = pdfPage is > 0 ? pdfPage : null;
+        var pageText = page is null ? null : $"p. {Blank(pdfPageLabel) ?? page.Value.ToString(CultureInfo.InvariantCulture)}";
+        var loc = page is null && Blank(chapter) is { } title ? CleanLoc($"c:{title}") : null;
+        var link = CiteHref(book.Id, page, loc, "quote", src: null);
         var words = Blank(text);
         return new McpCitation(
             book.Title,
             book.Author,
             book.Year,
-            loc is null ? null : chapter!.Trim(),
+            pageText ?? (loc is null ? null : chapter!.Trim()),
             AppUrl($"/library/{book.Id:D}"),
             link,
             words is null ? null : $"[{EscapeText(words)}]({link})");

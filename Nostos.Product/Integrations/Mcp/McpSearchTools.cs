@@ -208,7 +208,7 @@ public sealed class McpSearchTools(IHttpContextAccessor http) : NostosMcpTool(ht
                 Candidates = found.Candidates
                     .Select(candidate => candidate with
                     {
-                        Citation = Citations.ForQuote(book, candidate.Chapter, candidate.Text),
+                        Citation = Citations.ForQuote(book, candidate.Chapter, candidate.Text, candidate.PdfPage, candidate.PdfPageLabel),
                     })
                     .ToList(),
             };

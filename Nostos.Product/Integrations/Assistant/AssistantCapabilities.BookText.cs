@@ -113,6 +113,8 @@ public static partial class AssistantCapabilities
                         quoteRef = candidate.QuoteRef,
                         source = $"{candidate.SourceTitle} ({candidate.SourceFormat})",
                         chapter = candidate.Chapter,
+                        pdfPage = candidate.PdfPage,
+                        pdfPageLabel = candidate.PdfPageLabel,
                         positionPercent = candidate.PositionPercent,
                         words = candidate.WordCount,
                         text = candidate.Text.Length <= 600 ? candidate.Text : null,
