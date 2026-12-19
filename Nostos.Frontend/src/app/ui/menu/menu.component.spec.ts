@@ -3,6 +3,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 
 import { NOSTOS_MENU } from './menu.component';
+import { installTestMatchMedia } from '../breakpoints.testing';
 
 @Component({
   standalone: true,
@@ -38,6 +39,7 @@ class Host {
 
 describe('Menu', () => {
   let fixture: ComponentFixture<Host>;
+  let restoreMatchMedia: () => void;
 
   const trigger = (): HTMLButtonElement => fixture.nativeElement.querySelector('#trigger');
   const menu = (): HTMLElement | null => document.querySelector('.nostos-menu');
@@ -47,6 +49,7 @@ describe('Menu', () => {
     Array.from(document.querySelectorAll<HTMLButtonElement>('.nostos-menu-item'));
 
   beforeEach(async () => {
+    restoreMatchMedia = installTestMatchMedia();
     await TestBed.configureTestingModule({ imports: [Host] }).compileComponents();
     fixture = TestBed.createComponent(Host);
     fixture.detectChanges();
@@ -55,6 +58,7 @@ describe('Menu', () => {
   afterEach(() => {
     fixture.destroy();
     document.querySelectorAll('.nostos-menu-popover').forEach((el) => el.remove());
+    restoreMatchMedia();
     vi.restoreAllMocks();
   });
 

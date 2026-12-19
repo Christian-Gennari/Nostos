@@ -10,6 +10,7 @@ import { ToastService } from '../../core/services/toast.service';
 import { Collection } from '../../core/dtos/collection.dtos';
 import { ReadingListService } from '../../core/services/reading-list.service';
 import { LibraryChangesService } from '../../core/services/library-changes.service';
+import { installTestMatchMedia } from '../../ui/breakpoints.testing';
 
 describe('SidebarCollections', () => {
   let component: SidebarCollections;
@@ -35,8 +36,10 @@ describe('SidebarCollections', () => {
 
   /** "The library changed elsewhere", driven per test. */
   let libraryChanged: Subject<void>;
+  let restoreMatchMedia: () => void;
 
   beforeEach(async () => {
+    restoreMatchMedia = installTestMatchMedia();
     libraryChanged = new Subject<void>();
     localStorage.clear();
     collectionsService = {
@@ -74,6 +77,10 @@ describe('SidebarCollections', () => {
     fixture = TestBed.createComponent(SidebarCollections);
     component = fixture.componentInstance;
     await fixture.whenStable();
+  });
+
+  afterEach(() => {
+    restoreMatchMedia();
   });
 
   it('creates a collection inside another and opens the parent', () => {
