@@ -7,6 +7,7 @@ import { BrainSidebarComponent } from './brain-sidebar.component';
 import { BrainStateService } from './brain-state.service';
 import { BrainTopicActionsService } from './brain-topic-actions.service';
 import type { TopicDto } from '../core/services/topics.service';
+import { installTestMatchMedia } from '../ui/breakpoints.testing';
 
 const topics: TopicDto[] = [
   {
@@ -32,6 +33,7 @@ describe('BrainSidebarComponent', () => {
   let preferences: { sidebarExpanded: ReturnType<typeof signal<boolean>>; setSidebarExpanded: (value: boolean) => void };
   let startRename: ReturnType<typeof vi.fn>;
   let openDelete: ReturnType<typeof vi.fn>;
+  let restoreMatchMedia: () => void;
 
   function closeMenus(): void {
     document.querySelectorAll('.cdk-overlay-container').forEach((el) => el.remove());
@@ -48,6 +50,8 @@ describe('BrainSidebarComponent', () => {
   }
 
   beforeEach(async () => {
+    // These rows are the touch layout: a coarse pointer shows the row menu.
+    restoreMatchMedia = installTestMatchMedia({ pointer: 'coarse' });
     startRename = vi.fn();
     openDelete = vi.fn();
     preferences = {
@@ -93,7 +97,10 @@ describe('BrainSidebarComponent', () => {
     fixture.detectChanges();
   });
 
-  afterEach(closeMenus);
+  afterEach(() => {
+    closeMenus();
+    restoreMatchMedia();
+  });
 
   it('gives every topic row its own touch menu trigger', () => {
     expect(

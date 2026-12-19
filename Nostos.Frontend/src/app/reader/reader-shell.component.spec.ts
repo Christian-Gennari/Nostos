@@ -272,7 +272,8 @@ const booksGetSpy = vi.fn();
 let routeQueryParamMap$: BehaviorSubject<ParamMap>;
 let routeParamMap$: BehaviorSubject<ParamMap>;
 
-// jsdom does not implement matchMedia; the shell registers a change listener.
+// jsdom's matchMedia has a fixed 1024x768 screen; the shell registers a
+// change listener, so declare the query state the spec needs.
 function mockMatchMedia() {
   Object.defineProperty(window, 'matchMedia', {
     writable: true,

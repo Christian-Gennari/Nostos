@@ -12,7 +12,7 @@ namespace Nostos.Backend.Integrations.Mcp;
 [McpServerToolType]
 public sealed class McpReadingListTools(IHttpContextAccessor http) : NostosMcpTool(http)
 {
-    [McpServerTool(Name = "reading_list", Title = "To read", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(Name = "reading_list", Title = "To read", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("The books the user wants to read, whether or not they own them yet: Next up first, then the rest. An entry with `ownedBookId` is already in the library (that book's id); the user keeps it on To read until they take it off the list.")]
     public async Task<JsonElement> ReadingListAsync(
         [Description("`all`, `next` (Next up only) or `someday`. Defaults to all.")] string? shelf = null,

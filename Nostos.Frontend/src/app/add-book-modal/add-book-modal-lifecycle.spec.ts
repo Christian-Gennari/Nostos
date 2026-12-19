@@ -30,8 +30,11 @@ describe('AddBookModal — closing', () => {
   });
 
   afterEach(() => {
-    vi.useRealTimers();
+    // Restore the spies while the fake timers are still installed: restoring
+    // them after useRealTimers reinstates the fake setTimeout as the original
+    // and leaves the next test waiting on it forever.
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it('cancels an in-flight catalogue search and its slow-catalogue timer', async () => {

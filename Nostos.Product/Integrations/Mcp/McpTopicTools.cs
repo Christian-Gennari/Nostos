@@ -19,7 +19,7 @@ namespace Nostos.Backend.Integrations.Mcp;
 [McpServerToolType]
 public sealed class McpTopicTools(IHttpContextAccessor http) : NostosMcpTool(http)
 {
-    [McpServerTool(Name = "list_topics", Title = "Topics", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(Name = "list_topics", Title = "Topics", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("The topics that connect the user's notes across books, most used first, or those matching a search, each with its kind when it has one. Pass a topic's `id` to `fetch` to read its notes. Pass `withoutKind` to list only topics no kind has been given to yet.")]
     public async Task<McpTopicList> ListTopicsAsync(
         [Description("Words to find topics by, through the notes linked to them. Leave out to list topics by use.")] string? search = null,
@@ -74,7 +74,7 @@ public sealed class McpTopicTools(IHttpContextAccessor http) : NostosMcpTool(htt
             .ToList());
     }
 
-    [McpServerTool(Name = "get_topic", Title = "One topic", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(Name = "get_topic", Title = "One topic", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("One topic: its kind when it has one, the user's own words about it and the notes linked to it across books, newest first, each with a citation. Pass a topic id from `list_topics` or `search`.")]
     public async Task<McpTopicDetail> GetTopicAsync(
         [Description("The topic's id (`topic:<id>` or the bare id).")] string topicId,
@@ -129,7 +129,7 @@ public sealed class McpTopicTools(IHttpContextAccessor http) : NostosMcpTool(htt
             row?.KindSource);
     }
 
-    [McpServerTool(Name = "list_topic_kinds", Title = "Topic kinds", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(Name = "list_topic_kinds", Title = "Topic kinds", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("The kinds a topic can have, each with its palette colour key and how many topics use it, and how many of the 12 slots are still free. Use a kind's `id` with `set_topic_kinds`.")]
     public async Task<McpTopicKindList> ListTopicKindsAsync(CancellationToken cancellationToken = default)
     {

@@ -13,6 +13,7 @@ import { DeploymentCapabilitiesService } from './core/services/deployment-capabi
 import { createDeploymentCapabilitiesServiceMock } from './core/services/deployment-capabilities.testing';
 import { DeploymentCapabilities } from './core/dtos/deployment-capabilities.dtos';
 import { LibraryPreferencesService } from './core/services/library-preferences.service';
+import { installTestMatchMedia } from './ui/breakpoints.testing';
 import { LibraryActivationController } from './library-transfer/services/library-activation-controller.service';
 import { HostActivationState } from './library-transfer/models/library-transfer.models';
 import { MigrationActivationPhase } from './library-transfer/models/migration-http.dtos';
@@ -197,8 +198,10 @@ describe('App activation boundary', () => {
 
 describe('App shell utility area', () => {
   const assistantAvailable = signal(false);
+  let restoreMatchMedia: () => void;
 
   beforeEach(async () => {
+    restoreMatchMedia = installTestMatchMedia();
     localStorage.clear();
     assistantAvailable.set(false);
 
@@ -259,6 +262,7 @@ describe('App shell utility area', () => {
   });
 
   afterEach(() => {
+    restoreMatchMedia();
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
   });
 

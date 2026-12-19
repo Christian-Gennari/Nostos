@@ -17,7 +17,7 @@ namespace Nostos.Backend.Integrations.Mcp;
 [McpServerToolType]
 public sealed class McpNoteTools(IHttpContextAccessor http) : NostosMcpTool(http)
 {
-    [McpServerTool(Name = "list_notes", Title = "A book's notes", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(Name = "list_notes", Title = "A book's notes", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Every highlight, note and passage the user kept from one book, in page order where Nostos knows the page, each with a citation.")]
     public async Task<McpNoteList> ListNotesAsync(
         [Description("The book's id.")] Guid bookId,
