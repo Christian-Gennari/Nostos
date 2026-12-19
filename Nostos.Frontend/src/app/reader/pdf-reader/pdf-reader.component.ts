@@ -99,7 +99,7 @@ export { PDF_ZOOM_PRESETS, isSubstantialPageText, sourcePassagePhrase, sourcePas
  * near-white; every other theme follows its `--bg-body` (THEMES' chrome
  * colour), so Sepia's page sits on parchment and Writer's Study's on its desk.
  * The library's `[theme]` input adds a CSS-variable sheet that themes its own
- * toolbar/sidebar/find bar chrome.
+ * toolbar and find bar chrome.
  */
 const PDF_LIGHT_SURROUND = '#fefeff';
 
@@ -244,9 +244,6 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
 
   /** The book's catalogue language, for choosing a voice. A PDF rarely says its own. */
   language = input<string | null>(null);
-
-  sidebarVisible = input<boolean>(false);
-  sidebarVisibleChange = output<boolean>();
 
   /**
    * Text-dependent PDF tools are unavailable for image-only/scanned documents.
