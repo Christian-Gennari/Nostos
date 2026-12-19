@@ -1519,3 +1519,46 @@ describe('AudioReader recovers from a dropped connection (issue #1058)', () => {
     expect(component.currentTime()).toBe(2580);
   });
 });
+
+describe('AudioReader add note at the current moment', () => {
+  let fixture: ComponentFixture<AudioReader>;
+  let component: AudioReader;
+
+  beforeEach(async () => {
+    playerState.instances.length = 0;
+    await TestBed.configureTestingModule({
+      imports: [AudioReader],
+      providers: [
+        { provide: BooksService, useValue: { updateProgress: vi.fn(() => of(null)) } },
+        FAKE_PLAYER,
+      ],
+    }).compileComponents();
+    fixture = TestBed.createComponent(AudioReader);
+    component = fixture.componentInstance;
+  });
+
+  afterEach(() => fixture.destroy());
+
+  it('shows a labelled Add note button that emits noteRequested and keeps playing', () => {
+    fixture.componentRef.setInput('bookId', 'book-1');
+    fixture.componentRef.setInput('book', makeBook());
+    fixture.detectChanges();
+    const player = mockPlayer(component);
+    player.config.onload();
+    component.currentTime.set(754);
+    fixture.detectChanges();
+
+    const button = fixture.nativeElement.querySelector('[data-testid="audio-add-note"]') as HTMLButtonElement;
+    expect(button).not.toBeNull();
+    expect(button.textContent).toContain('Add note');
+    expect(button.getAttribute('aria-label')).toBe('Add note at 12:34');
+    expect(button.title).toBe('Add note at 12:34');
+
+    const requested = vi.fn();
+    component.noteRequested.subscribe(requested);
+    button.click();
+
+    expect(requested).toHaveBeenCalledTimes(1);
+    expect(player.pause).not.toHaveBeenCalled();
+  });
+});

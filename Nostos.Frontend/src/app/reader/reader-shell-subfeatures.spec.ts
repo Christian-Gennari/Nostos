@@ -484,6 +484,30 @@ describe('ReaderNotesPanel (#1607)', () => {
     expect(panel.querySelector('app-note-composer')).toBeNull();
   });
 
+  it('opens and focuses the composer on request, and reports Cancel', async () => {
+    fixture.componentRef.setInput('open', true);
+    fixture.componentRef.setInput('fileType', 'audio');
+    fixture.detectChanges();
+
+    const cancelled = vi.fn();
+    component.quickNoteCancelled.subscribe(cancelled);
+    component.openComposer();
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    const input = fixture.nativeElement.querySelector(
+      '[data-testid="quick-note-input"]',
+    ) as HTMLTextAreaElement;
+    expect(input).not.toBeNull();
+    expect(document.activeElement).toBe(input);
+
+    (fixture.nativeElement.querySelector('[data-testid="quick-note-cancel"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(cancelled).toHaveBeenCalledTimes(1);
+    expect(fixture.nativeElement.querySelector('app-note-composer')).toBeNull();
+  });
+
   it('lists this edition’s notes, the pens and the quick note', () => {
     fixture.componentRef.setInput('open', true);
     fixture.componentRef.setInput('fileType', 'epub');

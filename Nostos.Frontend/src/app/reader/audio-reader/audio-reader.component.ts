@@ -72,6 +72,9 @@ export class AudioReader implements OnDestroy, IReader {
   // The chapter line asks the shell for its Contents panel instead of carrying
   // a second chapter list inside the player (issue #904).
   contentsRequested = output<void>();
+  // "Add note": the shell opens Notes & Highlights with the composer focused
+  // at the moment of the tap.
+  noteRequested = output<void>();
 
   private booksService = inject(BooksService);
   private assistantContext = inject(AssistantContextService);
@@ -470,6 +473,14 @@ export class AudioReader implements OnDestroy, IReader {
 
   togglePlay() {
     this.player?.playing() ? this.player.pause() : this.play();
+  }
+
+  /** The moment a note from the player will be pinned at, in the notes' own format. */
+  readonly noteTimeLabel = computed(() => formatAudioTime(this.currentTime()));
+
+  /** The player's "Add note" button: the shell owns the notes panel and pin. */
+  addNote() {
+    this.noteRequested.emit();
   }
 
   /** Every play request goes through here, so a lost position is restored before sound starts. */

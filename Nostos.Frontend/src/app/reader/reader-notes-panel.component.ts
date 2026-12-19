@@ -78,6 +78,8 @@ export class ReaderNotesPanel {
   readonly quickNoteWordsChange = output<string>();
   readonly quickNoteTopicsChange = output<readonly string[]>();
   readonly quickNoteSave = output<void>();
+  /** The empty draft was cancelled; the shell drops any audio moment it pinned. */
+  readonly quickNoteCancelled = output<void>();
   readonly otherNotesOpenChange = output<boolean>();
 
   readonly edit = output<NoteItemEdit>();
@@ -112,6 +114,11 @@ export class ReaderNotesPanel {
     this.composerOpen.set(true);
     // The field exists after this change detection pass.
     setTimeout(() => this.quickComposer()?.focus());
+  }
+
+  cancelComposer(): void {
+    this.composerOpen.set(false);
+    this.quickNoteCancelled.emit();
   }
 
   readonly topics = this.brain.topics;
