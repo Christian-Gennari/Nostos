@@ -1,6 +1,7 @@
 import {
   AfterViewInit,
   Component,
+  DestroyRef,
   inject,
   OnInit,
   OnDestroy,
@@ -40,6 +41,12 @@ import { LibraryListCacheService } from './library-list-cache.service';
 import { LibraryPreferencesService } from '../core/services/library-preferences.service';
 import { ImportService } from '../core/services/import.service';
 import { LibraryChangesService } from '../core/services/library-changes.service';
+import { FinishEditionsService } from '../core/services/finish-editions.service';
+import {
+  finishTargetIds,
+  markEditionsFinished,
+  mergeFinishedUpdates,
+} from '../core/finish-editions';
 import { ToastService } from '../core/services/toast.service';
 import { ViewToggleOption } from '../ui/view-toggle/view-toggle.component';
 import { bookDeleteCopy, bookDeletedToast } from '../core/book-delete-copy';
@@ -178,6 +185,8 @@ export class Library implements OnInit, AfterViewInit, OnDestroy {
   private readonly capabilities = inject(DeploymentCapabilitiesService);
   private readonly externalMedia = inject(ExternalMediaService);
   private readonly listCache = inject(LibraryListCacheService);
+  private readonly finishEditions = inject(FinishEditionsService);
+  private readonly destroyRef = inject(DestroyRef);
 
   // Enums for Template Access
   BookSort = BookSort;
@@ -1136,13 +1145,28 @@ export class Library implements OnInit, AfterViewInit, OnDestroy {
 
   toggleFinished(book: Book, event?: Event): void {
     event?.stopPropagation();
-    const isCurrentlyFinished = !!book.finishedAt;
-    const newIsFinished = !isCurrentlyFinished;
+    if (book.finishedAt) {
+      this.writeFinished(book, false);
+      return;
+    }
+
+    this.finishEditions
+      .ask(book)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((choice) => {
+        if (choice === 'cancel') return;
+        if (choice === 'only') this.writeFinished(book, true);
+        else this.finishAllEditions(book);
+      });
+  }
+
+  /** The single-edition shelf write, used for "Only this edition" and un-finishing. */
+  private writeFinished(book: Book, isFinished: boolean): void {
     const oldFinishedAt = book.finishedAt;
     const oldProgress = book.progressPercent;
 
-    const newFinishedAt = newIsFinished ? new Date().toISOString() : null;
-    const newProgress = newIsFinished ? 100 : book.progressPercent;
+    const newFinishedAt = isFinished ? new Date().toISOString() : null;
+    const newProgress = isFinished ? 100 : book.progressPercent;
 
     // Optimistic update via signal
     this.rawBooks.update((books) =>
@@ -1151,7 +1175,7 @@ export class Library implements OnInit, AfterViewInit, OnDestroy {
       ),
     );
 
-    this.booksService.update(book.id, { isFinished: newIsFinished }, HANDLED).subscribe({
+    this.booksService.update(book.id, { isFinished }, HANDLED).subscribe({
       next: (updated) => this.syncToggledBook(updated),
       error: () => {
         this.rawBooks.update((books) =>
@@ -1164,6 +1188,50 @@ export class Library implements OnInit, AfterViewInit, OnDestroy {
         this.toast.error('Could not update the status');
       },
     });
+  }
+
+  /** Finishes the shelf's work: this edition and every unfinished sibling. */
+  private finishAllEditions(book: Book): void {
+    const ids = finishTargetIds(book);
+    const now = new Date().toISOString();
+    this.rawBooks.update((books) => books.map((row) => markEditionsFinished(row, ids, now)));
+
+    this.finishEditions
+      .finishAll(book)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (updates) => {
+          const updatedById = new Map(updates.map((update) => [update.id, update.book]));
+          const before = this.rawBooks().length;
+          this.rawBooks.update((books) =>
+            books
+              .map((row) => mergeFinishedUpdates(row, updates))
+              .filter((row) => {
+                const updated = updatedById.get(row.id);
+                return !updated || this.matchesActiveFilter(updated);
+              }),
+          );
+          const removed = before - this.rawBooks().length;
+          if (removed > 0) this.totalItems.update((c) => Math.max(0, c - removed));
+          this.refreshStatusCounts();
+          this.toast.success('Marked all editions as finished');
+        },
+        error: () => {
+          this.reloadBook(book.id);
+          this.toast.error('Could not update the status');
+        },
+      });
+  }
+
+  /** After a failed multi-edition write, reads the book's real state back. */
+  private reloadBook(id: string): void {
+    this.booksService
+      .get(id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (updated) => this.syncToggledBook(updated),
+        error: () => this.refreshBooks(),
+      });
   }
 
   updateRating(book: Book, newRating: number): void {

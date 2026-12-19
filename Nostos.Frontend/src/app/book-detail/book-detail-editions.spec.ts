@@ -11,6 +11,7 @@ import { of } from 'rxjs';
 
 import { BookDetail, COVER_LIFT_MS, COVER_PULL_MS } from './book-detail.component';
 import type { Book, EditionSummaryDto } from '../core/dtos/book.dtos';
+import { FinishEditionsService } from '../core/services/finish-editions.service';
 import { brainReads, notesPage } from './book-detail.testing';
 
 const epub: Book = {
@@ -536,10 +537,16 @@ describe('BookDetail across editions', () => {
       expect(component.statusConfirm()?.description).not.toContain('editions');
     });
 
-    it('marks Finished on the edition on screen only', async () => {
+    it('asks before finishing a work and marks Finished on the edition on screen only', async () => {
       await setup(twoEditions({ progressPercent: 40, lastLocation: 'cfi', lastReadAt: '2026-10-01T08:00:00Z' }));
+      const finishEditions = TestBed.inject(FinishEditionsService);
 
       component.selectStatusOption('finished');
+      fixture.detectChanges();
+
+      expect(finishEditions.pending()?.prompt.description).toBe('Audiobook is not finished.');
+      httpMock.expectNone((request) => request.method === 'PUT');
+      finishEditions.resolve('only');
 
       const put = httpMock.expectOne((request) => request.method === 'PUT' && request.url === '/api/books/b1');
       expect(put.request.body).toEqual({ isFinished: true });

@@ -151,6 +151,45 @@ describe('ConfirmModal', () => {
     expect(confirmSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('omits the optional middle action by default', () => {
+    fixture.componentRef.setInput('isOpen', true);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.btn-alternate')).toBeNull();
+  });
+
+  it('renders an optional middle action between Cancel and Confirm and emits secondary', () => {
+    const secondarySpy = vi.fn();
+    component.secondary.subscribe(secondarySpy);
+
+    fixture.componentRef.setInput('isOpen', true);
+    fixture.componentRef.setInput('secondaryLabel', 'Only this edition');
+    fixture.detectChanges();
+
+    const buttons = Array.from(
+      fixture.nativeElement.querySelectorAll('app-dialog-actions button'),
+    ) as HTMLButtonElement[];
+    expect(buttons.map((button) => button.textContent?.trim())).toEqual([
+      'Cancel',
+      'Only this edition',
+      'Delete',
+    ]);
+    const secondary = buttons[1];
+    expect(secondary.classList).toContain('nostos-button--secondary');
+    secondary.click();
+    expect(secondarySpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('locks the optional middle action while busy', () => {
+    fixture.componentRef.setInput('isOpen', true);
+    fixture.componentRef.setInput('secondaryLabel', 'Only this edition');
+    fixture.componentRef.setInput('busy', true);
+    fixture.detectChanges();
+
+    const secondary = fixture.nativeElement.querySelector('.btn-alternate') as HTMLButtonElement;
+    expect(secondary.disabled).toBe(true);
+  });
+
   it('emits cancel on a native cancel request (Escape / back gesture) and prevents the native close', () => {
     const cancelSpy = vi.fn();
     component.cancel.subscribe(cancelSpy);

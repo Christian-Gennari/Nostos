@@ -10,6 +10,7 @@ import { CollectionsService } from '../core/services/collections.service';
 import { ImportService } from '../core/services/import.service';
 import { LibraryChangesService } from '../core/services/library-changes.service';
 import { ToastService } from '../core/services/toast.service';
+import { FinishEditionsService } from '../core/services/finish-editions.service';
 import { DeploymentCapabilitiesService } from '../core/services/deployment-capabilities.service';
 import { ExternalMediaService } from '../core/services/external-media.service';
 import { ImportActivity } from '../core/dtos/import.dtos';
@@ -98,6 +99,7 @@ describe('Library', () => {
               of({ all: 0, notStarted: 0, reading: 0, favorites: 0, finished: 0, unsorted: 0 }),
             ),
             update: vi.fn(() => of({})),
+            get: vi.fn(() => of({} as Book)),
             delete: vi.fn(() => of(null)),
           } as unknown as BooksService,
         },
@@ -109,6 +111,7 @@ describe('Library', () => {
             getCounts: vi.fn(() => of([])),
             create: vi.fn(() => of({})),
             update: vi.fn(() => of({})),
+            get: vi.fn(() => of({} as Book)),
             delete: vi.fn(() => of(null)),
           } as unknown as CollectionsService,
         },
@@ -428,6 +431,98 @@ describe('Library', () => {
       { handledLocally: true },
       { handledLocally: true },
     ]);
+  });
+
+  it('asks before finishing a shelf work, and cancel changes nothing', () => {
+    const books = TestBed.inject(BooksService) as unknown as { update: ReturnType<typeof vi.fn> };
+    const finishEditions = TestBed.inject(FinishEditionsService);
+    const card = {
+      id: 'b1',
+      workId: 'w1',
+      title: 'Dune',
+      finishedAt: null,
+      progressPercent: 40,
+      otherEditions: [
+        { id: 'e2', type: 'audiobook', progressPercent: 0, finishedAt: null, hasFile: true },
+      ],
+    } as Book;
+    component.rawBooks.set([card]);
+    books.update.mockClear();
+
+    component.toggleFinished(card, new Event('click'));
+    expect(finishEditions.pending()?.prompt.description).toBe('Audiobook is not finished.');
+    expect(books.update).not.toHaveBeenCalled();
+
+    finishEditions.resolve('cancel');
+    expect(books.update).not.toHaveBeenCalled();
+    expect(component.rawBooks()[0].finishedAt).toBeNull();
+  });
+
+  it('finishes every shelf edition when "Finish all editions" is chosen', () => {
+    const books = TestBed.inject(BooksService) as unknown as {
+      update: ReturnType<typeof vi.fn>;
+    };
+    const finishEditions = TestBed.inject(FinishEditionsService);
+    const toast = TestBed.inject(ToastService);
+    const card = {
+      id: 'b1',
+      workId: 'w1',
+      title: 'Dune',
+      finishedAt: null,
+      progressPercent: 40,
+      otherEditions: [
+        { id: 'e2', type: 'audiobook', progressPercent: 0, finishedAt: null, hasFile: true },
+      ],
+    } as Book;
+    component.rawBooks.set([card]);
+    books.update.mockImplementation((id: string) =>
+      of({ ...card, id, finishedAt: `2026-10-01T10:00:0${id === 'b1' ? 0 : 5}Z`, progressPercent: 100 }),
+    );
+    books.update.mockClear();
+
+    component.toggleFinished(card, new Event('click'));
+    finishEditions.resolve('all');
+
+    expect(books.update.mock.calls.map((call: unknown[]) => call[0]).sort()).toEqual(['b1', 'e2']);
+    expect(
+      books.update.mock.calls.every(
+        (call: unknown[]) => JSON.stringify(call[1]) === '{"isFinished":true}',
+      ),
+    ).toBe(true);
+    expect(component.rawBooks()[0].finishedAt).toBeTruthy();
+    expect(component.rawBooks()[0].otherEditions?.[0].finishedAt).toBeTruthy();
+    expect(toast.toasts().map((t) => t.message)).toContain('Marked all editions as finished');
+  });
+
+  it('reloads the shelf book and says so when finishing all editions fails', () => {
+    const books = TestBed.inject(BooksService) as unknown as {
+      update: ReturnType<typeof vi.fn>;
+      get: ReturnType<typeof vi.fn>;
+    };
+    const finishEditions = TestBed.inject(FinishEditionsService);
+    const toast = TestBed.inject(ToastService);
+    const edition = { id: 'e2', type: 'audiobook', progressPercent: 0, finishedAt: null, hasFile: true };
+    const card = {
+      id: 'b1',
+      workId: 'w1',
+      title: 'Dune',
+      finishedAt: null,
+      progressPercent: 40,
+      otherEditions: [edition],
+    } as Book;
+    component.rawBooks.set([card]);
+    books.update.mockImplementation((id: string) =>
+      id === 'b1' ? of({ ...card, finishedAt: '2026-10-01T10:00:00Z', progressPercent: 100 }) : throwError(() => new Error('boom')),
+    );
+    books.update.mockClear();
+    books.get.mockReturnValue(of(card));
+
+    component.toggleFinished(card, new Event('click'));
+    finishEditions.resolve('all');
+
+    expect(books.get).toHaveBeenCalledWith('b1');
+    expect(component.rawBooks()[0].finishedAt).toBeNull();
+    expect(toast.toasts().map((t) => t.message)).toContain('Could not update the status');
   });
 
   /** Books as the server would page them (20 to a reader's page), every title renamed. */

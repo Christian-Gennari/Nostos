@@ -20,6 +20,11 @@
   @defer (when calibreImport.isOpen()) {
     <app-calibre-import-modal />
   }
+  <!-- "Finish the other editions too?" is opened by FinishEditionsService from
+       the book page, the Library shelf and the Reader. Loaded on first ask. -->
+  @defer (when finishEditions.isOpen()) {
+    <app-finish-editions-modal />
+  }
   <!-- The passage viewer (issue #1014), opened from any note list through
        PassageViewerService. Loaded on first open; its idle prefetch stays so
        the reader's format chunks e2e proves no PDF code loads on EPUB open. -->

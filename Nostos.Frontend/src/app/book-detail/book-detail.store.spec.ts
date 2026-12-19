@@ -12,6 +12,7 @@ import type { BookUploadStatusDto } from '../core/dtos/book-upload.dtos';
 import { BookUploadService } from '../core/services/book-upload.service';
 import { ImportService } from '../core/services/import.service';
 import { ToastService } from '../core/services/toast.service';
+import { FinishEditionsService } from '../core/services/finish-editions.service';
 import { UploadFailure } from '../core/uploads/upload-error';
 import { cardNote, notesPage } from './book-detail.testing';
 
@@ -107,6 +108,7 @@ describe('BookDetailStore', () => {
   let toast: ToastService;
   let imports: ImportService;
   let bookUploads: BookUploadService;
+  let finishEditions: FinishEditionsService;
   let destroyed: boolean;
 
   const notesRequest = (params: Record<string, string> = {}) =>
@@ -148,6 +150,7 @@ describe('BookDetailStore', () => {
     toast = TestBed.inject(ToastService);
     imports = TestBed.inject(ImportService);
     bookUploads = TestBed.inject(BookUploadService);
+    finishEditions = TestBed.inject(FinishEditionsService);
     root = TestBed.inject(EnvironmentInjector);
     env = createEnvironmentInjector([BookDetailStore], root);
     store = env.get(BookDetailStore);
@@ -541,6 +544,129 @@ describe('BookDetailStore', () => {
       const write = httpMock.expectOne('/api/books/e2');
       expect(write.request.body).toEqual({ editionReview: '' });
       write.flush({});
+    });
+  });
+
+  describe('finish editions', () => {
+    const finishedAt = '2026-10-01T10:00:00Z';
+
+    it('asks first when another edition is unfinished, and cancels without changing anything', () => {
+      open(MULTI_EDITION_BOOK);
+      store.setFinished(true);
+
+      expect(finishEditions.pending()?.prompt.description).toBe('Audiobook is not finished.');
+      expect(store.book()?.finishedAt).toBeNull();
+      expect(store.book()?.progressPercent).toBe(0);
+      httpMock.expectNone((request) => request.method === 'PUT');
+
+      finishEditions.resolve('cancel');
+      expect(store.book()?.finishedAt).toBeNull();
+      expect(store.book()?.progressPercent).toBe(0);
+      httpMock.expectNone((request) => request.method === 'PUT');
+    });
+
+    it('finishes only this edition when "Only this edition" is chosen', () => {
+      open(MULTI_EDITION_BOOK);
+      store.setFinished(true);
+      finishEditions.resolve('only');
+
+      const write = httpMock.expectOne('/api/books/b1');
+      expect(write.request.body).toEqual({ isFinished: true });
+      write.flush({
+        ...MULTI_EDITION_BOOK,
+        finishedAt,
+        progressPercent: 100,
+      });
+
+      expect(store.book()?.finishedAt).toBe(finishedAt);
+      expect(store.book()?.otherEditions?.[0].finishedAt).toBeUndefined();
+      expect(toast.toasts().map((t) => t.message)).toContain('Marked as finished');
+    });
+
+    it('finishes every unfinished edition in parallel and reconciles their answers', () => {
+      open(MULTI_EDITION_BOOK);
+      store.setFinished(true);
+      finishEditions.resolve('all');
+
+      // Optimistic: the edition on screen and its sibling both read finished at once.
+      expect(store.book()?.finishedAt).toBeTruthy();
+      expect(store.book()?.progressPercent).toBe(100);
+      expect(store.book()?.otherEditions?.[0].finishedAt).toBeTruthy();
+      expect(store.book()?.otherEditions?.[0].progressPercent).toBe(100);
+
+      const writes = httpMock.match((request) => request.method === 'PUT');
+      expect(writes.map((write) => write.request.url).sort()).toEqual([
+        '/api/books/b1',
+        '/api/books/e2',
+      ]);
+      expect(writes.every((write) => JSON.stringify(write.request.body) === '{"isFinished":true}')).toBe(true);
+
+      writes.find((write) => write.request.url === '/api/books/b1')!.flush({
+        ...MULTI_EDITION_BOOK,
+        finishedAt,
+        progressPercent: 100,
+        // A parallel response can describe the sibling before its write landed.
+        otherEditions: [EDITION],
+      });
+      writes.find((write) => write.request.url === '/api/books/e2')!.flush({
+        ...BOOK,
+        id: 'e2',
+        finishedAt: '2026-10-01T10:00:05Z',
+        progressPercent: 100,
+      });
+
+      expect(store.book()?.finishedAt).toBe(finishedAt);
+      expect(store.book()?.otherEditions?.[0].finishedAt).toBe('2026-10-01T10:00:05Z');
+      expect(store.book()?.otherEditions?.[0].progressPercent).toBe(100);
+      expect(toast.toasts().map((t) => t.message)).toContain('Marked all editions as finished');
+    });
+
+    it('does not ask when every other edition is already finished', () => {
+      open({ ...MULTI_EDITION_BOOK, otherEditions: [{ ...EDITION, finishedAt }] });
+      store.setFinished(true);
+
+      expect(finishEditions.pending()).toBeNull();
+      expect(store.book()?.finishedAt).toBeTruthy();
+      const write = httpMock.expectOne('/api/books/b1');
+      expect(write.request.body).toEqual({ isFinished: true });
+      write.flush({ ...BOOK, finishedAt, progressPercent: 100 });
+    });
+
+    it('never asks when taking an edition back to Reading', () => {
+      open({
+        ...MULTI_EDITION_BOOK,
+        finishedAt,
+        progressPercent: 100,
+        otherEditions: [EDITION],
+      });
+      store.setFinished(false);
+
+      expect(finishEditions.pending()).toBeNull();
+      const write = httpMock.expectOne('/api/books/b1');
+      expect(write.request.body).toEqual({ isFinished: false });
+      write.flush(BOOK);
+    });
+
+    it('reloads the book and says so when finishing all editions fails', () => {
+      open(MULTI_EDITION_BOOK);
+      store.setFinished(true);
+      finishEditions.resolve('all');
+
+      const writes = httpMock.match((request) => request.method === 'PUT');
+      writes.find((write) => write.request.url === '/api/books/b1')!.flush({
+        ...MULTI_EDITION_BOOK,
+        finishedAt,
+        progressPercent: 100,
+      });
+      writes.find((write) => write.request.url === '/api/books/e2')!.flush(
+        { error: 'boom' },
+        { status: 500, statusText: 'Server Error' },
+      );
+
+      httpMock.expectOne('/api/books/b1').flush(MULTI_EDITION_BOOK);
+      expect(store.book()?.finishedAt).toBeNull();
+      expect(store.book()?.otherEditions?.[0].finishedAt).toBeUndefined();
+      expect(toast.toasts().map((t) => t.message)).toContain('Could not update the status');
     });
   });
 

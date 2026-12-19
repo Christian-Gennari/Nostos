@@ -14,6 +14,13 @@ import { describeUploadFailure } from '../core/uploads/upload-error-copy';
 import { NotesService } from '../core/services/notes.service';
 import { CollectionsService } from '../core/services/collections.service';
 import { ImportService } from '../core/services/import.service';
+import { FinishEditionsService } from '../core/services/finish-editions.service';
+import {
+  finishEditionsPrompt,
+  finishTargetIds,
+  markEditionsFinished,
+  mergeFinishedUpdates,
+} from '../core/finish-editions';
 import { isImportInFlight, importStageLabel } from '../core/dtos/import.dtos';
 import { clampPaperPage, paperPagePercent, writePaperPage } from './paper-page-progress';
 
@@ -51,6 +58,7 @@ export class BookDetailStore {
   private collectionsService = inject(CollectionsService);
   private toast = inject(ToastService);
   private imports = inject(ImportService);
+  private finishEditions = inject(FinishEditionsService);
   private destroyRef = inject(DestroyRef);
   readonly importConnectionState = this.imports.connectionState;
 
@@ -357,6 +365,25 @@ export class BookDetailStore {
     const b = this.book();
     if (!b) return;
 
+    // Only a flip into Finished asks, and only when another edition is still
+    // unfinished. Turning a finished book back to Reading never asks.
+    if (!isFinished || b.finishedAt) {
+      this.writeFinished(b, isFinished);
+      return;
+    }
+
+    this.finishEditions
+      .ask(b)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((choice) => {
+        if (choice === 'cancel') return;
+        if (choice === 'only') this.writeFinished(b, true);
+        else this.finishAllEditions(b);
+      });
+  }
+
+  /** The single-edition write path, used for "Only this edition" and un-finishing. */
+  private writeFinished(b: Book, isFinished: boolean) {
     const newDate = isFinished ? new Date().toISOString() : null;
     const newProgress = isFinished ? 100 : (b.progressPercent === 100 ? 0 : b.progressPercent);
 
@@ -382,6 +409,27 @@ export class BookDetailStore {
         this.toast.error('Could not update the status');
       },
     });
+  }
+
+  /** "Finish all editions": this edition and every unfinished sibling in parallel. */
+  private finishAllEditions(b: Book) {
+    const ids = finishTargetIds(b);
+    const now = new Date().toISOString();
+    this.book.update((curr) => (curr ? markEditionsFinished(curr, ids, now) : null));
+
+    this.finishEditions
+      .finishAll(b)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (updates) => {
+          this.book.update((curr) => (curr ? mergeFinishedUpdates(curr, updates) : null));
+          this.toast.success('Marked all editions as finished');
+        },
+        error: () => {
+          this.loadBook(b.id, { background: true });
+          this.toast.error('Could not update the status');
+        },
+      });
   }
 
   /** Sets the day this edition was finished ("yyyy-mm-dd", the reader's local day). */
@@ -426,6 +474,7 @@ export class BookDetailStore {
     const percent = paperPagePercent(clamped, b.pageCount);
     const location = writePaperPage(clamped);
     const finishedAt = percent >= 100 ? (b.finishedAt ?? new Date().toISOString()) : null;
+    const flipsToFinished = percent >= 100 && !b.finishedAt;
 
     this.book.update((curr) =>
       curr
@@ -445,6 +494,17 @@ export class BookDetailStore {
       () => this.flushPaperPage(),
       BookDetailStore.PAPER_PAGE_SAVE_DELAY_MS,
     );
+
+    // Reaching the last page finishes this edition through the progress save,
+    // as the page readers do at 100%; offer to finish the other editions too.
+    if (flipsToFinished && finishEditionsPrompt(b)) {
+      this.finishEditions
+        .ask(b)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe((choice) => {
+          if (choice === 'all') this.finishAllEditions(b);
+        });
+    }
   }
 
   /** Sends the pending page now: after the pause, and when the page is left. */
