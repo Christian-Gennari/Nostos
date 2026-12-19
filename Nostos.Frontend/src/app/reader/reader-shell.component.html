@@ -254,11 +254,9 @@
         #pdfReader
         [bookId]="book()!.id"
         [initialLocation]="$safeNavigationMigration(book()?.lastLocation)"
-        [sidebarVisible]="tocOpen()"
         [highlightColour]="highlightColour()"
         [notes]="readerNotes()"
         [language]="book()?.language ?? null"
-        (sidebarVisibleChange)="tocOpen.set($event)"
         (noteCreated)="handleNoteCreated($event)"
         (noteLocated)="handleNoteLocated($event)"
         (selectionCaptured)="handleSelectionCaptured($event)"
@@ -446,7 +444,6 @@
          open and hands each one the reader's own outline and notes. -->
     <app-reader-toc-panel
       [open]="tocOpen()"
-      [fileType]="fileType()"
       [items]="toc()"
       [activeTarget]="activeReader()?.currentLocationTarget?.() ?? null"
       (closed)="toggleToc()"

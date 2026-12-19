@@ -45,10 +45,8 @@ class PdfReaderStub {
   bookId = input.required<string>();
   initialLocation = input<string | null>(null);
   language = input<string | null>(null);
-  sidebarVisible = input(false);
   highlightColour = input<unknown>(null);
   notes = input<unknown>(null);
-  sidebarVisibleChange = output<boolean>();
   noteCreated = output<unknown>();
   selectionCaptured = output<unknown>();
   selectionAnchored = output<unknown>();

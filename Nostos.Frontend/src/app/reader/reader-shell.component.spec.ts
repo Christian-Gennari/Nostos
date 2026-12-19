@@ -75,10 +75,8 @@ class PdfReaderStub {
   bookId = input.required<string>();
   initialLocation = input<string | null>(null);
   language = input<string | null>(null);
-  sidebarVisible = input(false);
   highlightColour = input<HighlightColour>(DEFAULT_HIGHLIGHT_COLOUR);
   notes = input<Note[] | null>(null);
-  sidebarVisibleChange = output<boolean>();
   noteCreated = output<Note>();
   selectionCaptured = output<unknown>();
   selectionAnchored = output<unknown>();
@@ -3151,6 +3149,32 @@ describe('ReaderShell in-text selection actions (#650, EPUB)', () => {
     expect(pdf.discardHighlight).toHaveBeenCalledTimes(1);
     expect(pdf.commitHighlight).not.toHaveBeenCalled();
     expect(el('selection-bar')).toBeNull();
+  });
+
+  it('renders a PDF outline in the shared Contents drawer and jumps on choice', async () => {
+    const component = await openBook('being-and-time.pdf');
+    const pdf = attachPdfStub(component);
+    pdf.toc.set([
+      { label: 'Preface', target: 3 },
+      { label: 'Part One', target: 10, children: [{ label: 'Chapter 1', target: 12 }] },
+    ]);
+    pdf.currentLocationTarget.set(12);
+    component.toggleToc();
+    render();
+
+    const panel = fixture.nativeElement.querySelector('.toc-panel') as HTMLElement;
+    expect(panel.classList).toContain('open');
+    expect(Array.from(panel.querySelectorAll('.toc-item')).map((row) => row.textContent?.trim())).toEqual([
+      'Preface',
+      'Part One',
+      'Chapter 1',
+    ]);
+    expect(panel.querySelector('.toc-item.active')?.textContent).toContain('Chapter 1');
+
+    (panel.querySelectorAll('.toc-item')[1] as HTMLButtonElement).click();
+    render();
+    expect(pdf.goTo).toHaveBeenCalledWith(10);
+    expect(component.tocOpen()).toBe(false);
   });
 
   // --- #657: desktop polish -------------------------------------------------

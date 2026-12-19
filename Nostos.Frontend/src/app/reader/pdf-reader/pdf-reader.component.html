@@ -24,8 +24,7 @@
     <ngx-extended-pdf-viewer
       [src]="pdfSrc()"
       [height]="'100%'"
-      [sidebarVisible]="sidebarVisible()"
-      (sidebarVisibleChange)="sidebarVisibleChange.emit(!!$event)"
+      [sidebarVisible]="false"
       [page]="currentPage"
       [backgroundColor]="pdfBgColor()"
       [theme]="pdfTheme()"

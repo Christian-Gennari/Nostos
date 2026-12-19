@@ -23,10 +23,8 @@ import type { TocItem } from './reader.interface';
   host: { style: 'display: contents' },
 })
 export class ReaderTocPanel {
-  /** Whether the drawer is on screen. PDF uses its own sidebar, so the shell
-   * also passes the open format and the drawer stays shut for it. */
+  /** Whether the drawer is on screen. EPUB, PDF and audio share this drawer. */
   readonly open = input(false);
-  readonly fileType = input<'pdf' | 'epub' | 'audio' | null>(null);
   readonly items = input<readonly TocItem[]>([]);
   /** The location the reader is at; the row whose target matches is active. */
   readonly activeTarget = input<string | number | null>(null);

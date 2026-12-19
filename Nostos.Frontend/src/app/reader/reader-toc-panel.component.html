@@ -1,4 +1,4 @@
-<aside class="toc-panel" [class.open]="open() && fileType() !== 'pdf'">
+<aside class="toc-panel" [class.open]="open()">
   <div class="panel-header">
     <h2>Contents</h2>
     <button appIconButton icon="x" [glyphSize]="20" (click)="closed.emit()" aria-label="Close contents"></button>
