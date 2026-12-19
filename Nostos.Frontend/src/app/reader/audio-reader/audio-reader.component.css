@@ -366,7 +366,8 @@
   --playback-speed-trigger-height: var(--control-h-md);
 }
 
-.sleep-trigger {
+.sleep-trigger,
+.note-trigger {
   position: relative;
   min-height: var(--control-h-md);
   border-radius: var(--radius-pill);
@@ -376,7 +377,8 @@
 /* A finger needs 44px; the capsule stays the app's own size and the hit area
    grows invisibly instead, as the speed trigger's does. */
 @media (pointer: coarse) {
-  .sleep-trigger::after {
+  .sleep-trigger::after,
+  .note-trigger::after {
     content: '';
     position: absolute;
     inset: -6px -3px;
@@ -384,7 +386,8 @@
 }
 
 .sleep-icon,
-.sleep-caret {
+.sleep-caret,
+.note-icon {
   color: var(--color-text-light);
 }
 

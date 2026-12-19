@@ -37,6 +37,8 @@
   letter-spacing: -0.01em;
   color: var(--color-text-main);
 }
+/* At the top of the drawer, above where a phone's on-screen keyboard overlays
+   the page (the shell keeps the layout viewport unmoved; reader-keyboard-viewport). */
 .quick-note {
   padding: 1rem 1.25rem;
   border-bottom: 1px solid var(--border-color);

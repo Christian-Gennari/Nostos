@@ -162,6 +162,20 @@
           <span class="sleep-value" data-testid="sleep-timer-label">{{ sleepLabel() }}</span>
           <nostos-icon name="caret-down" [size]="12" class="sleep-caret" />
         </button>
+        <button
+          appButton
+          variant="secondary"
+          size="sm"
+          type="button"
+          class="playback-option note-trigger"
+          [title]="'Add note at ' + noteTimeLabel()"
+          [attr.aria-label]="'Add note at ' + noteTimeLabel()"
+          (click)="addNote()"
+          data-testid="audio-add-note"
+        >
+          <nostos-icon name="note-pencil" [size]="14" class="note-icon" />
+          <span>Add note</span>
+        </button>
       </div>
     </div>
 

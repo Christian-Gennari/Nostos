@@ -1,4 +1,5 @@
 import {
+  isAddNoteShortcut,
   isInteractiveTarget,
   isTypingTarget,
   pageActionForKey,
@@ -33,6 +34,18 @@ describe('reader keyboard bindings (issue #225 §1.5)', () => {
     for (const key of ['a', 'Enter', 'Escape', 'Home', 'End', 'Tab', 'F1']) {
       expect(pageActionForKey({ key })).toBeNull();
     }
+  });
+
+  it('maps plain N to the audio add-note shortcut, never a chord', () => {
+    expect(isAddNoteShortcut({ key: 'n' })).toBe(true);
+    expect(isAddNoteShortcut({ key: 'N' })).toBe(true);
+    for (const key of ['a', 'Enter', 'Escape', ' ']) {
+      expect(isAddNoteShortcut({ key })).toBe(false);
+    }
+    expect(isAddNoteShortcut({ key: 'n', ctrlKey: true })).toBe(false);
+    expect(isAddNoteShortcut({ key: 'n', metaKey: true })).toBe(false);
+    expect(isAddNoteShortcut({ key: 'n', altKey: true })).toBe(false);
+    expect(isAddNoteShortcut({ key: 'n', shiftKey: true })).toBe(false);
   });
 
   it('leaves Space to interactive controls instead of paging', () => {

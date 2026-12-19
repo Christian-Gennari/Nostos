@@ -112,7 +112,7 @@ resizing the player.
 
 ### Quick Note Flow
 
-1. User selects text in the reader (epub/pdf) or clicks "Add note" (audio)
+1. User selects text in the reader (epub/pdf) or clicks "Add note" in the audio player (or presses `N` while it has focus)
 2. Quick-note textarea appears with the selected text pre-quoted
 3. User types note content, optionally adding `[[Topic]]` tags with autocomplete
 4. Save → `NotesService.create()` → highlights are updated → sidebar refreshes
@@ -185,12 +185,13 @@ Non-injectable class, manually instantiated. Manages:
 - Uses `Howler.js` (`Howl` instance) for audio playback
 - Builds chapter navigation from `Book.chapters` when the file has chapter metadata
 - **Play/Pause**, **Skip ±15s**, **Playback speed** (0.5×–3×, with presets and ±0.05× fine steps)
+- **Add note:** the `Add note` button in the playback options (or `N` on a keyboard, outside text fields and controls) opens Notes & Highlights with the quick-note composer expanded and focused. The playback moment is pinned at the tap and playback keeps going; the composer folds again after Save. On phones the composer sits at the top of the full-width drawer, above the space the on-screen keyboard overlays (`reader-keyboard-viewport.ts` leaves the layout viewport unmoved)
 - TOC shows chapter titles; clicking jumps to `startTime`
 - **Current chapter:** `currentChapter` (a computed over `currentTime` and `toc`) is the one source for the chapter line on the player, the assistant's `audioChapter` and Media Session. The line is a button between the cover and the scrubber that emits `contentsRequested`; the shell opens Contents with the active row in view. It is rendered only when the book has chapters and is positioned out of flow in the cover/scrubber gap, so the player has the same geometry with and without it
 - Playback settings include speed and sleep timers, including stopping at the chapter end
 - Progress bar: current time / total duration
 - Saves playback progress and resumes from the last saved position; updates MediaSession metadata and controls (with chapters: chapter as `title`, book as `album`, rewritten only when the chapter changes)
-- **Note time:** A quick note is saved at the playback time it was started at, not the time Save was pressed. The time is pinned on the first keystroke, shown beside Save while drafting (`at 12:34`), and stored both as `cfiRange` (seconds) and as a verified `audio_timestamp` anchor. Saved notes show it on their card (`m:ss` or `h:mm:ss`); activating it jumps there
+- **Note time:** A quick note is saved at the playback time it was started at, not the time Save was pressed. The player's `Add note` button pins the moment at the tap; opened from the notes panel, the time is pinned on the first keystroke. It is shown beside Save while drafting (`at 12:34`), and stored both as `cfiRange` (seconds) and as a verified `audio_timestamp` anchor. Saved notes show it on their card (`m:ss` or `h:mm:ss`); activating it jumps there
 
 ## Notes Sidebar
 

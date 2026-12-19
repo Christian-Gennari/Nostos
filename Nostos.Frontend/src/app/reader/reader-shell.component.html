@@ -283,7 +283,7 @@
       }
       } @case ('audio') {
       @defer (on immediate) {
-      <app-audio-reader #audioReader [bookId]="book()!.id" [book]="book()" (contentsRequested)="openContents()" />
+      <app-audio-reader #audioReader [bookId]="book()!.id" [book]="book()" (contentsRequested)="openContents()" (noteRequested)="addNoteAtCurrentMoment()" />
       } @placeholder {
       <nostos-loading-indicator class="reader-loading" label="Opening book" />
       } @error {
@@ -454,6 +454,7 @@
     />
 
     <app-reader-notes-panel
+      #notesPanel
       [open]="notesOpen()"
       [highlightColour]="highlightColour()"
       [fileType]="fileType()"
@@ -475,6 +476,7 @@
       (quickNoteWordsChange)="onQuickNoteInput($event)"
       (quickNoteTopicsChange)="quickNoteTopics.set($event)"
       (quickNoteSave)="saveQuickNote()"
+      (quickNoteCancelled)="cancelQuickNote()"
       (otherNotesOpenChange)="otherNotesOpen.set($event)"
       (edit)="onUpdateNote($event)"
       (delete)="onDeleteNote($event)"

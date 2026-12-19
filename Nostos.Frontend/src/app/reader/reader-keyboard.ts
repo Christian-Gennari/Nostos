@@ -36,6 +36,26 @@ export function pageActionForKey(
 }
 
 /**
+ * The audio player's "Add note at this moment" shortcut: plain N, no chord.
+ * Text fields and interactive controls keep the letter for themselves.
+ */
+export function isAddNoteShortcut(event: {
+  key: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  altKey?: boolean;
+  shiftKey?: boolean;
+}): boolean {
+  return (
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    !event.shiftKey &&
+    event.key.toLowerCase() === 'n'
+  );
+}
+
+/**
  * True when the event target is a text-entry surface, where a page key means
  * "move the caret" or "change the value" instead. Guards the quick-note
  * textarea, the PDF page input and any contenteditable field.

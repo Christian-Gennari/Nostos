@@ -154,6 +154,7 @@ import microphone from '@phosphor-icons/core/regular/microphone.svg';
 import minus from '@phosphor-icons/core/regular/minus.svg';
 import moon from '@phosphor-icons/core/regular/moon.svg';
 import note from '@phosphor-icons/core/regular/note.svg';
+import notePencil from '@phosphor-icons/core/regular/note-pencil.svg';
 import checkSquare from '@phosphor-icons/core/regular/check-square.svg';
 import arrowsDownUp from '@phosphor-icons/core/regular/arrows-down-up.svg';
 import notebook from '@phosphor-icons/core/regular/notebook.svg';
@@ -291,6 +292,7 @@ export const NOSTOS_ICONS = {
   'minus': { regular: minus, },
   'moon': { regular: moon, },
   'note': { regular: note, light: noteLight, },
+  'note-pencil': { regular: notePencil, },
   'notebook': { regular: notebook, },
   'palette': { regular: palette, light: paletteLight, },
   'paper-plane-tilt': { regular: paperPlaneTilt, light: paperPlaneTiltLight, },

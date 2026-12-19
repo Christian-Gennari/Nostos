@@ -1021,6 +1021,83 @@ describe('ReaderShell shared save and load ownership (#479)', () => {
     mockMatchMedia();
   });
 
+  it('opens Notes with the composer focused and the moment pinned at the audio Add note tap', async () => {
+    booksGetSpy.mockReturnValue(of(audiobook));
+    const fixture = await configureReaderShell();
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 130));
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    const reader = fixture.debugElement.query(By.directive(AudioReader))
+      .componentInstance as AudioReader;
+    const player = reader.player as unknown as { pause: ReturnType<typeof vi.fn> };
+    reader.currentTime.set(754);
+    fixture.detectChanges();
+
+    const addButton = fixture.nativeElement.querySelector(
+      '[data-testid="audio-add-note"]',
+    ) as HTMLButtonElement;
+    expect(addButton).not.toBeNull();
+    addButton.click();
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    expect(component.notesOpen()).toBe(true);
+    const panel = fixture.nativeElement.querySelector('.notes-panel.open') as HTMLElement;
+    expect(panel).not.toBeNull();
+    const input = panel.querySelector(
+      'app-note-composer [data-testid="quick-note-input"]',
+    ) as HTMLTextAreaElement;
+    expect(input).not.toBeNull();
+    expect(document.activeElement).toBe(input);
+    const pinnedTime = () =>
+      panel.querySelector('[data-testid="quick-note-time"]')?.textContent?.trim() ?? null;
+    expect(pinnedTime()).toBe('at 12:34');
+
+    // Playback (and a seek) continue while typing; the tap's moment stays pinned.
+    reader.currentTime.set(790);
+    component.onQuickNoteInput('Worth hearing again');
+    fixture.detectChanges();
+    expect(component.quickNotePinnedLocation()).toBe('754');
+    expect(pinnedTime()).toBe('at 12:34');
+    expect(player.pause).not.toHaveBeenCalled();
+    fixture.destroy();
+  });
+
+  it('N opens the audio add-note flow, but not while typing', async () => {
+    booksGetSpy.mockReturnValue(of(audiobook));
+    const fixture = await configureReaderShell();
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 130));
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    const reader = fixture.debugElement.query(By.directive(AudioReader))
+      .componentInstance as AudioReader;
+    reader.currentTime.set(200);
+    fixture.detectChanges();
+
+    const input = document.createElement('textarea');
+    document.body.appendChild(input);
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', bubbles: true }));
+    expect(component.notesOpen()).toBe(false);
+    input.remove();
+
+    const press = new KeyboardEvent('keydown', { key: 'n', bubbles: true, cancelable: true });
+    document.dispatchEvent(press);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    expect(press.defaultPrevented).toBe(true);
+    expect(component.notesOpen()).toBe(true);
+    expect(component.quickNotePinnedLocation()).toBe('200');
+    expect(fixture.nativeElement.querySelector('.notes-panel.open app-note-composer')).not.toBeNull();
+    fixture.destroy();
+  });
+
   it('keeps quick-note Save single-flight and preserves the draft after failure', async () => {
     booksGetSpy.mockReturnValue(of(audiobook));
     const fixture = await configureReaderShell();

@@ -24,7 +24,7 @@ import {
 import { IReader, ReaderSearchState, ReaderSourceTarget, RepinAnchor, TocItem } from './reader.interface';
 import { ReaderTimers } from './reader-timers';
 import { ReaderOverlayFocus } from './reader-overlay-focus';
-import { isInteractiveTarget, isTypingTarget, pageActionForKey } from './reader-keyboard';
+import { isAddNoteShortcut, isInteractiveTarget, isTypingTarget, pageActionForKey } from './reader-keyboard';
 import { overlayKeyboardWhileReading } from './reader-keyboard-viewport';
 import {
   DEFAULT_HIGHLIGHT_COLOUR,
@@ -562,6 +562,7 @@ export class ReaderShell implements OnInit, OnDestroy {
   private readonly epubQuery = viewChild<EpubReader>('epubReader');
   private readonly pdfQuery = viewChild<PdfReader>('pdfReader');
   private readonly audioQuery = viewChild<AudioReader>('audioReader');
+  private readonly notesPanel = viewChild<ReaderNotesPanel>('notesPanel');
 
   /**
    * The readers as the shell may call them. A deferred view is created outside
@@ -1920,7 +1921,33 @@ export class ReaderShell implements OnInit, OnDestroy {
       return;
     }
     this.notesOpen.set(false);
+    if (!this.quickNoteReady()) this.quickNotePinnedLocation.set(null);
     this.restoreOverlayFocus();
+  }
+
+  /**
+   * The player's "Add note" button (and its N shortcut): open Notes &
+   * Highlights with the quick-note composer focused. The playback moment is
+   * pinned at the tap, not on the first keystroke, so playback continuing while
+   * the panel opens and the listener types never moves it.
+   */
+  addNoteAtCurrentMoment(): void {
+    const reader = this.audioReader() ?? this.activeReader();
+    this.quickNotePinnedLocation.set(reader?.getCurrentLocation() ?? null);
+    if (!this.notesOpen()) {
+      this.closeSearch(false);
+      this.dismissHighlightCardForTool();
+      this.rememberOverlayFocus();
+      this.tocOpen.set(false);
+      this.typoOpen.set(false);
+      this.notesOpen.set(true);
+    }
+    this.notesPanel()?.openComposer();
+  }
+
+  /** The quick note's empty draft was cancelled: drop the audio moment it held. */
+  cancelQuickNote(): void {
+    if (!this.quickNoteReady()) this.quickNotePinnedLocation.set(null);
   }
 
   /**
@@ -2695,6 +2722,7 @@ export class ReaderShell implements OnInit, OnDestroy {
       }
       if (this.notesOpen()) {
         this.notesOpen.set(false);
+        if (!this.quickNoteReady()) this.quickNotePinnedLocation.set(null);
         this.restoreOverlayFocus();
         event.preventDefault();
         return;
@@ -2715,6 +2743,13 @@ export class ReaderShell implements OnInit, OnDestroy {
       || isTypingTarget(event.target)
       || isInteractiveTarget(event.target)
     ) return;
+
+    // Audio only: N adds a note at the moment playing now.
+    if (this.fileType() === 'audio' && !this.notesOpen() && isAddNoteShortcut(event)) {
+      event.preventDefault();
+      this.addNoteAtCurrentMoment();
+      return;
+    }
 
     const action = pageActionForKey(event, this.activeReader()?.isRtl?.() ?? false);
     if (!action) return;
