@@ -102,10 +102,15 @@
   --row-ground: var(--bg-sidebar);
 }
 
-.tree-row:hover {
-  background: var(--bg-hover);
-  color: var(--color-text-main);
-  --row-ground: var(--bg-hover);
+/* Fine pointers only: a touch tap synthesizes a hover that sticks to the last
+   touched row (and its chevron), so touch must never get a hover ground or
+   the selected folder keeps a second grey chip over its left end. */
+@media (hover: hover) and (pointer: fine) {
+  .tree-row:hover {
+    background: var(--bg-hover);
+    color: var(--color-text-main);
+    --row-ground: var(--bg-hover);
+  }
 }
 
 /* Active row follows the same role split as `.nav-item.active` in the sidebar:
@@ -153,11 +158,19 @@
 
 /* Collapsed: revealed by hover or keyboard focus on the row — only on a
    pointer that can hover. A touch tap synthesizes a hover before its click,
-   which must never reveal a control under the finger (issue #1511). */
+   which must never reveal a control under the finger (issue #1511). The hover
+   ground is gated for the same reason: on touch it stuck to the expanded
+   folder's 44px toggle as a grey square at the drawer's edge. */
 @media (hover: hover) and (pointer: fine) {
   .tree-row:hover .toggle-btn,
   .tree-row:is(:focus-visible, :has(:focus-visible)) .toggle-btn {
     opacity: 1;
+  }
+
+  /* `currentColor`-derived rather than --bg-hover: on a filled active row a
+     fixed surface tone would punch a light square out of the pill. */
+  .toggle-btn:hover {
+    background: color-mix(in srgb, currentColor 16%, transparent);
   }
 }
 
@@ -166,12 +179,6 @@
    indicator. */
 .tree-row .toggle-btn.expanded {
   opacity: 1;
-}
-
-/* `currentColor`-derived rather than --bg-hover: on a filled active row a
-   fixed surface tone would punch a light square out of the pill. */
-.toggle-btn:hover {
-  background: color-mix(in srgb, currentColor 16%, transparent);
 }
 
 /* No hover on touch: an expand control hidden until hover is unreachable there,
