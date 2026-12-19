@@ -25,7 +25,8 @@ class DrawerHost {
 
 describe('DrawerFocusDirective', () => {
   const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
-  // jsdom has no matchMedia.
+  // State the drawer state this spec needs; jsdom's matchMedia has a fixed
+  // 1024x768 screen.
   const media = (matches: boolean) =>
     Object.defineProperty(window, 'matchMedia', {
       configurable: true,

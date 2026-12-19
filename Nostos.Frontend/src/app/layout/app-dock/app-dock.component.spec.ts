@@ -21,6 +21,7 @@ import { CloudAuthService } from '../../core/services/cloud-auth.service';
 import { HttpTestingController } from '@angular/common/http/testing';
 import { CloudSessionAccount } from '../../core/dtos/cloud-auth.dtos';
 import { accountInitials } from './account-avatar.component';
+import { installTestMatchMedia } from '../../ui/breakpoints.testing';
 
 @Component({ standalone: true, template: '' })
 class BlankComponent {}
@@ -58,8 +59,10 @@ describe('AppDockComponent', () => {
   const account = signal<CloudSessionAccount | null>(null);
   const planName = signal<string | null>(null);
   const logout = vi.fn(() => Promise.resolve());
+  let restoreMatchMedia: () => void;
 
   beforeEach(() => {
+    restoreMatchMedia = installTestMatchMedia();
     capabilities = cloudCapabilities;
     account.set({ id: 'acct-1', displayName: 'Alex Morgan', email: 'alex@example.com' });
     planName.set('Reader plan');
@@ -80,6 +83,7 @@ describe('AppDockComponent', () => {
   });
 
   afterEach(() => {
+    restoreMatchMedia();
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
     // A menu left open by a test lives in the overlay container, outside the fixture.
     document.querySelectorAll('.cdk-overlay-container').forEach((node) => (node.innerHTML = ''));

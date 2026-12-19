@@ -52,8 +52,8 @@ export class BrainSidebarComponent {
    * Fine-pointer rows show their rename/delete overlay on hover or focus and
    * hide the touch menu in CSS; touch rows are the reverse. Rendering only the
    * one the pointer can use keeps the other's icon components out of the
-   * initial change-detection pass. Without matchMedia, as in jsdom, the touch
-   * menu is rendered.
+   * initial change-detection pass. Without matchMedia the touch menu is
+   * rendered.
    */
   private readonly finePointer = signal(matchesFinePointer());
   private readonly activeTopicId = signal<string | null>(null);
