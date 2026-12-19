@@ -81,4 +81,11 @@ describe('Flat tree touch hover contract', () => {
     expect(rest).not.toMatch(/\.toggle-btn:hover\s*\{/);
     expect(fine).toMatch(/\.toggle-btn:hover\s*\{/);
   });
+
+  it('keeps the 44px touch sizing on coarse pointers, not narrow mouse windows', () => {
+    expect(CSS).toMatch(
+      /@media\s*\(\s*max-width:\s*768px\s*\)\s*and\s*\(\s*pointer:\s*coarse\s*\)\s*\{/,
+    );
+    expect(CSS).not.toMatch(/@media\s*\(\s*max-width:\s*768px\s*\)\s*\{/);
+  });
 });

@@ -576,8 +576,11 @@
    document in the Studio (and to reach a collection in the Library). The row
    itself stays 34px tall: the controls are out-of-flow overlays on the row, so
    growing them costs no list height. Touch gets its 44px target from
-   `.row-menu`; the rules below still cover a narrow window driven by a mouse. */
-@media (max-width: 768px) {
+   `.row-menu`; a narrow window driven by a mouse keeps the compact desktop
+   buttons, because the 44px boxes belong to a coarse pointer — on a fine
+   pointer they painted a 44px hover tile across a 34px row and squeezed the
+   name to fit three of them. */
+@media (max-width: 768px) and (pointer: coarse) {
   .toggle-btn {
     /* --indent-base drives the row's own left gutter and the chevron's offset,
        so growing the variable would also shift every row's text. Instead hold
@@ -660,5 +663,33 @@
 :host(.flat-tree--quiet) .tree-row.active .action-mini.danger:hover {
   color: var(--color-danger);
   background: color-mix(in srgb, var(--color-danger) 16%, transparent);
+}
+
+/* ── TRUNCATED NAME TOOLTIP ─────────────────────────────
+   Shown after a hover or keyboard-focus delay, only while `.node-name` is
+   actually truncated (checked in script). The wrapper is a top-layer popover,
+   so the sidebar's own clipping cannot cut it off. It repeats the visible
+   label, so the markup hides it from assistive tech, and pointer-events: none
+   keeps it from ever standing between the pointer and the row beneath. */
+.name-tooltip {
+  pointer-events: none;
+}
+
+.name-tooltip__surface {
+  display: block;
+  box-sizing: border-box;
+  max-width: min(18rem, calc(100vw - 16px));
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--color-text-main);
+  box-shadow: var(--shadow-md);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  font-weight: var(--fw-medium);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
