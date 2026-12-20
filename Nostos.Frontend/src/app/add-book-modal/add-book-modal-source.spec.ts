@@ -762,7 +762,7 @@ describe('AddBookModal — From a Source', () => {
     component.importSelected();
 
     expect(toastSpy).toHaveBeenCalledWith(
-      'Import started — it will appear in your library when it finishes.',
+      'Import started. It will appear in your library when it finishes.',
     );
     expect(added).toHaveBeenCalled();
     expect(closed).toHaveBeenCalled();

@@ -101,7 +101,7 @@
           <span class="ps-citation-text">
             <span class="ps-font-name">{{ style.label }}@if (style.id === 'nostos') {<span class="ps-citation-default">&nbsp;· default</span>}</span>
             @if (example(style); as shown) {
-              <span class="ps-citation-example" [innerHTML]="exampleHtml(style.kind === 'in-text' ? shown.citation + ' — ' + shown.reference : shown.citation)"></span>
+              <span class="ps-citation-example" [innerHTML]="exampleHtml(style.kind === 'in-text' ? shown.citation + ' · ' + shown.reference : shown.citation)"></span>
             }
           </span>
           @if (style.id === prefs.citationStyle().id) {

@@ -167,7 +167,7 @@ function calibreHelp(folder: boolean, upload: boolean): HelpEntry {
     });
   } else {
     steps.push({
-      text: 'Zip the folder that holds Calibre’s metadata.db — the whole library, not a folder of loose books. Nostos unpacks it in scratch, reads only that copy, and removes it when the import finishes.',
+      text: 'Zip the folder that holds Calibre’s metadata.db (the whole library, not a folder of loose books). Nostos unpacks it into a temporary folder, reads only that copy and removes it when the import finishes.',
       code: 'metadata.db',
     });
   }

@@ -243,7 +243,7 @@ export function citationPreviews(entry: AssistantEntry): readonly string[] {
   if (cached) return cached;
   const previews = citedEvidence(entry).map((evidence) => {
     const excerpt = sourceExcerpt(evidence.excerpt);
-    return excerpt ? `${evidenceLabel(evidence)} — ${excerpt}` : evidenceLabel(evidence);
+    return excerpt ? `${evidenceLabel(evidence)}: ${excerpt}` : evidenceLabel(evidence);
   });
   citationPreviewCache.set(entry, previews);
   return previews;

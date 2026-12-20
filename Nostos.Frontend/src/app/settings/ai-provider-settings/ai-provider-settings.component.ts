@@ -94,7 +94,7 @@ const AI_PROVIDER_COPY = {
   // The reviewed set covers the four card actions but not a failed GET/PUT or
   // the configured-key signals, so these keep their earlier wording.
   configured: 'Configured',
-  configuredFromEnv: 'Configured — using the server environment variable.',
+  configuredFromEnv: 'Configured (using the server environment variable).',
   loadFailed: 'Could not load the AI provider settings.',
   couldNotSave: (message: string) => `Could not save: ${message}`,
 } as const;

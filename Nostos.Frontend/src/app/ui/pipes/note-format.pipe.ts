@@ -49,7 +49,7 @@ export class NoteFormatPipe implements PipeTransform {
 
       if (topic) {
         const href = `/brain/topics/${encodeURIComponent(topic.id)}`;
-        return `<a class="topic-tag clickable" href="${href}" data-topic-id="${topic.id}" aria-label="${escapedName} — open the topic in Brain">${escapedName}</a>`;
+        return `<a class="topic-tag clickable" href="${href}" data-topic-id="${topic.id}" aria-label="${escapedName}, open the topic in Brain">${escapedName}</a>`;
       }
 
       // Keep the link identity visible even when its backing topic is missing.

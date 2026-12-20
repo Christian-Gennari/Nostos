@@ -503,7 +503,7 @@ describe('TopicMapComponent', () => {
     expect(rail!.getAttribute('aria-label')).toBe('Map actions');
     expect(host.querySelector('[aria-label="Zoom in"]')).toBeTruthy();
     expect(host.querySelector('[aria-label="Fit to view"]')).toBeTruthy();
-    expect(host.querySelector('[aria-label="Center on selection"]')).toBeTruthy();
+    expect(host.querySelector('[aria-label="Centre on selection"]')).toBeTruthy();
     expect(host.querySelector('[aria-label="Focus mode"]')).toBeTruthy();
     expect(host.querySelector('[aria-label="Reset layout"]')).toBeTruthy();
   });
@@ -683,7 +683,7 @@ describe('TopicMapComponent', () => {
     expect(rail.querySelector('[aria-label="Zoom out"]')).toBeTruthy();
     expect(rail.querySelector('[aria-label="Zoom in"]')).toBeTruthy();
     expect(rail.querySelector('[aria-label="Fit to view"]')).toBeTruthy();
-    expect(rail.querySelector('[aria-label="Center on selection"]')).toBeTruthy();
+    expect(rail.querySelector('[aria-label="Centre on selection"]')).toBeTruthy();
     expect(rail.querySelector('[aria-label="Focus mode"]')).toBeTruthy();
     expect(rail.querySelector('[aria-label="Reset layout"]')).toBeTruthy();
 
@@ -2022,7 +2022,7 @@ describe('TopicMapComponent', () => {
       expect(globals.__nostosSigma.nodeReducer('alpha', {}, globals.__nostosGraph.getNodeAttributes('alpha')))
         .toEqual({});
       expect(
-        (fixture.nativeElement.querySelector('[aria-label="Center on selection"]') as HTMLButtonElement)
+        (fixture.nativeElement.querySelector('[aria-label="Centre on selection"]') as HTMLButtonElement)
           .disabled
       ).toBe(true);
     });

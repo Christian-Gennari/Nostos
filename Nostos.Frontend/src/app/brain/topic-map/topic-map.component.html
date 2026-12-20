@@ -203,8 +203,8 @@
             class="map-action"
             icon="crosshair"
             [disabled]="!selection()"
-            aria-label="Center on selection"
-            title="Center on selection"
+            aria-label="Centre on selection"
+            title="Centre on selection"
             (click)="centerSelected()"
           ></button>
           <button
@@ -240,7 +240,7 @@
         [attr.aria-pressed]="selectedNodeId() === node.id"
         (click)="selectAccessibleNode(node.id)"
       >
-        {{ node.name }} — {{ node.usageCount }} references, {{ node.connectionCount }} connections
+        {{ node.name }}: {{ node.usageCount }} references, {{ node.connectionCount }} connections
       </button>
     </li>
     }

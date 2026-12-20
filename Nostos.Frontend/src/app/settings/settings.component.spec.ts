@@ -1624,7 +1624,7 @@ describe('SettingsComponent backup-only surface', () => {
     ) as HTMLButtonElement;
 
     expect(card.textContent).toContain('one library archive (.nostos)');
-    expect(card.textContent).toContain('stored EPUB, PDF, and audiobook files');
+    expect(card.textContent).toContain('stored EPUB, PDF and audiobook files');
     expect(action.textContent).toContain('Export all my Nostos data');
   });
 

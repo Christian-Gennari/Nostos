@@ -410,7 +410,7 @@ export class ConnectedAppsSettingsComponent implements OnInit {
   private copy(text: string, what: 'token' | 'snippet' | 'address' | 'connector', done: string): void {
     const clipboard = this.document.defaultView?.navigator.clipboard;
     if (!clipboard) {
-      this.toast.error('Copying is not available here — select the text and copy it.');
+      this.toast.error('Copying is not available here. Select the text and copy it.');
       return;
     }
     clipboard.writeText(text).then(
@@ -423,7 +423,7 @@ export class ConnectedAppsSettingsComponent implements OnInit {
           this.copiedTimeout = null;
         }, COPIED_FEEDBACK_MS);
       },
-      () => this.toast.error('Could not copy automatically — select the text and copy it.'),
+      () => this.toast.error('Could not copy automatically. Select the text and copy it.'),
     );
   }
 }

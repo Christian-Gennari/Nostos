@@ -36,8 +36,8 @@
 
       @case ('upload') {
         <p class="calibre-hint">
-          Zip the Calibre library folder — the one that holds <code>metadata.db</code> and the book
-          folders — and choose it here. Nostos checks the zip, reads the library and shows every book
+          Zip the Calibre library folder (the one that holds <code>metadata.db</code> and the book
+          folders) and choose it here. Nostos checks the zip, reads the library and shows every book
           before anything is added.
         </p>
         <p class="calibre-hint">{{ promise }}</p>
@@ -64,7 +64,7 @@
               <span [style.width.%]="uploadPercent()"></span>
             </div>
             <p class="calibre-progress-note">
-              The zip is kept only until the import finishes, you cancel it, or the upload expires.
+              The zip is kept only until the import finishes, you cancel it or the upload expires.
             </p>
             <button appButton type="button" variant="ghost" size="sm" (click)="cancelUpload()">
               Cancel upload
@@ -96,7 +96,7 @@
               @if (uploadMax(); as limit) {
                 Up to {{ formatSize(limit) }}.
               }
-              The zip is deleted when the import finishes, when you cancel, or when the upload expires.
+              The zip is deleted when the import finishes, when you cancel or when the upload expires.
             </span>
           </label>
 
@@ -158,7 +158,7 @@
 
       @case ('setup') {
         <p class="calibre-hint">
-          Nostos can bring in the books you keep in Calibre — titles, authors, series, tags,
+          Nostos can bring in the books you keep in Calibre: titles, authors, series, tags,
           publisher, ISBN, ratings, comments, covers and the EPUB, PDF and audio files
           themselves.
         </p>
@@ -290,9 +290,9 @@
                   <span class="calibre-column-name">#{{ column.label }}</span>
                   <span class="calibre-column-state">
                     @if (column.status === 'used') {
-                      Read — {{ column.reason }}
+                      Read: {{ column.reason }}
                     } @else {
-                      Left alone — {{ column.reason }}
+                      Left alone: {{ column.reason }}
                     }
                   </span>
                 </li>
@@ -308,7 +308,7 @@
               <span class="calibre-count-badge">{{ toCheck().length }}</span>
             </div>
             <p class="calibre-section-hint">
-              These look like books you already have, but not certainly. Pick the library book, or tick a
+              These may already be in your library. Pick the matching book, or tick a
               format to add them as new.
             </p>
             <ul class="calibre-rows">
@@ -686,7 +686,7 @@
             <div class="calibre-candidate-list">
               @for (candidate of row.book.candidates; track candidate.bookId) {
                 <button appButton type="button" variant="secondary" size="sm" (click)="chooseCandidate(row, candidate)">
-                  {{ candidate.title }}{{ candidate.author ? ' — ' + candidate.author : '' }}
+                  {{ candidate.title }}{{ candidate.author ? ' · ' + candidate.author : '' }}
                 </button>
               }
             </div>

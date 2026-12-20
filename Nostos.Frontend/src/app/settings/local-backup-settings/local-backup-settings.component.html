@@ -113,7 +113,7 @@
           @if (backingUp() && progress().isRunning) {
             <div class="progress-bar-container">
               <div class="progress-step-label">
-                Step {{ progress().stepNumber }} of {{ progress().totalSteps }} &mdash; {{ progress().currentStep }}
+                Step {{ progress().stepNumber }} of {{ progress().totalSteps }}: {{ progress().currentStep }}
               </div>
               <nostos-progress [value]="progress().percentComplete" [label]="progress().currentStep" />
               @if (showSlowNotice()) {
@@ -251,7 +251,7 @@
         @if (restoring() && progress().isRunning) {
           <div class="progress-bar-container">
             <div class="progress-step-label">
-              Step {{ progress().stepNumber }} of {{ progress().totalSteps }} &mdash; {{ progress().currentStep }}
+              Step {{ progress().stepNumber }} of {{ progress().totalSteps }}: {{ progress().currentStep }}
             </div>
             <nostos-progress [value]="progress().percentComplete" [label]="progress().currentStep" />
             @if (showSlowNotice()) {

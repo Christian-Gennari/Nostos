@@ -22,7 +22,7 @@
                 <div class="setting-row setting-row--stacked">
                   <div class="setting-label">
                     <span class="label-text">Catalogue address</span>
-                    <span class="label-desc">Add this catalogue to a compatible e-reader or reading app. Use the separate reader credentials below &mdash; never your Nostos account password.</span>
+                    <span class="label-desc">Add this catalogue to a compatible e-reader or reading app. Use the separate reader credentials below, never your Nostos account password.</span>
                   </div>
                   <div class="catalog-url-row">
                     <code class="catalog-url">{{ info.catalogUrl }}</code>
@@ -133,7 +133,7 @@
                 <div class="setting-row setting-row--stacked">
                   <div class="setting-label">
                     <span class="label-text">Catalogue address</span>
-                    <span class="label-desc">Give this address to a compatible e-reader or reading app &mdash; it browses and downloads straight from your Nostos library, so nothing is copied and there is no second library to keep in sync.</span>
+                    <span class="label-desc">Give this address to a compatible e-reader or reading app. It browses and downloads straight from your Nostos library, so nothing is copied and there is no second library to keep in sync.</span>
                   </div>
 
                   <div class="catalog-url-row">
@@ -157,7 +157,7 @@
                   @if (info.localOnly) {
                     <p appNotice tone="caution" class="catalog-note catalog-note--warning">
                       <nostos-icon name="warning" [size]="14"></nostos-icon>
-                      <span>This address only works on this computer. Open Nostos from the address your reader will use &mdash; your machine's address on your home network or Tailscale &mdash; and the catalogue address will match it.</span>
+                      <span>This address only works on this computer. Open Nostos from the address your reader will use (your machine's address on your home network or Tailscale) and the catalogue address will match it.</span>
                     </p>
                   } @else {
                     <p class="catalog-note">
