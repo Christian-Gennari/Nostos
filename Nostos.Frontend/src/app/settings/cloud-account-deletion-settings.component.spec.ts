@@ -78,7 +78,7 @@ describe('CloudAccountDeletionSettingsComponent', () => {
     const dialog = fixture.nativeElement.querySelector('[role="alertdialog"]') as HTMLElement;
     expect(dialog.textContent).toContain('Access to your library will close immediately');
     expect(dialog.textContent).toContain('14 days to change your mind');
-    expect(dialog.textContent).toContain('library, files, notes, writing, backups, and sign-in identity');
+    expect(dialog.textContent).toContain('library, files, notes, writing, backups and sign-in identity');
     expect(dialog.textContent).toContain(
       'Your subscription will not renew while this deletion request is pending',
     );

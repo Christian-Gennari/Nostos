@@ -62,11 +62,11 @@
           <div class="setting-row">
             <div class="setting-label">
               <span class="label-text">Your complete Nostos archive</span>
-              <span class="label-desc">Download one library archive (.nostos) containing your library, notes, Studio content, covers, and stored EPUB, PDF, and audiobook files. You can import it into a fresh Nostos installation.</span>
+              <span class="label-desc">Download one library archive (.nostos) containing your library, notes, Studio content, covers and stored EPUB, PDF and audiobook files. You can import it into a fresh Nostos installation.</span>
               @if (portableExportBusy()) {
                 <span class="label-desc portable-export-status" aria-live="polite">
                   @if (portableExportProgress() !== null) {
-                    Downloading your archive — {{ portableExportProgress() }}%
+                    Downloading your archive ({{ portableExportProgress() }}%)
                   } @else {
                     Preparing your archive. Larger libraries can take a little longer.
                   }

@@ -408,7 +408,7 @@ export class CalibreImportModal {
     }
     this.patch(row, {
       chosenBookId: candidate.bookId,
-      chosenBookLabel: `${candidate.title}${candidate.author ? ` — ${candidate.author}` : ''}`,
+      chosenBookLabel: `${candidate.title}${candidate.author ? ` · ${candidate.author}` : ''}`,
       selected,
     });
   }

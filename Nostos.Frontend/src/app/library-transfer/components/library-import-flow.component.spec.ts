@@ -1043,7 +1043,7 @@ describe('LibraryImportFlowComponent', () => {
     harness.fixture.detectChanges();
 
     expect(testId(harness, 'import-ready-empty')?.textContent).toContain(
-      'Import prepared — finishing…',
+      'Import prepared. Finishing…',
     );
     expect(testId(harness, 'transfer-progress')).toBeTruthy();
     expect(testId(harness, 'import-cancel')).toBeNull();

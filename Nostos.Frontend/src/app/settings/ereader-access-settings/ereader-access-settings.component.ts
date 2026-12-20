@@ -199,7 +199,7 @@ export class EreaderAccessSettingsComponent implements OnInit {
   copyCatalogUrl(): void {
     const url = this.opds()?.catalogUrl;
     if (!url || !navigator.clipboard) {
-      this.toast.error('Copying is not available here — select the address and copy it.');
+      this.toast.error('Copying is not available here. Select the address and copy it.');
       return;
     }
 
@@ -209,7 +209,7 @@ export class EreaderAccessSettingsComponent implements OnInit {
         this.toast.success('Catalogue address copied');
       },
       () => {
-        this.toast.error('Could not copy automatically — select the address and copy it.');
+        this.toast.error('Could not copy automatically. Select the address and copy it.');
       },
     );
   }

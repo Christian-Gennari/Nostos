@@ -173,7 +173,7 @@ export class SidebarCollections implements OnInit {
     const booksClause = books > 0
       ? ` Its ${plural(books, 'book')} will be moved out of the collection, not deleted.`
       : '';
-    return `Books stay in your library — only the collection is removed.${booksClause}`;
+    return `Books stay in your library; only the collection is removed.${booksClause}`;
   });
 
   readonly hasSelection = computed(

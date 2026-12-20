@@ -1019,7 +1019,7 @@ export class Library implements OnInit, AfterViewInit, OnDestroy {
     // Already off the page (a filter, a search, another page): nothing will change
     // that on this fetch, so say so now.
     if (!isOnPage) {
-      this.toast.success(`Import finished — “${book.title}” is in your library`);
+      this.toast.success(`Import finished. “${book.title}” is in your library`);
       return;
     }
 
@@ -1035,7 +1035,7 @@ export class Library implements OnInit, AfterViewInit, OnDestroy {
     this.pendingReadyNotice = null;
 
     if (!this.rawBooks().some((book) => book.id === pending.id)) {
-      this.toast.success(`Import finished — “${pending.title}” is in your library`);
+      this.toast.success(`Import finished. “${pending.title}” is in your library`);
     }
   }
 

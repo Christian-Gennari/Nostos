@@ -1335,7 +1335,7 @@ export class AddBookModal {
           this.isSubmitting.set(false);
           if (job?.bookId) this.bookCreated.emit(job.bookId);
           else if (job?.jobId) this.importQueued.emit(job.jobId);
-          this.toast.success('Import started — it will appear in your library when it finishes.');
+          this.toast.success('Import started. It will appear in your library when it finishes.');
           // The feed is opened here, on demand: the user just created work to
           // watch, so the "Imports in progress" section starts following it before
           // the modal is even gone. Nothing in the library query is refetched.

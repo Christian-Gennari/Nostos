@@ -230,7 +230,7 @@ export class AssistantEntryComponent {
         // changes that were applied.
         return artifact.state === 'incomplete' ? 'Not finished' : '';
       case 'proposal':
-        return `Proposed · ${artifact.proposal.label} — ${artifact.proposal.reason}`;
+        return `Proposed · ${artifact.proposal.label}: ${artifact.proposal.reason}`;
       case 'changeset':
         return '';
       case 'evidence':

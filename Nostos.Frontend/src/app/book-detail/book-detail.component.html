@@ -681,7 +681,7 @@
               @if (store.notesFailed()) {
               <nostos-empty-state class="notes-empty" compact error message="Your notes could not be loaded." (retry)="store.loadNotes(store.book()!.id)" />
               } @else {
-              <nostos-empty-state class="notes-empty" compact concept="note" message="No notes yet — jot down your first thought above." />
+              <nostos-empty-state class="notes-empty" compact concept="note" message="No notes yet. Jot down your first thought above." />
               }
               }
             </div>
@@ -953,7 +953,7 @@
   <app-confirm-modal
     [isOpen]="coverDeletePending()"
     heading="Remove cover image?"
-    description="The book keeps everything else — only the cover image is removed."
+    description="The book keeps everything else. Only the cover image is removed."
     confirmLabel="Remove cover"
     busyLabel="Removing…"
     [busy]="store.removingCover()"
