@@ -54,34 +54,47 @@ public sealed class RuelleSyncService(
 
         var books = await db.Books
             .AsNoTracking()
-            .Where(b => b.Status == BookStatus.Ready)
-            .Include(b => b.BookCollections)
-                .ThenInclude(bc => bc.Collection)
+            .Where(b => b.Status == BookStatus.Ready && !(b is AudioBookModel))
             .OrderBy(b => b.Title)
+            .Select(b => new LibraryBookRow(
+                b.Id,
+                b.Title,
+                b.Author,
+                b.CreatedAt,
+                b.WorkId,
+                b.Progress.LastReadAt,
+                b.Progress.LastLocation,
+                b.Progress.ProgressPercent,
+                b.Progress.FinishedAt,
+                b.FileDetails.HasFile,
+                b.FileDetails.FileName,
+                b.FileDetails.CoverVersion,
+                b.BookCollections.Select(bc => bc.Collection!.Name).ToList()))
             .ToListAsync(ct);
 
         var now = DateTime.UtcNow;
         var result = new List<RuelleLibraryBookDto>(books.Count);
-        var liveBookIds = books
-            .Where(book => book is not AudioBookModel)
-            .Select(book => book.Id)
-            .ToHashSet();
+        var liveBookIds = books.Select(book => book.Id).ToHashSet();
 
         foreach (var book in books)
         {
-            if (book is AudioBookModel)
-                continue;
-
-            var updatedAt = MaxUtc(book.CreatedAt, book.Progress.LastReadAt);
+            var progress = new ReadingProgress
+            {
+                LastReadAt = book.LastReadAt,
+                LastLocation = book.LastLocation,
+                ProgressPercent = book.ProgressPercent,
+                FinishedAt = book.FinishedAt,
+            };
+            var updatedAt = MaxUtc(book.CreatedAt, progress.LastReadAt);
             if (sinceUtc is not null && updatedAt < sinceUtc.Value)
                 continue;
 
             var fileSha256 = string.Empty;
             long fileSize = 0;
-            var format = InferFormat(book.FileDetails.FileName);
+            var format = InferFormat(book.FileName);
             var hasFile = false;
 
-            if (book.FileDetails.HasFile)
+            if (book.HasFile)
             {
                 var info = await bookAssets.GetBookFileInfoAsync(book.Id, ct);
                 if (info is not null)
@@ -94,8 +107,7 @@ public sealed class RuelleSyncService(
                 }
             }
 
-            var shelfTags = book.BookCollections
-                .Select(bc => bc.Collection?.Name)
+            var shelfTags = book.CollectionNames
                 .Where(n => !string.IsNullOrWhiteSpace(n))
                 .Select(n => n!)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -109,9 +121,9 @@ public sealed class RuelleSyncService(
                 Format: format,
                 FileSha256: fileSha256,
                 FileSize: fileSize,
-                CoverSha256: book.FileDetails.CoverVersion,
+                CoverSha256: book.CoverVersion,
                 ShelfTags: shelfTags,
-                ReadingStatus: ReadingStatusFor(book),
+                ReadingStatus: ReadingStatusFor(progress),
                 UpdatedAt: FormatUtc(updatedAt),
                 Deleted: false,
                 WorkId: book.WorkId == Guid.Empty ? null : book.WorkId.ToString("D"),
@@ -693,24 +705,45 @@ public sealed class RuelleSyncService(
             await db.SaveChangesAsync(ct);
         }
 
-        var progressedBooks = await db.Books
+        var progressQuery = db.Books
             .AsNoTracking()
-            .Where(b => b.Status == BookStatus.Ready && b.Progress.LastReadAt != null)
+            .Where(b => b.Status == BookStatus.Ready && b.Progress.LastReadAt != null);
+        if (sinceUtc is not null)
+        {
+            // SQL only narrows: PostgreSQL stores microseconds and .NET ticks are 100 ns, so the loop check is exact.
+            var sinceFilter = sinceUtc.Value;
+            progressQuery = progressQuery.Where(b => b.Progress.LastReadAt >= sinceFilter);
+        }
+
+        var progressedBooks = await progressQuery
             .OrderByDescending(b => b.Progress.LastReadAt)
+            .Select(b => new ProgressBookRow(
+                b.Id,
+                b.Progress.LastReadAt,
+                b.Progress.LastLocation,
+                b.Progress.ProgressPercent,
+                b.Progress.FinishedAt))
             .ToListAsync(ct);
 
         var entries = new List<RuelleProgressEntryDto>(progressedBooks.Count);
         foreach (var book in progressedBooks)
         {
-            var lastRead = book.Progress.LastReadAt!.Value;
+            var lastRead = book.LastReadAt!.Value;
             if (sinceUtc is not null && lastRead < sinceUtc.Value)
                 continue;
 
+            var progress = new ReadingProgress
+            {
+                LastReadAt = book.LastReadAt,
+                LastLocation = book.LastLocation,
+                ProgressPercent = book.ProgressPercent,
+                FinishedAt = book.FinishedAt,
+            };
             entries.Add(new RuelleProgressEntryDto(
                 BookId: book.Id.ToString("D"),
-                Locator: book.Progress.LastLocation ?? string.Empty,
-                Percent: book.Progress.ProgressPercent,
-                ReadingStatus: ReadingStatusFor(book),
+                Locator: progress.LastLocation ?? string.Empty,
+                Percent: progress.ProgressPercent,
+                ReadingStatus: ReadingStatusFor(progress),
                 UpdatedAt: FormatUtc(lastRead)));
         }
 
@@ -920,14 +953,36 @@ public sealed class RuelleSyncService(
         fileName.EndsWith(".epub", StringComparison.OrdinalIgnoreCase)
         || fileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
 
-    private static string ReadingStatusFor(BookModel book)
+    private static string ReadingStatusFor(ReadingProgress progress)
     {
-        if (book.Progress.FinishedAt is not null || book.Progress.ProgressPercent >= 100)
+        if (progress.FinishedAt is not null || progress.ProgressPercent >= 100)
             return "finished";
-        if (book.Progress.ProgressPercent > 0 || !string.IsNullOrWhiteSpace(book.Progress.LastLocation))
+        if (progress.ProgressPercent > 0 || !string.IsNullOrWhiteSpace(progress.LastLocation))
             return "reading";
         return "unread";
     }
+
+    private sealed record LibraryBookRow(
+        Guid Id,
+        string Title,
+        string? Author,
+        DateTime CreatedAt,
+        Guid WorkId,
+        DateTime? LastReadAt,
+        string? LastLocation,
+        int ProgressPercent,
+        DateTime? FinishedAt,
+        bool HasFile,
+        string? FileName,
+        string? CoverVersion,
+        List<string> CollectionNames);
+
+    private sealed record ProgressBookRow(
+        Guid Id,
+        DateTime? LastReadAt,
+        string? LastLocation,
+        int ProgressPercent,
+        DateTime? FinishedAt);
 
     private static string NormalizeAnchorKind(string? kind)
     {
