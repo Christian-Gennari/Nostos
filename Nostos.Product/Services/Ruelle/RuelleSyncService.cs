@@ -1,11 +1,16 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Nostos.Backend.Data;
 using Nostos.Backend.Data.Models;
 using Nostos.Backend.Services.Carrel;
 using Nostos.Backend.Services.Notes;
+using Nostos.Product.BookText;
+using Nostos.Product.Storage;
 using Nostos.Shared.Enums;
 
 namespace Nostos.Backend.Services.Ruelle;
@@ -20,7 +25,9 @@ namespace Nostos.Backend.Services.Ruelle;
 /// </summary>
 public sealed class RuelleSyncService(
     ICarrelDeviceDirectory directory,
-    IBookAssetStorage bookAssets)
+    IBookAssetStorage bookAssets,
+    IProductScratchStorage? scratchStorage = null,
+    ILogger<BookAnchorMaintenanceService>? anchorLogger = null)
 {
     private static readonly string[] ValidAnchorKinds =
     [
@@ -41,6 +48,18 @@ public sealed class RuelleSyncService(
     /// a later request.
     /// </summary>
     internal static TimeSpan FileHashBudget { get; set; } = TimeSpan.FromSeconds(20);
+
+    /// <summary>
+    /// How long one annotations request may go on opening books to check the
+    /// places of highlights. The rest are checked by a later sync.
+    /// </summary>
+    internal static TimeSpan AnchorCheckBudget { get; set; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// Notes whose place was checked since the process started. One that could
+    /// not be found waits for a re-pin instead of costing a file read per sync.
+    /// </summary>
+    private readonly ConcurrentDictionary<Guid, byte> _checkedAnchors = new();
 
     public async Task<RuelleLibrarySyncResponse> ListLibraryAsync(
         string ownerKey,
@@ -393,6 +412,7 @@ public sealed class RuelleSyncService(
         await using var db = await directory.OpenOwnerAsync(ownerKey, ct);
         var now = DateTime.UtcNow;
         var rejectedNoteIds = new HashSet<Guid>();
+        var pushedContexts = new Dictionary<Guid, AnchorContext>();
 
         if (request.Annotations is { Count: > 0 })
         {
@@ -514,14 +534,27 @@ public sealed class RuelleSyncService(
                     finalContent = EnsureTopicsInContent(finalContent, resolvedTopics.Values);
 
                     existing.Content = finalContent;
+
+                    // A new colour or comment does not move the highlight. The
+                    // device still holds its own approximate place, which must
+                    // not replace one Nostos verified.
+                    var sameWords = string.IsNullOrWhiteSpace(incoming.SelectedText)
+                        || EpubAnchorText.Visible(incoming.SelectedText)
+                            == EpubAnchorText.Visible(existing.SelectedText);
+                    if (!existing.AnchorVerified || !sameWords)
+                    {
+                        existing.CfiRange = incoming.CfiRange ?? existing.CfiRange;
+                        existing.SourceAnchorKind = anchorKind != "unknown" ? anchorKind : existing.SourceAnchorKind;
+                        existing.SourceAnchorValue = incoming.SourceAnchorValue ?? existing.SourceAnchorValue;
+                        existing.PassageEnd = incoming.PassageEnd ?? existing.PassageEnd;
+                        existing.AnchorVerified = !sameWords && IsExactDevicePage(anchorKind, incoming.SourceAnchorValue);
+                        pushedContexts[noteGuid] = new AnchorContext(incoming.ContextBefore, incoming.ContextAfter);
+                    }
+
                     existing.SelectedText = incoming.SelectedText ?? existing.SelectedText;
                     existing.HighlightColour = normalizedColour ?? existing.HighlightColour;
-                    existing.CfiRange = incoming.CfiRange ?? existing.CfiRange;
-                    existing.SourceAnchorKind = anchorKind != "unknown" ? anchorKind : existing.SourceAnchorKind;
-                    existing.SourceAnchorValue = incoming.SourceAnchorValue ?? existing.SourceAnchorValue;
                     existing.Kind = normalizedKind;
                     existing.PassageTitle = incoming.PassageTitle ?? existing.PassageTitle;
-                    existing.PassageEnd = incoming.PassageEnd ?? existing.PassageEnd;
                     existing.UpdatedAt = incomingUpdatedAt > now ? incomingUpdatedAt : now;
 
                     SyncNoteTopics(db, existing, resolvedTopics.Keys);
@@ -543,6 +576,7 @@ public sealed class RuelleSyncService(
                         CfiRange = incoming.CfiRange,
                         SourceAnchorKind = anchorKind,
                         SourceAnchorValue = incoming.SourceAnchorValue,
+                        AnchorVerified = IsExactDevicePage(anchorKind, incoming.SourceAnchorValue),
                         PassageTitle = incoming.PassageTitle,
                         PassageEnd = incoming.PassageEnd,
                         CaptureSource = "import",
@@ -552,6 +586,7 @@ public sealed class RuelleSyncService(
                     };
 
                     db.Notes.Add(note);
+                    pushedContexts[noteGuid] = new AnchorContext(incoming.ContextBefore, incoming.ContextAfter);
                     foreach (var topicId in resolvedTopics.Keys)
                     {
                         db.NoteTopics.Add(new NoteTopicModel
@@ -565,6 +600,10 @@ public sealed class RuelleSyncService(
 
             await db.SaveChangesAsync(ct);
         }
+
+        // The highlights are saved by now; finding their exact places can only
+        // add to them.
+        await CheckAnchorsAsync(db, pushedContexts, ct);
 
         var notes = await db.Notes
             .AsNoTracking()
@@ -639,6 +678,55 @@ public sealed class RuelleSyncService(
 
         return new RuelleAnnotationsSyncResponse(responseNotes, FormatUtc(now));
     }
+
+    /// <summary>
+    /// Gives device highlights their exact place in the book's file. A Ruelle
+    /// CFI is built from a paragraph count, so it is checked, never trusted.
+    /// Covers this push first, then highlights that synced before Nostos
+    /// checked them.
+    /// </summary>
+    private async Task CheckAnchorsAsync(
+        NostosDbContext db,
+        IReadOnlyDictionary<Guid, AnchorContext> pushed,
+        CancellationToken ct)
+    {
+        var unverified = await db.Notes
+            .Where(n => !n.AnchorVerified
+                && n.CaptureSource == "import"
+                && (n.SourceAnchorKind == NoteAnchors.EpubCfi || n.SourceAnchorKind == NoteAnchors.PdfPage))
+            .ToListAsync(ct);
+        var books = unverified
+            .Where(n => pushed.ContainsKey(n.Id) || !_checkedAnchors.ContainsKey(n.Id))
+            .GroupBy(n => n.BookId)
+            .OrderByDescending(group => group.Any(n => pushed.ContainsKey(n.Id)))
+            .ToList();
+        if (books.Count == 0)
+            return;
+
+        var anchors = new BookAnchorMaintenanceService(db, bookAssets, scratchStorage, anchorLogger);
+        var clock = Stopwatch.StartNew();
+        foreach (var book in books)
+        {
+            if (clock.Elapsed >= AnchorCheckBudget)
+                break;
+            await anchors.VerifyDeviceAnchorsAsync(
+                book.Key,
+                book.Select(n => (n, pushed.GetValueOrDefault(n.Id))).ToList(),
+                ct);
+            await db.SaveChangesAsync(ct);
+            foreach (var note in book)
+                _checkedAnchors.TryAdd(note.Id, 0);
+        }
+    }
+
+    /// <summary>
+    /// A PDF page from a device is the file's own page number, as exact as the
+    /// one the web reader saves.
+    /// </summary>
+    private static bool IsExactDevicePage(string anchorKind, string? value) =>
+        anchorKind == NoteAnchors.PdfPage
+        && int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var page)
+        && page > 0;
 
     public async Task<RuelleProgressSyncResponse> SyncProgressAsync(
         string ownerKey,

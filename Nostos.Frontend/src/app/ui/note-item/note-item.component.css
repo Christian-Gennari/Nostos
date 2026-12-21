@@ -346,8 +346,7 @@
 .note-item-repin {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 0.4rem 0.5rem;
+  gap: 0.5rem;
   width: fit-content;
   max-width: 100%;
   padding: 0.3rem 0.5rem;
@@ -364,6 +363,7 @@
 }
 .note-item-repin-text {
   min-width: 0;
+  text-wrap: balance;
 }
 .note-item-repin-action {
   flex: none;

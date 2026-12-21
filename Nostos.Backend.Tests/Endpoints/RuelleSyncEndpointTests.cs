@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -11,6 +12,8 @@ using Nostos.Backend.Data;
 using Nostos.Backend.Data.Models;
 using Nostos.Backend.Services;
 using Nostos.Backend.Services.Ruelle;
+using Nostos.Backend.Services.Notes;
+using Nostos.Backend.Tests.BookText;
 using Nostos.Backend.Tests.Support;
 using Nostos.Shared.Dtos;
 using Xunit;
@@ -214,13 +217,13 @@ public sealed class RuelleSyncEndpointTests : IClassFixture<LibraryEndpointFacto
             .Should().Be(Convert.ToHexStringLower(SHA256.HashData(payload)));
     }
 
-    private async Task StoreBookFileAsync(Guid bookId, byte[] payload)
+    private async Task StoreBookFileAsync(Guid bookId, byte[] payload, string fileName = "book.epub")
     {
         using var scope = _factory.Services.CreateScope();
         var storage = scope.ServiceProvider.GetRequiredService<IBookAssetStorage>();
         var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
         await using var ms = new MemoryStream(payload);
-        var savedName = await storage.SaveBookFileAsync(bookId, ms, "book.epub");
+        var savedName = await storage.SaveBookFileAsync(bookId, ms, fileName);
         var row = await db.Books.SingleAsync(b => b.Id == bookId);
         row.FileDetails.HasFile = true;
         row.FileDetails.FileName = savedName;
@@ -1076,6 +1079,202 @@ public sealed class RuelleSyncEndpointTests : IClassFixture<LibraryEndpointFacto
             .GetProperty("companion").GetString().Should().Be("ruelle");
         devices.Single(d => d.GetProperty("id").GetString() == carrelId)
             .GetProperty("companion").GetString().Should().Be("carrel");
+    }
+
+    // The heading and the wrapper put the words at /4/4/4, where a device that
+    // counts paragraphs says /4/4.
+    private const string AnchorBookBody =
+        "<h1>One</h1>\n<div><p>He came home. It was late.</p>\n<p>The wolf strayed in\u00adto an alien world.</p>\n"
+        + "<p>She came home. It was early.</p></div>";
+
+    private const string WolfWords = "The wolf strayed into an alien world.";
+    private const string WolfRange = "epubcfi(/6/2!/4/4/4,/1:0,/1:38)";
+
+    [Fact]
+    public async Task A_new_epub_highlight_gets_its_exact_verified_place_and_a_kobo_edit_keeps_it()
+    {
+        var authed = AuthedClient(await PairRuelleDeviceAsync("Kobo Anchors"));
+        var book = await CreateBookAsync("Steppenwolf (Ruelle Anchors)", "Hermann Hesse");
+        await StoreBookFileAsync(book.Id, AnchorEpub());
+        var noteId = Guid.NewGuid();
+
+        var pushed = await PushHighlightAsync(authed, noteId, book.Id, WolfWords, "amber");
+        pushed.GetProperty("cfi_range").GetString().Should().Be(WolfRange);
+        var stored = await StoredNoteAsync(noteId);
+        stored.AnchorVerified.Should().BeTrue();
+        stored.CfiRange.Should().Be(WolfRange);
+        stored.SourceAnchorValue.Should().Be("epubcfi(/6/2!/4/4/4/1:0)");
+
+        // The device sends its own approximate place again with a new colour.
+        await PushHighlightAsync(authed, noteId, book.Id, WolfWords, "rose");
+        stored = await StoredNoteAsync(noteId);
+        stored.HighlightColour.Should().Be("rose");
+        stored.AnchorVerified.Should().BeTrue();
+        stored.CfiRange.Should().Be(WolfRange);
+
+        // Other words are another place.
+        await PushHighlightAsync(authed, noteId, book.Id, "The wolf strayed", "rose");
+        stored = await StoredNoteAsync(noteId);
+        stored.AnchorVerified.Should().BeTrue();
+        stored.CfiRange.Should().Be("epubcfi(/6/2!/4/4/4,/1:0,/1:16)");
+    }
+
+    [Fact]
+    public async Task Repeated_words_are_placed_by_their_context_and_wait_for_a_repin_without_it()
+    {
+        var authed = AuthedClient(await PairRuelleDeviceAsync("Kobo Anchors"));
+        var book = await CreateBookAsync("Repeats (Ruelle Anchors)", "Hermann Hesse");
+        await StoreBookFileAsync(book.Id, AnchorEpub());
+        var (withContext, without, absent) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+
+        await PushHighlightAsync(authed, withContext, book.Id, "came home.", "amber", "She ", " It was early.");
+        await PushHighlightAsync(authed, without, book.Id, "came home.", "amber");
+        await PushHighlightAsync(authed, absent, book.Id, "Not in this book.", "amber");
+
+        var stored = await StoredNoteAsync(withContext);
+        stored.AnchorVerified.Should().BeTrue();
+        stored.CfiRange.Should().Be("epubcfi(/6/2!/4/4/6,/1:4,/1:14)");
+        NoteAnchors.NeedsRepin(await StoredNoteAsync(without)).Should().BeTrue();
+        NoteAnchors.NeedsRepin(await StoredNoteAsync(absent)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Highlights_synced_before_the_check_are_repaired_by_the_next_sync()
+    {
+        var authed = AuthedClient(await PairRuelleDeviceAsync("Kobo Anchors"));
+        var epub = await CreateBookAsync("Old highlight (Ruelle Anchors)", "Hermann Hesse");
+        var pdf = await CreateBookAsync("Old PDF highlight (Ruelle Anchors)", "Hermann Hesse");
+        await StoreBookFileAsync(epub.Id, AnchorEpub());
+        await StoreBookFileAsync(pdf.Id, BookTextFixtureFactory.CreatePdf().Bytes, "book.pdf");
+        var old = OldNote(epub.Id, WolfWords, "epub_cfi", "epubcfi(/6/2!/4/4,/1:0)");
+        var oldPage = OldNote(pdf.Id, "CHAPTER ONE", "pdf_page", "1");
+        var wrongPage = OldNote(pdf.Id, "CHAPTER TWO", "pdf_page", "1");
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+            db.Notes.AddRange(old, oldPage, wrongPage);
+            await db.SaveChangesAsync();
+        }
+
+        await PostAnnotationsSyncAsync(authed, null);
+
+        var stored = await StoredNoteAsync(old.Id);
+        stored.AnchorVerified.Should().BeTrue();
+        stored.CfiRange.Should().Be(WolfRange);
+        (await StoredNoteAsync(oldPage.Id)).AnchorVerified.Should().BeTrue();
+        (await StoredNoteAsync(wrongPage.Id)).AnchorVerified.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_new_pdf_highlight_is_verified_at_the_page_the_device_names()
+    {
+        var authed = AuthedClient(await PairRuelleDeviceAsync("Kobo Anchors"));
+        var book = await CreateBookAsync("PDF (Ruelle Anchors)", "Hermann Hesse");
+        var noteId = Guid.NewGuid();
+        (await authed.PostAsJsonAsync("/ruelle/v1/annotations/sync", new
+        {
+            annotations = new[]
+            {
+                new
+                {
+                    note_id = noteId, book_id = book.Id, kind = "note", selected_text = "Words", content = "",
+                    source_anchor_kind = "pdf_page", source_anchor_value = "3",
+                },
+            },
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var stored = await StoredNoteAsync(noteId);
+        stored.AnchorVerified.Should().BeTrue();
+        stored.SourceAnchorValue.Should().Be("3");
+    }
+
+    [Fact]
+    public async Task A_book_file_that_cannot_be_read_never_fails_the_sync()
+    {
+        var authed = AuthedClient(await PairRuelleDeviceAsync("Kobo Anchors"));
+        var book = await CreateBookAsync("Broken (Ruelle Anchors)", "Hermann Hesse");
+        await StoreBookFileAsync(book.Id, Encoding.UTF8.GetBytes("not a zip"));
+        var noteId = Guid.NewGuid();
+
+        await PushHighlightAsync(authed, noteId, book.Id, WolfWords, "amber");
+
+        var stored = await StoredNoteAsync(noteId);
+        stored.SelectedText.Should().Be(WolfWords);
+        stored.AnchorVerified.Should().BeFalse();
+    }
+
+    private static NoteModel OldNote(Guid bookId, string words, string kind, string value) => new()
+    {
+        Id = Guid.NewGuid(),
+        BookId = bookId,
+        SelectedText = words,
+        Content = string.Empty,
+        SourceAnchorKind = kind,
+        SourceAnchorValue = value,
+        CaptureSource = "import",
+        CreatedAt = DateTime.UtcNow,
+    };
+
+    private async Task<NoteModel> StoredNoteAsync(Guid id)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+        return await db.Notes.AsNoTracking().SingleAsync(n => n.Id == id);
+    }
+
+    /// <summary>Pushes a highlight the way Ruelle does: its CFI counts paragraphs.</summary>
+    private static async Task<JsonElement> PushHighlightAsync(
+        HttpClient authed, Guid noteId, Guid bookId, string words, string colour,
+        string? before = null, string? after = null)
+    {
+        var response = await authed.PostAsJsonAsync("/ruelle/v1/annotations/sync", new
+        {
+            annotations = new[]
+            {
+                new
+                {
+                    note_id = noteId,
+                    book_id = bookId,
+                    kind = "note",
+                    selected_text = words,
+                    content = string.Empty,
+                    highlight_colour = colour,
+                    cfi_range = $"epubcfi(/6/2!/4/4,/1:0,/1:{words.Length})",
+                    source_anchor_kind = "epub_cfi",
+                    source_anchor_value = "epubcfi(/6/2!/4/4,/1:0)",
+                    context_before = before,
+                    context_after = after,
+                },
+            },
+        });
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        return body.GetProperty("annotations").EnumerateArray()
+            .Single(a => a.GetProperty("note_id").GetString() == noteId.ToString("D"));
+    }
+
+    private static byte[] AnchorEpub()
+    {
+        using var output = new MemoryStream();
+        using (var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            void Add(string path, string text)
+            {
+                using var writer = new StreamWriter(archive.CreateEntry(path).Open(), new UTF8Encoding(false));
+                writer.Write(text);
+            }
+            Add("mimetype", "application/epub+zip");
+            Add("META-INF/container.xml",
+                "<container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles>"
+                + "<rootfile full-path=\"package.opf\" media-type=\"application/oebps-package+xml\"/></rootfiles></container>");
+            Add("package.opf",
+                "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\"><metadata/><manifest>"
+                + "<item id=\"c\" href=\"c.xhtml\" media-type=\"application/xhtml+xml\"/></manifest>"
+                + "<spine><itemref idref=\"c\"/></spine></package>");
+            Add("c.xhtml",
+                $"<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>T</title></head><body>{AnchorBookBody}</body></html>");
+        }
+        return output.ToArray();
     }
 
     private HttpClient AuthedClient(string token)
