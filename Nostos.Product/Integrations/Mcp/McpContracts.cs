@@ -198,6 +198,24 @@ public sealed record McpUpdatedBook(
     string? Warning = null);
 
 /// <summary>
+/// What <c>upload_book_file</c> did: <c>receiving</c> (more pieces are needed;
+/// <see cref="NextOffset"/> is where the next one starts) or <c>attached</c>
+/// (the book now has the file; <see cref="ReplacedFile"/> names whether an
+/// older file was replaced).
+/// </summary>
+public sealed record McpBookFileUpload(
+    string Status,
+    Guid BookId,
+    string Title,
+    string Url,
+    string FileName,
+    long ReceivedBytes,
+    long TotalBytes,
+    long? NextOffset,
+    bool ReplacedFile,
+    string Message);
+
+/// <summary>
 /// <c>find_quote</c>'s answer. <see cref="Citation"/> is present only for a
 /// passage the book resolves to: an unresolvable book has nothing to cite.
 /// </summary>

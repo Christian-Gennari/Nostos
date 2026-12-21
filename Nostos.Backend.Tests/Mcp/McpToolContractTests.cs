@@ -345,6 +345,29 @@ public sealed class McpToolContractTests : IAsyncLifetime
             ["description"] = "Another description.",
         }));
 
+        // upload_book_file: one small file sent in two pieces, so both result
+        // shapes the tool returns (receiving and attached) are in the contract.
+        var uploadBookId = await CreateBookAsync("Upload contract", "Test Author", "2026", null, "ebook");
+        var epub = TestEpub.Build(
+            [("chapter.xhtml", "<p>Uploaded for the contract test.</p>")],
+            "<li>Chapter</li>");
+        var split = epub.Length / 2;
+        Add("upload_book_file(receiving)", await CallAsync("upload_book_file", new()
+        {
+            ["bookId"] = uploadBookId,
+            ["fileName"] = "contract.epub",
+            ["data"] = Convert.ToBase64String(epub, 0, split),
+            ["totalBytes"] = (long)epub.Length,
+        }));
+        Add("upload_book_file(attached)", await CallAsync("upload_book_file", new()
+        {
+            ["bookId"] = uploadBookId,
+            ["fileName"] = "contract.epub",
+            ["data"] = Convert.ToBase64String(epub, split, epub.Length - split),
+            ["offset"] = (long)split,
+            ["totalBytes"] = (long)epub.Length,
+        }));
+
         return shapes;
     }
 

@@ -635,5 +635,28 @@
       }
     ],
     "message": "string"
+  },
+  "upload_book_file(receiving)": {
+    "status": "string",
+    "bookId": "string",
+    "title": "string",
+    "url": "string",
+    "fileName": "string",
+    "receivedBytes": "number",
+    "totalBytes": "number",
+    "nextOffset": "number",
+    "replacedFile": "boolean",
+    "message": "string"
+  },
+  "upload_book_file(attached)": {
+    "status": "string",
+    "bookId": "string",
+    "title": "string",
+    "url": "string",
+    "fileName": "string",
+    "receivedBytes": "number",
+    "totalBytes": "number",
+    "replacedFile": "boolean",
+    "message": "string"
   }
 }

@@ -196,7 +196,8 @@ curl -si https://nostos.example.com/api/books | head -n 1                      #
   read list. The app does not see the tools that change something, and Nostos
   refuses them if it calls one.
 - **Read and write:** also save notes, passages, drafts and To read entries, add
-  books, change notes, passages and book details, set or create topic kinds, and
+  books and upload book files, change notes, passages and book details, set or
+  create topic kinds, and
   delete notes, highlights and passages. Nostos does not ask you before a change
   and keeps no copy of what an app deletes. Your AI app may ask you first: that
   is the app's setting. No tool deletes a book or a draft, or changes an

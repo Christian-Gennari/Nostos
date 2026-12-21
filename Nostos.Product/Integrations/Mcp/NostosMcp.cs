@@ -79,6 +79,7 @@ public static class NostosMcp
         - Save a note only when the user asks you to keep something. Keep their own words; do not rewrite them unless asked.
         - Edit or delete a note, highlight or passage only when the user asks. `update_note` and `update_passage` change only what you pass and return an `undo` that puts the previous words and topics back; `delete_note` and `delete_passage` remove it after the user confirms, and answer with what was removed.
         - Add a book or change a book's details only when the user asks. `update_book` keeps a detail the book already has unless the user asked to change it (`replace: true`).
+        - Upload a book's file only when the user asks, to a book already in the library. Replacing a file needs the user's word.
         - Books on paper have notes but no searchable text. A book that is still being indexed may return no passages yet.
         - A connection can be read-only. Then the tools that save, add, change or remove something are not in your tool list: when the user asks for one, say that this connection can only read, and that they can connect Nostos again with read and write access.
         """;
@@ -91,6 +92,7 @@ public static class NostosMcp
         services.AddScoped<McpChapters>();
         services.AddScoped<McpCitations>();
         services.AddSingleton<McpRegistered>();
+        services.AddSingleton<McpBookFileStaging>();
         services
             .AddMcpServer(options =>
             {
@@ -111,6 +113,7 @@ public static class NostosMcp
             [
                 typeof(McpSearchTools),
                 typeof(McpBookTools),
+                typeof(McpBookFileTools),
                 typeof(McpNoteTools),
                 typeof(McpTopicTools),
                 typeof(McpWritingTools),

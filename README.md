@@ -141,7 +141,7 @@ On SelfHosted, connect your own AI provider in **Settings → AI connections**. 
 Use an AI app you already pay for with your Nostos library via the built-in MCP server. Create an access token in **Settings → Connected apps**, copy the setup snippet and connect Claude Code, Cursor, VS Code or Claude Desktop:
 
 - **Read-only tokens:** search books and notes and quote them with citations.
-- **Read and write tokens:** also add books and To read entries, save drafts, update book details, manage topic kinds and create, edit or delete notes and passages.
+- **Read and write tokens:** also add books and book files, add To read entries, save drafts, update book details, manage topic kinds and create, edit or delete notes and passages.
 - **Web apps (claude.ai and ChatGPT):** expose only the MCP and sign-in paths behind Tailscale Funnel, Cloudflare Tunnel or a reverse proxy, then approve each app in Settings. See [Connect claude.ai and ChatGPT](docs/mcp-tunnel.md).
 
 Revoke any token or app at any time from Settings.

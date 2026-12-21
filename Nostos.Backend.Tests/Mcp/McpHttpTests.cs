@@ -52,11 +52,15 @@ public sealed class McpEndpointFactory : LibraryEndpointFactory
     /// </summary>
     public StubProviderContentHandler ProviderContent { get; } = new();
 
+    /// <summary>Where this test host stages MCP book uploads, so parallel tests never share it.</summary>
+    public string StagingRoot { get; } = Path.Combine(Path.GetTempPath(), $"nostos-mcp-staging-{Guid.NewGuid():N}");
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
         builder.ConfigureServices(services =>
         {
+            services.AddSingleton(new McpBookFileStaging(StagingRoot));
             services.AddAuthentication()
                 .AddScheme<AuthenticationSchemeOptions, TokenHandler>(SchemeName, _ => { });
             services.AddSingleton<IMcpRequestGate, RefuseOnHeaderGate>();
@@ -71,6 +75,32 @@ public sealed class McpEndpointFactory : LibraryEndpointFactory
             services.AddHttpClient(CoverDownload.HttpClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => ProviderContent);
         });
+    }
+
+    public override async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync();
+        CleanupStaging();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (disposing) CleanupStaging();
+    }
+
+    private void CleanupStaging()
+    {
+        try
+        {
+            if (Directory.Exists(StagingRoot)) Directory.Delete(StagingRoot, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
     }
 
     public sealed class StubProviderContentHandler : HttpMessageHandler
@@ -215,19 +245,19 @@ public sealed class McpHttpTests : IAsyncLifetime
             "search", "fetch", "find_quote", "overview", "list_books", "get_book", "list_notes", "list_topics",
             "get_topic", "list_topic_kinds", "list_drafts", "read_draft", "reading_list",
             "save_note", "save_passage", "update_note", "update_passage", "delete_note", "delete_passage",
-            "create_draft", "add_to_reading_list", "add_book", "update_book",
+            "create_draft", "add_to_reading_list", "add_book", "update_book", "upload_book_file",
             "set_topic_kinds", "create_topic_kind");
-        string[] writes = ["save_note", "save_passage", "update_note", "update_passage", "delete_note", "delete_passage", "create_draft", "add_to_reading_list", "add_book", "update_book", "set_topic_kinds", "create_topic_kind"];
+        string[] writes = ["save_note", "save_passage", "update_note", "update_passage", "delete_note", "delete_passage", "create_draft", "add_to_reading_list", "add_book", "update_book", "upload_book_file", "set_topic_kinds", "create_topic_kind"];
         foreach (var tool in tools.Where(t => !writes.Contains(t.Name)))
             tool.ProtocolTool.Annotations!.ReadOnlyHint.Should().BeTrue(tool.Name);
         foreach (var tool in tools.Where(t => writes.Contains(t.Name)))
         {
             tool.ProtocolTool.Annotations!.ReadOnlyHint.Should().BeFalse(tool.Name);
-            // update_book can replace a detail (with replace: true), the note
-            // and passage edits replace words or topics, and the deletes remove
-            // what the user kept, so they all say so.
+            // update_book can replace a detail (with replace: true), upload_book_file
+            // can replace a book's file, the note and passage edits replace words
+            // or topics, and the deletes remove what the user kept, so they all say so.
             tool.ProtocolTool.Annotations!.DestructiveHint.Should().Be(
-                tool.Name is "update_book" or "set_topic_kinds" or "update_note" or "update_passage" or "delete_note" or "delete_passage",
+                tool.Name is "update_book" or "upload_book_file" or "set_topic_kinds" or "update_note" or "update_passage" or "delete_note" or "delete_passage",
                 tool.Name);
         }
         foreach (var tool in tools.Where(t => t.Name is "add_book" or "update_book"))

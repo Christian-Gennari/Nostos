@@ -28,8 +28,8 @@ If your tools include the Nostos MCP server (tools named `search`, `fetch`,
 notes and book text, save a note or a titled passage (`save_passage`), change a
 note's or passage's words and topics (`update_note`, `update_passage`), remove
 one (`delete_note`, `delete_passage`), write a
-draft, add a book to To read, add a book to the library (`add_book`) or fill in
-its details (`update_book`). They
+draft, add a book to To read, add a book to the library (`add_book`), upload
+its file (`upload_book_file`) or fill in its details (`update_book`). They
 return citations and follow the same rules as Ask Nostos.
 
 To connect one, the user makes an access token in **Settings → Connected apps**
@@ -43,12 +43,15 @@ Never ask the user to paste a token into the conversation; they run that
 command themselves. With a read-only token, `save_note`, `save_passage`,
 `update_note`, `update_passage`, `delete_note`, `delete_passage`,
 `create_draft`, `add_to_reading_list`, `add_book`, `update_book`,
-`set_topic_kinds` and `create_topic_kind` are not in the tool list, and Nostos
-refuses them with a clear error: say so, do not retry. `update_book` keeps a detail a book already has
+`upload_book_file`, `set_topic_kinds` and `create_topic_kind` are not in the
+tool list, and Nostos refuses them with a clear error: say so, do not retry.
+`update_book` keeps a detail a book already has
 unless you pass `replace: true`, and returns the old values. `update_note` and
 `update_passage` also return `undo` (the previous words and topics); the delete
-tools are destructive, so ask the user before you call one. MCP does not upload
-book files or change collections; for those, use the endpoints below.
+tools are destructive, so ask the user before you call one. `upload_book_file`
+uploads a book file only when the user asks, to a book already in the library;
+replacing an existing file needs the user's word (`replace: true`). MCP does not
+change collections; for that, use the endpoints below.
 
 ## Rules
 

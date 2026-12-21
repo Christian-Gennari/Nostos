@@ -25,7 +25,7 @@ public sealed class McpToolListTests : IAsyncLifetime
     private static readonly string[] Writes =
     [
         "save_note", "save_passage", "update_note", "update_passage", "delete_note", "delete_passage",
-        "create_draft", "add_to_reading_list", "add_book", "update_book", "set_topic_kinds", "create_topic_kind",
+        "create_draft", "add_to_reading_list", "add_book", "update_book", "upload_book_file", "set_topic_kinds", "create_topic_kind",
     ];
 
     private readonly McpEndpointFactory _factory = new();
