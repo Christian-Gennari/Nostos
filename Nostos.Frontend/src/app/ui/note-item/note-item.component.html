@@ -98,7 +98,7 @@
   @if (needsRepin()) {
   <div class="note-item-repin" data-testid="note-needs-repin" role="note">
     <nostos-icon name="bookmark-simple" [size]="14" aria-hidden="true" />
-    <span class="note-item-repin-text">Needs re-pin · this highlight lost its place.</span>
+    <span class="note-item-repin-text">{{ readOnly() ? 'Needs re-pin · this highlight lost its place.' : 'This highlight lost its place.' }}</span>
     @if (!readOnly()) {
     @if (inBook()) {
     <button

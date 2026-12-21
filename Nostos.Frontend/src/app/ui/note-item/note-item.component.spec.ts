@@ -75,7 +75,7 @@ describe('NoteItemComponent', () => {
     fixture.componentRef.setInput('inBook', true);
     render({ anchorVerified: false, sourceAnchorKind: 'pdf_page', sourceAnchorValue: '30' });
 
-    expect(element.querySelector('[data-testid="note-needs-repin"]')?.textContent).toContain('Needs re-pin');
+    expect(element.querySelector('[data-testid="note-needs-repin"]')?.textContent).toContain('lost its place');
     expect(element.querySelector('[data-testid="note-citation"]')).toBeNull();
     const repinned = vi.fn();
     fixture.componentInstance.repinRequested.subscribe(repinned);
@@ -92,6 +92,7 @@ describe('NoteItemComponent', () => {
     fixture.componentRef.setInput('readOnly', true);
     fixture.detectChanges();
     expect(link()).toBeNull();
+    expect(element.querySelector('[data-testid="note-needs-repin"]')?.textContent).toContain('Needs re-pin');
   });
 
   it('says how many writings cite the note as a quiet button whose menu opens each (issue #1162)', () => {
