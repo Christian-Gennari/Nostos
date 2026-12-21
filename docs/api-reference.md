@@ -1645,8 +1645,10 @@ base64 pieces in order: `data` is one piece, with `offset` and `totalBytes`
 (omitted `totalBytes` at offset 0 means `data` is the whole file). A small file
 goes in one call; a larger one continues at the returned `nextOffset` until the
 result says `attached` (`receiving` otherwise). A piece is at most 4 MiB decoded,
-a file at most 512 MiB, a connection may stage at most 2 unfinished files at
-once, and an idle staging is removed after 24 hours. An existing file is kept
+a file at most 512 MiB, and an account may have 2 unfinished files at once
+(a third one replaces the oldest after 15 idle minutes). Unfinished bytes wait
+in the server's temp folder, readable only by Nostos, and go after 24 hours; if
+the server loses them, the next piece is told to start from offset 0. An existing file is kept
 unless `replace: true` is passed, only when the user asks to replace it; the
 previous file cannot be restored. A piece is idempotent on resend, a wrong
 offset answers with the next offset to send, and a base64, size, format, paper

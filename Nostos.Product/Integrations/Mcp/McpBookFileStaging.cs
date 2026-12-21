@@ -25,6 +25,13 @@ internal sealed class McpBookFileStaging
     /// <summary>How long an untouched staging directory is kept.</summary>
     public static readonly TimeSpan IdleLifetime = TimeSpan.FromHours(24);
 
+    /// <summary>
+    /// How long an unfinished upload keeps its place when the owner starts
+    /// another one: an app cannot cancel a file it gave up on, so after this
+    /// the oldest one makes room.
+    /// </summary>
+    public static readonly TimeSpan AbandonedAfter = TimeSpan.FromMinutes(15);
+
     private const string PartFileName = "file.part";
     private const string MetaFileName = "upload.json";
 
@@ -56,7 +63,12 @@ internal sealed class McpBookFileStaging
         {
             var stream = new FileStream(
                 part, FileMode.Open, FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.Asynchronous);
-            return new StagedUpload(directory, stream);
+            // The call that held the lock may have finished and removed the file
+            // between this open and its lock: that file is gone, not staged.
+            if (File.Exists(part))
+                return new StagedUpload(directory, stream);
+            stream.Dispose();
+            return null;
         }
         catch (FileNotFoundException)
         {
@@ -77,7 +89,7 @@ internal sealed class McpBookFileStaging
         {
             try
             {
-                Directory.CreateDirectory(directory);
+                CreatePrivateDirectory(directory);
                 var stream = new FileStream(
                     part, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.Asynchronous);
                 return new StagedUpload(directory, stream);
@@ -93,6 +105,50 @@ internal sealed class McpBookFileStaging
         }
 
         throw new IOException("Could not open the upload staging directory.");
+    }
+
+    /// <summary>
+    /// Makes a place for one more upload: true when the owner is under the
+    /// limit, or when the oldest unfinished one was abandoned and is removed.
+    /// </summary>
+    public bool TryMakePlace(string ownerKey, string directory)
+    {
+        if (CountStaged(ownerKey, directory) < MaxStagedUploadsPerOwner)
+            return true;
+
+        try
+        {
+            var oldest = Directory.EnumerateDirectories(OwnerDirectory(ownerKey))
+                .Where(other => !string.Equals(Path.GetFullPath(other), Path.GetFullPath(directory), StringComparison.Ordinal))
+                .Select(other => (Path: other, Touched: LastTouchedUtc(other)))
+                .MinBy(other => other.Touched);
+            return oldest.Path is not null
+                && oldest.Touched <= DateTime.UtcNow - AbandonedAfter
+                && TryDeleteLocked(oldest.Path);
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static DateTime LastTouchedUtc(string uploadDirectory)
+    {
+        var part = Path.Combine(uploadDirectory, PartFileName);
+        return File.Exists(part) ? File.GetLastWriteTimeUtc(part) : Directory.GetLastWriteTimeUtc(uploadDirectory);
+    }
+
+    /// <summary>The temp folder is shared on many systems, and a book is the owner's own: only this process's user may read it.</summary>
+    private static void CreatePrivateDirectory(string path)
+    {
+        if (OperatingSystem.IsWindows())
+            Directory.CreateDirectory(path);
+        else
+            Directory.CreateDirectory(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
 
     /// <summary>How many staging directories this owner has, other than <paramref name="exceptDirectory"/>.</summary>
@@ -128,10 +184,9 @@ internal sealed class McpBookFileStaging
     {
         try
         {
-            var pathRoot = Path.GetPathRoot(Path.GetFullPath(_root));
-            if (string.IsNullOrEmpty(pathRoot))
-                return true;
-            return new DriveInfo(pathRoot).AvailableFreeSpace >= totalBytes;
+            // The folder itself, not the path's root: temp is often its own volume.
+            CreatePrivateDirectory(_root);
+            return new DriveInfo(Path.GetFullPath(_root)).AvailableFreeSpace >= totalBytes;
         }
         catch (IOException)
         {
@@ -167,14 +222,9 @@ internal sealed class McpBookFileStaging
                 {
                     try
                     {
-                        var part = Path.Combine(uploadDirectory, PartFileName);
-                        var meta = Path.Combine(uploadDirectory, MetaFileName);
-                        var stamp = File.Exists(part) ? File.GetLastWriteTimeUtc(part)
-                            : File.Exists(meta) ? File.GetLastWriteTimeUtc(meta)
-                            : Directory.GetLastWriteTimeUtc(uploadDirectory);
-                        if (stamp > cutoff)
+                        if (LastTouchedUtc(uploadDirectory) > cutoff)
                             continue;
-                        if (TryDeleteLocked(uploadDirectory, part, meta))
+                        if (TryDeleteLocked(uploadDirectory))
                             swept++;
                     }
                     catch (IOException)
@@ -196,44 +246,27 @@ internal sealed class McpBookFileStaging
         return swept;
     }
 
-    private static bool TryDeleteLocked(string uploadDirectory, string part, string meta)
+    /// <summary>Removes a staging directory unless an active call holds its lock.</summary>
+    private static bool TryDeleteLocked(string uploadDirectory)
     {
-        FileStream? lease = null;
         try
         {
-            if (File.Exists(part))
-                lease = new FileStream(part, FileMode.Open, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.None);
-            else if (!File.Exists(meta))
+            using (var upload = new StagedUpload(uploadDirectory, new FileStream(
+                Path.Combine(uploadDirectory, PartFileName),
+                FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.None)))
             {
-                try { Directory.Delete(uploadDirectory); }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
-                return !Directory.Exists(uploadDirectory);
+                upload.Delete();
             }
 
-            try { File.Delete(meta); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-            try { File.Delete(part); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-            try { Directory.Delete(uploadDirectory); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
             return !Directory.Exists(uploadDirectory);
         }
         catch (IOException)
         {
-            // An active call holds the lock.
             return false;
         }
         catch (UnauthorizedAccessException)
         {
             return false;
-        }
-        finally
-        {
-            lease?.Dispose();
         }
     }
 
@@ -245,6 +278,7 @@ internal sealed class McpBookFileStaging
         private readonly string _directory;
         private readonly string _partPath;
         private readonly string _metaPath;
+        private bool _deleted;
 
         internal StagedUpload(string directory, FileStream stream)
         {
@@ -287,20 +321,38 @@ internal sealed class McpBookFileStaging
             await File.WriteAllTextAsync(_metaPath, json, ct);
         }
 
-        /// <summary>Removes the staged bytes and metadata while this call still holds the lock.</summary>
+        /// <summary>
+        /// Removes the staged bytes and metadata while this call still holds the
+        /// lock. Windows cannot delete an open file, so there the rest goes when
+        /// the lock is released.
+        /// </summary>
         public void Delete()
         {
-            try { File.Delete(_metaPath); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-            try { File.Delete(_partPath); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-            try { Directory.Delete(_directory); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            _deleted = true;
+            DeleteFiles();
         }
 
-        public void Dispose() => Stream.Dispose();
+        public void Dispose()
+        {
+            Stream.Dispose();
+            if (_deleted && OperatingSystem.IsWindows())
+                DeleteFiles();
+        }
+
+        private void DeleteFiles()
+        {
+            try
+            {
+                File.Delete(_metaPath);
+                File.Delete(_partPath);
+                Directory.Delete(_directory);
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
     }
 }

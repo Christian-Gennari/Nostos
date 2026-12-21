@@ -1176,7 +1176,7 @@
     {
       "name": "upload_book_file",
       "title": "Upload a book's file",
-      "description": "Uploads a book's file and attaches it to an existing ebook or audiobook in the library. Use it only when the user asks. The book must exist (its id comes from `add_book` or `list_books`) and be an ebook or audiobook entry. The file is an EPUB, PDF or an audiobook file. A small file goes in one call with `data` holding the whole base64 file; a larger file goes in pieces: pass `offset` and `totalBytes`, and continue each time at the `nextOffset` from the previous result. An existing file is kept unless `replace: true` is passed, which only the user's request to replace it allows; the previous file cannot be restored.",
+      "description": "Uploads a book's file and attaches it to an existing ebook or audiobook in the library. Use it only when the user asks. The book must exist (its id comes from `add_book` or `list_books`) and be an ebook or audiobook entry. The file is an EPUB, PDF, plain text, MOBI, AZW3 or an audiobook file. A small file goes in one call with `data` holding the whole base64 file; a larger file goes in pieces: pass `offset` and `totalBytes`, and continue each time at the `nextOffset` from the previous result. An existing file is kept unless `replace: true` is passed, which only the user's request to replace it allows; the previous file cannot be restored.",
       "annotations": {
         "title": "Upload a book's file",
         "destructiveHint": true,
@@ -1193,7 +1193,7 @@
             "format": "uuid"
           },
           "fileName": {
-            "description": "The file's name, including its extension (.epub, .pdf, .mp3, .m4a or .m4b). Keep the same name for every piece.",
+            "description": "The file's name, including its extension (.epub, .pdf, .txt, .mobi, .azw3, .mp3, .m4a or .m4b). Keep the same name for every piece.",
             "type": "string"
           },
           "data": {

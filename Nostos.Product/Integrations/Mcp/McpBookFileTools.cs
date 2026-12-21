@@ -26,10 +26,10 @@ public sealed class McpBookFileTools(IHttpContextAccessor http) : NostosMcpTool(
     private const int MaxBase64Chars = ((McpBookFileStaging.MaxPieceBytes + 2) / 3) * 4;
 
     [McpServerTool(Name = "upload_book_file", Title = "Upload a book's file", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
-    [Description("Uploads a book's file and attaches it to an existing ebook or audiobook in the library. Use it only when the user asks. The book must exist (its id comes from `add_book` or `list_books`) and be an ebook or audiobook entry. The file is an EPUB, PDF or an audiobook file. A small file goes in one call with `data` holding the whole base64 file; a larger file goes in pieces: pass `offset` and `totalBytes`, and continue each time at the `nextOffset` from the previous result. An existing file is kept unless `replace: true` is passed, which only the user's request to replace it allows; the previous file cannot be restored.")]
+    [Description("Uploads a book's file and attaches it to an existing ebook or audiobook in the library. Use it only when the user asks. The book must exist (its id comes from `add_book` or `list_books`) and be an ebook or audiobook entry. The file is an EPUB, PDF, plain text, MOBI, AZW3 or an audiobook file. A small file goes in one call with `data` holding the whole base64 file; a larger file goes in pieces: pass `offset` and `totalBytes`, and continue each time at the `nextOffset` from the previous result. An existing file is kept unless `replace: true` is passed, which only the user's request to replace it allows; the previous file cannot be restored.")]
     public async Task<McpBookFileUpload> UploadBookFileAsync(
         [Description("The book's id (from `add_book` or `list_books`). It must be an ebook or audiobook entry.")] Guid bookId,
-        [Description("The file's name, including its extension (.epub, .pdf, .mp3, .m4a or .m4b). Keep the same name for every piece.")] string fileName,
+        [Description("The file's name, including its extension (.epub, .pdf, .txt, .mobi, .azw3, .mp3, .m4a or .m4b). Keep the same name for every piece.")] string fileName,
         [Description("The base64 bytes of the file, or of this piece when sending in parts. At most 4 MiB decoded per call.")] string data,
         [Description("Byte offset where this piece starts. Omit or pass 0 for the first piece; otherwise pass the `nextOffset` from the previous result.")] long offset = 0,
         [Description("The whole file's size in bytes. Leave out when the whole file fits in one call. Required with `offset` greater than 0; keep it the same for every piece.")] long? totalBytes = null,
@@ -56,7 +56,7 @@ public sealed class McpBookFileTools(IHttpContextAccessor http) : NostosMcpTool(
         if (name.Length > 255 || name.IndexOfAny(['/', '\\', '\0']) >= 0)
             throw new McpException("The file name is not valid: it must be one name of at most 255 characters, with no path separators.");
         if (!BookAssetFormats.IsAllowedUpload("application/octet-stream", name))
-            throw new McpException("This file type cannot be uploaded as a book. Use an EPUB, PDF or an audiobook file (MP3, M4A or M4B).");
+            throw new McpException("This file type cannot be uploaded as a book. Use EPUB, PDF, TXT, MOBI, AZW3, MP3, M4A or M4B.");
 
         if (offset < 0)
             throw new McpException("'offset' must be 0 or more.");
@@ -160,10 +160,10 @@ public sealed class McpBookFileTools(IHttpContextAccessor http) : NostosMcpTool(
             throw new McpException("Nostos has 0 bytes of this file. Send from offset 0.");
 
         var directory = staging.UploadDirectory(owner, bookId);
-        if (staging.CountStaged(owner, directory) >= McpBookFileStaging.MaxStagedUploadsPerOwner)
+        if (!staging.TryMakePlace(owner, directory))
         {
             throw new McpException(
-                $"This connection already has {McpBookFileStaging.MaxStagedUploadsPerOwner} unfinished book file uploads. Finish one of them before starting another.");
+                $"This connection already has {McpBookFileStaging.MaxStagedUploadsPerOwner} unfinished book file uploads. Finish one of them first, or try again in 15 minutes.");
         }
 
         try
@@ -423,11 +423,17 @@ public sealed class McpBookFileTools(IHttpContextAccessor http) : NostosMcpTool(
         if (nonWhitespace > MaxBase64Chars)
             throw new McpException("This piece is larger than 4 MiB. Send the file in smaller pieces.");
 
-        var buffer = ArrayPool<byte>.Shared.Rent(McpBookFileStaging.MaxPieceBytes);
+        var buffer = ArrayPool<byte>.Shared.Rent(MaxBase64Chars / 4 * 3);
         if (!Convert.TryFromBase64String(data, buffer, out length))
         {
             ArrayPool<byte>.Shared.Return(buffer);
             throw new McpException("'data' is not valid base64.");
+        }
+
+        if (length > McpBookFileStaging.MaxPieceBytes)
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+            throw new McpException("This piece is larger than 4 MiB. Send the file in smaller pieces.");
         }
 
         if (length == 0)
@@ -515,11 +521,13 @@ public sealed class McpBookFileTools(IHttpContextAccessor http) : NostosMcpTool(
             await stream.WriteAsync(piece.AsMemory(0, length), ct);
             await stream.FlushAsync(ct);
         }
-        catch
+        catch (Exception exception)
         {
             try
             {
-                stream.SetLength(oldLength);
+                // A start over already dropped the old bytes: growing the file
+                // back would count zeros as received.
+                stream.SetLength(startOver ? 0 : oldLength);
                 await stream.FlushAsync(CancellationToken.None);
             }
             catch (IOException)
@@ -529,7 +537,9 @@ public sealed class McpBookFileTools(IHttpContextAccessor http) : NostosMcpTool(
             {
             }
 
-            throw;
+            if (exception is OperationCanceledException)
+                throw;
+            throw new McpException("Nostos could not keep this piece, and there may be no space left on the server. Nothing was saved from it. Send it again to retry.");
         }
     }
 

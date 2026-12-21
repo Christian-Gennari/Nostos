@@ -287,6 +287,11 @@ public sealed class McpBookFileTests : IAsyncLifetime
             bookId, "big.epub", new string('A', maxBase64Chars + 4), totalBytes: 1000);
         overPiece.Should().Contain("larger than 4 MiB");
 
+        // One byte over has the same base64 length as the largest piece.
+        var oneOver = await UploadErrorAsync(
+            bookId, "big.epub", Convert.ToBase64String(new byte[McpBookFileStaging.MaxPieceBytes + 1]));
+        oneOver.Should().Contain("larger than 4 MiB");
+
         var overTotal = await UploadErrorAsync(
             bookId,
             "big.epub",
@@ -416,6 +421,17 @@ public sealed class McpBookFileTests : IAsyncLifetime
             third, "third.epub", piece, offset: 0, totalBytes: bytes.Length);
         refused.Should().Contain("2 unfinished book file uploads");
 
+        // An app cannot cancel a file it gave up on, so the oldest one makes
+        // room once it is abandoned; the other keeps its bytes.
+        File.SetLastWriteTimeUtc(
+            Path.Combine(StagingDirectory(second), "file.part"),
+            DateTime.UtcNow - McpBookFileStaging.AbandonedAfter - TimeSpan.FromMinutes(1));
+        (await UploadPieceAsync(third, "third.epub", piece, offset: 0, totalBytes: bytes.Length))
+            .GetProperty("status").GetString().Should().Be("receiving");
+        Directory.Exists(StagingDirectory(second)).Should().BeFalse();
+        (await UploadErrorAsync(second, "second.epub", piece, offset: 0, totalBytes: bytes.Length))
+            .Should().Contain("2 unfinished book file uploads");
+
         var finished = await UploadPieceAsync(
             first,
             "first.epub",
@@ -424,8 +440,33 @@ public sealed class McpBookFileTests : IAsyncLifetime
             totalBytes: bytes.Length);
         finished.GetProperty("status").GetString().Should().Be("attached");
 
-        var started = await UploadPieceAsync(third, "third.epub", piece, offset: 0, totalBytes: bytes.Length);
+        var started = await UploadPieceAsync(second, "second.epub", piece, offset: 0, totalBytes: bytes.Length);
         started.GetProperty("status").GetString().Should().Be("receiving");
+    }
+
+    [Fact]
+    public async Task Staged_bytes_are_private_to_the_server_and_one_piece_at_a_time_is_received()
+    {
+        var bookId = await AddBookAsync("Private staging", "ebook");
+        var bytes = ValidEpub("Private chapter");
+        var half = bytes.Length / 2;
+        await UploadPieceAsync(bookId, "private.epub", Convert.ToBase64String(bytes, 0, half), offset: 0, totalBytes: bytes.Length);
+
+        if (!OperatingSystem.IsWindows())
+        {
+            File.GetUnixFileMode(StagingDirectory(bookId)).Should().Be(
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        var rest = Convert.ToBase64String(bytes, half, bytes.Length - half);
+        using (new McpBookFileStaging(_factory.StagingRoot).TryOpen(SelfHostedBookUploadOwnerProvider.OwnerKey, bookId))
+        {
+            (await UploadErrorAsync(bookId, "private.epub", rest, offset: half, totalBytes: bytes.Length))
+                .Should().Contain("Another piece of this file is being received");
+        }
+
+        (await UploadPieceAsync(bookId, "private.epub", rest, offset: half, totalBytes: bytes.Length))
+            .GetProperty("status").GetString().Should().Be("attached");
     }
 
     [Fact]
