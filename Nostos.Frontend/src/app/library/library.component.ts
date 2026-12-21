@@ -486,12 +486,10 @@ export class Library implements OnInit, AfterViewInit, OnDestroy {
         this.refreshInPlace();
       });
 
-    // Returning from the Studio or the Second Brain rebuilds this component with
-    // no results in hand. The user has already seen the library in this session,
-    // so cross-fade the results in instead of flashing a placeholder again.
-    if (this.preferences.hasLoadedBooks()) this.loading.set(false);
-
     // Coming Back: the list as it was left, on the same card, at once.
+    // `restoreList()` clears `loading` when a cached snapshot matches;
+    // otherwise `loading` stays true until the first book-list response lands
+    // so an empty shelf never flashes while the request is pending.
     this.restored = this.incomingSearch ? false : this.restoreList();
     let firstLoad = true;
 
@@ -675,15 +673,15 @@ export class Library implements OnInit, AfterViewInit, OnDestroy {
         // rather than flashing the stale list or an empty-library message.
         this.loadFailed.set(false);
         this.loading.set(true);
-      } else if (!this.preferences.hasLoadedBooks()) {
-        // Genuine first paint: the results region stays empty until the page
-        // lands. Nothing is scheduled here — the results resolve in as they
-        // arrive, so the arrival needs no timer.
+      } else if (!this.preferences.hasLoadedBooks() || this.rawBooks().length === 0) {
+        // First paint, unrestored re-entry, or reloading from an empty filtered
+        // or searched view: hold the stage in the waiting state until the page
+        // lands so the empty-library state never flashes while the request is
+        // pending.
         if (showWaiting) this.loading.set(true);
       } else if (showWaiting && !prefersReducedMotion()) {
-        // Filter/sort/search change, or re-entering the library from another
-        // section: fade the results through the swap instead of tearing them
-        // down.
+        // Filter/sort/search change with books already on screen: fade the
+        // existing results through the swap instead of tearing them down.
         // (Reduced motion skips the swap state entirely — no dimming.)
         this.swapping.set(true);
         this.swapStartedAt = performance.now();

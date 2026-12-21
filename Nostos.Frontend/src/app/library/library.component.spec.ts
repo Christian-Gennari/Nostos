@@ -1690,23 +1690,175 @@ describe('Library', () => {
     expect(wrapper.classList.contains('sidebar-collapsed')).toBe(false);
   });
 
-  it('cross-fades rather than waiting again when re-entering the library', () => {
-    // First visit: the waiting field is legitimate and the results are now known.
-    expect(component.loading()).toBe(false);
-    expect(TestBed.inject(LibraryPreferencesService).hasLoadedBooks()).toBe(true);
+  it('waits without flashing the empty state while re-entering the library loads', () => {
+    vi.useFakeTimers();
+    try {
+      // First visit: the waiting field is legitimate and the results are now known.
+      expect(component.loading()).toBe(false);
+      expect(TestBed.inject(LibraryPreferencesService).hasLoadedBooks()).toBe(true);
 
-    // Leaving for the Studio / Second Brain destroys this component; coming back
-    // rebuilds it with no results in hand.
-    fixture.destroy();
-    const second = TestBed.createComponent(Library);
-    const secondComponent = second.componentInstance;
+      const book = { id: 'b1', title: 'Returned', type: 'ebook' } as unknown as Book;
+      const pending = new Subject<PaginatedResponse<Book>>();
+      listSpy.mockReturnValueOnce(pending);
+
+      // Leaving for the Studio / Second Brain destroys this component; coming back
+      // without a Back-restored snapshot rebuilds it with no results in hand.
+      fixture.destroy();
+      const second = TestBed.createComponent(Library);
+      const secondComponent = second.componentInstance;
+      TestBed.flushEffects();
+      second.detectChanges();
+
+      vi.advanceTimersByTime(1500);
+      second.detectChanges();
+
+      expect(secondComponent.loading()).toBe(true);
+      expect(second.nativeElement.querySelector('.results-stage.is-waiting')).not.toBeNull();
+      expect(second.nativeElement.querySelector('nostos-loading-indicator')).not.toBeNull();
+      expect(second.nativeElement.querySelector('.books-empty-state')).toBeNull();
+      expect(second.nativeElement.querySelector('[data-testid="first-quote-guide"]')).toBeNull();
+      expect(second.nativeElement.textContent).not.toContain('Your library is empty');
+
+      pending.next({ items: [book], totalCount: 1, page: 1, pageSize: 20 });
+      pending.complete();
+      second.detectChanges();
+
+      expect(secondComponent.loading()).toBe(false);
+      expect(secondComponent.rawBooks()).toEqual([book]);
+      expect(second.nativeElement.querySelector('.book-grid')).not.toBeNull();
+      expect(second.nativeElement.querySelector('.books-empty-state')).toBeNull();
+
+      second.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not flash the empty state during a slow cold load', () => {
+    vi.useFakeTimers();
+    try {
+      const preferences = TestBed.inject(LibraryPreferencesService);
+      preferences.hasLoadedBooks.set(false);
+      const book = { id: 'b1', title: 'Cold Load', type: 'ebook' } as unknown as Book;
+      const pending = new Subject<PaginatedResponse<Book>>();
+      listSpy.mockReturnValueOnce(pending);
+
+      fixture.destroy();
+      const cold = TestBed.createComponent(Library);
+      const coldComponent = cold.componentInstance;
+      TestBed.flushEffects();
+      cold.detectChanges();
+
+      vi.advanceTimersByTime(1500);
+      cold.detectChanges();
+
+      expect(coldComponent.loading()).toBe(true);
+      expect(cold.nativeElement.querySelector('nostos-loading-indicator')).not.toBeNull();
+      expect(cold.nativeElement.querySelector('.books-empty-state')).toBeNull();
+      expect(cold.nativeElement.querySelector('[data-testid="first-quote-guide"]')).toBeNull();
+      expect(cold.nativeElement.textContent).not.toContain('Your library is empty');
+
+      pending.next({ items: [book], totalCount: 1, page: 1, pageSize: 20 });
+      pending.complete();
+      cold.detectChanges();
+
+      expect(coldComponent.loading()).toBe(false);
+      expect(coldComponent.rawBooks()).toEqual([book]);
+      expect(cold.nativeElement.querySelector('.book-grid')).not.toBeNull();
+
+      cold.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not flash the empty library state while reloading after clearing an empty filter or search', () => {
+    const book = { id: 'b1', title: 'All Books', type: 'ebook' } as unknown as Book;
+    component.rawBooks.set([]);
+    component.filters.toggleStatus('reading');
     TestBed.flushEffects();
-    second.detectChanges();
 
-    expect(secondComponent.loading()).toBe(false);
-    expect(second.nativeElement.querySelector('.results-stage')).not.toBeNull();
+    const pendingAfterFilter = new Subject<PaginatedResponse<Book>>();
+    listSpy.mockReturnValueOnce(pendingAfterFilter);
 
-    second.destroy();
+    component.clearChip('status');
+    TestBed.flushEffects();
+    fixture.detectChanges();
+
+    expect(component.loading()).toBe(true);
+    expect(fixture.nativeElement.querySelector('.books-empty-state')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="first-quote-guide"]')).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('Your library is empty');
+
+    pendingAfterFilter.next({ items: [book], totalCount: 1, page: 1, pageSize: 20 });
+    pendingAfterFilter.complete();
+    fixture.detectChanges();
+
+    expect(component.loading()).toBe(false);
+    expect(component.rawBooks()).toEqual([book]);
+
+    // Same when clearing a search whose previous result set was empty.
+    component.rawBooks.set([]);
+    component.searchQuery.set('zzz');
+    const pendingAfterSearch = new Subject<PaginatedResponse<Book>>();
+    listSpy.mockReturnValueOnce(pendingAfterSearch);
+
+    component.clearChip('search');
+    fixture.detectChanges();
+
+    expect(component.loading()).toBe(true);
+    expect(fixture.nativeElement.querySelector('.books-empty-state')).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('Your library is empty');
+
+    pendingAfterSearch.next({ items: [book], totalCount: 1, page: 1, pageSize: 20 });
+    pendingAfterSearch.complete();
+    fixture.detectChanges();
+
+    expect(component.loading()).toBe(false);
+    expect(component.rawBooks()).toEqual([book]);
+  });
+
+  it('shows the empty state promptly when a load completes with zero books', () => {
+    const pending = new Subject<PaginatedResponse<Book>>();
+    listSpy.mockReturnValueOnce(pending);
+
+    fixture.destroy();
+    const empty = TestBed.createComponent(Library);
+    const emptyComponent = empty.componentInstance;
+    TestBed.flushEffects();
+    empty.detectChanges();
+
+    expect(emptyComponent.loading()).toBe(true);
+    expect(empty.nativeElement.querySelector('.books-empty-state')).toBeNull();
+
+    pending.next({ items: [], totalCount: 0, page: 1, pageSize: 20 });
+    pending.complete();
+    empty.detectChanges();
+
+    expect(emptyComponent.loading()).toBe(false);
+    expect(empty.nativeElement.textContent).toContain('Your library is empty');
+    expect(empty.nativeElement.textContent).toContain('Add your first book');
+    expect(empty.nativeElement.querySelector('[data-testid="first-quote-guide"]')).not.toBeNull();
+
+    empty.destroy();
+  });
+
+  it('shows the error state instead of the empty state when re-entry load fails', () => {
+    expect(TestBed.inject(LibraryPreferencesService).hasLoadedBooks()).toBe(true);
+    listSpy.mockReturnValueOnce(throwError(() => new Error('offline')));
+
+    fixture.destroy();
+    const failed = TestBed.createComponent(Library);
+    const failedComponent = failed.componentInstance;
+    TestBed.flushEffects();
+    failed.detectChanges();
+
+    expect(failedComponent.loading()).toBe(false);
+    expect(failedComponent.loadFailed()).toBe(true);
+    expect(failed.nativeElement.querySelector('.books-load-error')).not.toBeNull();
+    expect(failed.nativeElement.textContent).not.toContain('Your library is empty');
+
+    failed.destroy();
   });
 
   describe('hero cover prefetch', () => {
