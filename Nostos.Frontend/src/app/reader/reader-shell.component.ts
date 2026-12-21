@@ -19,6 +19,7 @@ import {
   formatAudioTime,
   importedNoteLocation,
   noteHasText,
+  noteNeedsRepin,
   noteNavigationTarget,
 } from '../core/dtos/note.dtos';
 import { IReader, ReaderSearchState, ReaderSourceTarget, RepinAnchor, TocItem } from './reader.interface';
@@ -1976,8 +1977,8 @@ export class ReaderShell implements OnInit, OnDestroy {
 
   /**
    * A link from outside the reader can name a note instead of a location: an
-   * imported highlight has none until this reader has found it, and only the
-   * open reader can. Runs again as the notes and the reader arrive, then jumps.
+   * imported highlight has none until this reader has found it, and a stale one
+   * is pinned again here; only the open reader can do either. Runs again as the notes and the reader arrive, then jumps.
    */
   private jumpToSourceNote(generation: number): void {
     if (generation !== this.sourceNavigationGeneration) return;
@@ -1989,7 +1990,9 @@ export class ReaderShell implements OnInit, OnDestroy {
     if (!reader || !note) return;
 
     this.pendingSourceNoteId = null;
-    this.jumpToNote(reader, note);
+    // A stale highlight has no place to jump to: the link is its Re-pin action.
+    if (noteNeedsRepin(note)) this.onRepinNote(note);
+    else this.jumpToNote(reader, note);
   }
 
   handleNoteCreated(created: Note) {

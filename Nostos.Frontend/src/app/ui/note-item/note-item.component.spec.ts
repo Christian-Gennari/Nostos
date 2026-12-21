@@ -83,6 +83,17 @@ describe('NoteItemComponent', () => {
     expect(repinned).toHaveBeenCalledTimes(1);
   });
 
+  it('links a stale anchor to the reader to re-pin it, outside the reader', () => {
+    render({ anchorVerified: false, sourceAnchorKind: 'epub_cfi' });
+    const link = () => element.querySelector<HTMLAnchorElement>('a[data-testid="note-repin"]');
+
+    expect(link()?.getAttribute('href')).toBe(`/read/${NOTE.bookId}?sourceNote=${NOTE.id}`);
+
+    fixture.componentRef.setInput('readOnly', true);
+    fixture.detectChanges();
+    expect(link()).toBeNull();
+  });
+
   it('says how many writings cite the note as a quiet button whose menu opens each (issue #1162)', () => {
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     render();

@@ -462,6 +462,16 @@ describe('ReaderShell before the format chunk arrives (#1320)', () => {
     expect(stub.goToSource).toHaveBeenCalledWith({ type: 'epub', epubCfi: note.cfiRange });
   });
 
+  it('starts a re-pin for a stale note named by a link', async () => {
+    const note = { id: 'note-1', anchorNeedsRepin: true, createdAt: '2026-01-01T00:00:00Z' } as Note;
+    const fixture = await openHeldBack(epubBook, { sourceNote: 'note-1' });
+
+    fixture.componentInstance.dbNotes.set([note]);
+    await letReaderIn(fixture);
+
+    expect(fixture.componentInstance.repinNote()).toEqual(note);
+  });
+
   it('fills an open view panel when the EPUB reader arrives', async () => {
     const fixture = await openHeldBack(epubBook);
     fixture.componentInstance.toggleTypo();

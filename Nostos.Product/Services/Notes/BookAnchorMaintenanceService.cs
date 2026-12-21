@@ -64,7 +64,7 @@ public sealed class BookAnchorMaintenanceService(
             switch (format)
             {
                 case BookFileFormat.Epub:
-                    tempPath = await StageEpubAsync(book.Id, ct);
+                    tempPath = await StageBookAsync(book.Id, ".epub", ct);
                     if (tempPath is null)
                     {
                         changed |= MarkAllStale(eligible);
@@ -153,6 +153,82 @@ public sealed class BookAnchorMaintenanceService(
         return new AnchorMaintenanceResult(verified, reanchored, stale);
     }
 
+    /// <summary>
+    /// Checks anchors another device wrote for one book: a Ruelle CFI counts
+    /// paragraphs, so it can name the wrong element. Each note whose words are
+    /// found gets the exact anchor and is verified. A note whose words are not
+    /// found, or that cannot be checked, is left as it was. The caller saves.
+    /// Never throws for a book that cannot be read.
+    /// </summary>
+    internal async Task VerifyDeviceAnchorsAsync(
+        Guid bookId,
+        IReadOnlyList<(NoteModel Note, AnchorContext Context)> notes,
+        CancellationToken ct)
+    {
+        string? tempPath = null;
+        try
+        {
+            var info = await storage.GetBookFileInfoAsync(bookId, ct);
+            var extension = Path.GetExtension(info?.FileName ?? string.Empty).ToLowerInvariant();
+            var kind = extension switch
+            {
+                ".epub" => NoteAnchors.EpubCfi,
+                ".pdf" => NoteAnchors.PdfPage,
+                _ => null,
+            };
+            var eligible = notes.Where(item => item.Note.SourceAnchorKind == kind).ToList();
+            if (kind is null || eligible.Count == 0)
+                return;
+
+            tempPath = await StageBookAsync(bookId, extension, ct);
+            if (tempPath is null)
+                return;
+
+            await using var file = new FileStream(tempPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var changed = false;
+            if (kind == NoteAnchors.EpubCfi)
+            {
+                using var archive = new ZipArchive(file, ZipArchiveMode.Read);
+                var resolver = new EpubAnchorResolver(archive);
+                foreach (var (note, context) in eligible)
+                    PlaceEpub(note, kind, resolver, context, ref changed);
+                return;
+            }
+
+            // Only the page the note names is read: a whole PDF takes too long
+            // for a sync request.
+            using var pdf = PdfDocument.Open(file);
+            foreach (var (note, _) in eligible)
+            {
+                var words = EpubAnchorText.Visible(TextLigatures.Expand(note.SelectedText));
+                if (words.Length > 0
+                    && ParsePage(note.SourceAnchorValue) is { } page
+                    && page <= pdf.NumberOfPages
+                    && EpubAnchorText.Visible(PdfAnchorDocument.PageText(pdf, page))
+                        .Contains(words, StringComparison.Ordinal))
+                {
+                    note.AnchorVerified = true;
+                }
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _logger.LogWarning(
+                "Could not check device note anchors for book {BookId}; exception type {ExceptionType}.",
+                bookId,
+                exception.GetType().Name);
+        }
+        finally
+        {
+            if (tempPath is not null)
+            {
+                try { File.Delete(tempPath); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+    }
+
     private enum Outcome { Verified, Reanchored, Stale }
 
     private static void Count(Outcome outcome, ref int verified, ref int reanchored, ref int stale)
@@ -199,12 +275,12 @@ public sealed class BookAnchorMaintenanceService(
         return BookFileFormat.Other;
     }
 
-    private async Task<string?> StageEpubAsync(Guid bookId, CancellationToken ct)
+    private async Task<string?> StageBookAsync(Guid bookId, string extension, CancellationToken ct)
     {
         await using var read = await storage.OpenBookFileAsync(bookId, range: null, ct);
         if (read is null)
             return null;
-        var path = _scratch.CreateFilePath("nostos-anchor-repair", ".epub");
+        var path = _scratch.CreateFilePath("nostos-anchor-repair", extension);
         try
         {
             await using (var staged = new FileStream(
@@ -284,9 +360,22 @@ public sealed class BookAnchorMaintenanceService(
         EpubAnchorResolver resolver,
         ref bool changed)
     {
+        var outcome = PlaceEpub(note, kind, resolver, default, ref changed);
+        if (outcome == Outcome.Stale)
+            changed |= MarkStale(note, kind);
+        return outcome;
+    }
+
+    /// <summary>Verifies or re-anchors one note. A stale outcome leaves the note as it was.</summary>
+    private static Outcome PlaceEpub(
+        NoteModel note,
+        string kind,
+        EpubAnchorResolver resolver,
+        AnchorContext context,
+        ref bool changed)
+    {
         if (kind != NoteAnchors.EpubCfi)
         {
-            changed |= MarkStale(note, kind);
             return Outcome.Stale;
         }
 
@@ -305,7 +394,7 @@ public sealed class BookAnchorMaintenanceService(
             }
 
             if (storedVisible.Length > 0
-                && resolver.TryFindUnique(storedVisible, out var match)
+                && resolver.TryFindUnique(storedVisible, out var match, context)
                 && match.StartPointCfi is { Length: > 0 }
                 && match.EndPointCfi is { Length: > 0 })
             {
@@ -313,7 +402,6 @@ public sealed class BookAnchorMaintenanceService(
                 return Outcome.Reanchored;
             }
 
-            changed |= MarkStale(note, kind);
             return Outcome.Stale;
         }
 
@@ -358,7 +446,7 @@ public sealed class BookAnchorMaintenanceService(
             }
         }
 
-        if (storedVisible.Length > 0 && resolver.TryFindUnique(storedVisible, out var unique))
+        if (storedVisible.Length > 0 && resolver.TryFindUnique(storedVisible, out var unique, context))
         {
             if (unique.RangeCfi is not null || !unique.SpansSpineItems)
             {
@@ -367,7 +455,6 @@ public sealed class BookAnchorMaintenanceService(
             }
         }
 
-        changed |= MarkStale(note, kind);
         return Outcome.Stale;
     }
 
@@ -524,23 +611,26 @@ public sealed class BookAnchorMaintenanceService(
             using (var document = PdfDocument.Open(source))
             {
                 for (var number = 1; number <= pageCount; number++)
-                {
-                    var page = document.GetPage(number);
-                    texts[number - 1] = BookTextNormalization.Normalize(
-                        PdfReadingOrder.Compose(
-                            page.GetWords()
-                                .Select(word => new PlacedWord(
-                                    word.Text,
-                                    word.BoundingBox.Left,
-                                    word.BoundingBox.Right,
-                                    word.BoundingBox.Bottom,
-                                    word.BoundingBox.Height))
-                                .ToList(),
-                            page.CropBox.Bounds.Left,
-                            page.CropBox.Bounds.Right));
-                }
+                    texts[number - 1] = PageText(document, number);
             }
             return new PdfAnchorDocument(pageCount, texts);
+        }
+
+        public static string PageText(PdfDocument document, int number)
+        {
+            var page = document.GetPage(number);
+            return BookTextNormalization.Normalize(
+                PdfReadingOrder.Compose(
+                    page.GetWords()
+                        .Select(word => new PlacedWord(
+                            word.Text,
+                            word.BoundingBox.Left,
+                            word.BoundingBox.Right,
+                            word.BoundingBox.Bottom,
+                            word.BoundingBox.Height))
+                        .ToList(),
+                    page.CropBox.Bounds.Left,
+                    page.CropBox.Bounds.Right));
         }
 
         public bool PageContains(int page, string storedVisible)

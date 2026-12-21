@@ -18,6 +18,7 @@ internal sealed class EpubAnchorResolver
     private readonly EpubPackage _package;
     private readonly IReadOnlyList<EpubSpineItem> _spineItems;
     private readonly Dictionary<int, EpubDocumentLayout?> _layouts = [];
+    private (string Text, List<(EpubDocumentLayout Layout, int Start)> Documents)? _wholeBook;
 
     public EpubAnchorResolver(ZipArchive archive)
     {
@@ -122,33 +123,21 @@ internal sealed class EpubAnchorResolver
     /// <summary>
     /// Finds <paramref name="storedVisible"/> across the whole book. Succeeds
     /// only when it occurs exactly once; writes the new point CFIs and, when
-    /// both ends are in one spine item, the epub.js range CFI too.
+    /// both ends are in one spine item, the epub.js range CFI too. Words that
+    /// repeat are settled by <paramref name="context"/>, the text that stood
+    /// around them, when exactly one place has it.
     /// </summary>
-    public bool TryFindUnique(string storedVisible, out EpubReanchor match)
+    public bool TryFindUnique(string storedVisible, out EpubReanchor match, AnchorContext context = default)
     {
         match = default;
         if (storedVisible.Length == 0)
             return false;
 
-        var documents = new List<(EpubDocumentLayout Layout, int Start)>();
-        var combined = new StringBuilder();
-        foreach (var item in _spineItems
-            .Where(item => !string.IsNullOrWhiteSpace(item.ResourceHref))
-            .OrderBy(item => item.RawIndex))
-        {
-            if (GetLayout(item.RawIndex) is not { VisibleText.Length: > 0 } layout)
-                continue;
-            documents.Add((layout, combined.Length));
-            combined.Append(layout.VisibleText);
-        }
-
+        var (all, documents) = _wholeBook ??= ReadWholeBook();
         if (documents.Count == 0)
             return false;
-        var all = combined.ToString();
-        var first = all.IndexOf(storedVisible, StringComparison.Ordinal);
+        var first = FindOnly(all, storedVisible, context);
         if (first < 0)
-            return false;
-        if (all.IndexOf(storedVisible, first + 1, StringComparison.Ordinal) >= 0)
             return false;
 
         var last = first + storedVisible.Length - 1;
@@ -164,12 +153,15 @@ internal sealed class EpubAnchorResolver
 
         var startRaw = startLayout.RawPositionAtVisible(startLocal);
         var endLastRaw = endLayout.RawPositionAtVisible(endLocal);
-        var endRawExclusive = endLastRaw + 1;
         if (!startLayout.TryLocateRaw(startRaw, out var startNode, out var startOffset)
-            || !endLayout.TryLocateRaw(endRawExclusive, out var endNode, out var endOffset))
+            || !endLayout.TryLocateRaw(endLastRaw, out var endNode, out var endLastOffset))
         {
             return false;
         }
+
+        // The end stays in the node of the last word. The next raw position can
+        // already be the following paragraph.
+        var endOffset = endLastOffset + 1;
 
         if (!TrySpineStep(startLayout.RawIndex, out var startSpineStep)
             || !TrySpineStep(endLayout.RawIndex, out var endSpineStep))
@@ -188,6 +180,46 @@ internal sealed class EpubAnchorResolver
 
         match = new EpubReanchor(range, startPoint, endPoint, startLayout.RawIndex != endLayout.RawIndex);
         return true;
+    }
+
+    private (string Text, List<(EpubDocumentLayout Layout, int Start)> Documents) ReadWholeBook()
+    {
+        var documents = new List<(EpubDocumentLayout Layout, int Start)>();
+        var combined = new StringBuilder();
+        foreach (var item in _spineItems
+            .Where(item => !string.IsNullOrWhiteSpace(item.ResourceHref))
+            .OrderBy(item => item.RawIndex))
+        {
+            if (GetLayout(item.RawIndex) is not { VisibleText.Length: > 0 } layout)
+                continue;
+            documents.Add((layout, combined.Length));
+            combined.Append(layout.VisibleText);
+        }
+        return (combined.ToString(), documents);
+    }
+
+    /// <summary>The one place the words stand, or -1 when there is none or no single one.</summary>
+    private static int FindOnly(string all, string words, AnchorContext context)
+    {
+        var first = all.IndexOf(words, StringComparison.Ordinal);
+        if (first < 0 || all.IndexOf(words, first + 1, StringComparison.Ordinal) < 0)
+            return first;
+        if (context.IsEmpty)
+            return -1;
+
+        var before = EpubAnchorText.Visible(context.Before);
+        var after = EpubAnchorText.Visible(context.After);
+        var only = -1;
+        for (var at = first; at >= 0; at = all.IndexOf(words, at + 1, StringComparison.Ordinal))
+        {
+            if (!all.AsSpan(0, at).EndsWith(before, StringComparison.Ordinal)
+                || !all.AsSpan(at + words.Length).StartsWith(after, StringComparison.Ordinal))
+                continue;
+            if (only >= 0)
+                return -1;
+            only = at;
+        }
+        return only;
     }
 
     /// <summary>The point CFI at the start of a range or point CFI, when valid.</summary>
@@ -560,7 +592,7 @@ internal sealed class EpubAnchorResolver
                 runs.Add(new EpubTextRun(node, start, value.Length));
                 for (var i = 0; i < value.Length; i++)
                 {
-                    if (char.IsWhiteSpace(value[i]))
+                    if (EpubAnchorText.IsInvisible(value[i]))
                         continue;
                     visible.Append(value[i]);
                     visibleRawPositions.Add(start + i);
@@ -582,7 +614,7 @@ internal sealed class EpubAnchorResolver
             var count = 0;
             for (var i = 0; i < position; i++)
             {
-                if (!char.IsWhiteSpace(RawText[i]))
+                if (!EpubAnchorText.IsInvisible(RawText[i]))
                     count++;
             }
             return count;
@@ -647,10 +679,23 @@ internal readonly record struct EpubReanchor(
     string? EndPointCfi,
     bool SpansSpineItems);
 
+/// <summary>The text around a highlight, as the app that made it saw it.</summary>
+internal readonly record struct AnchorContext(string? Before, string? After)
+{
+    public bool IsEmpty => string.IsNullOrWhiteSpace(Before) && string.IsNullOrWhiteSpace(After);
+}
+
 /// <summary>The comparison rule for stored highlight words against book text:
-/// whitespace is folding noise, every other character must match.</summary>
+/// whitespace and invisible break hints are folding noise, every other
+/// character must match.</summary>
 internal static class EpubAnchorText
 {
+    /// <summary>
+    /// Whitespace, a soft hyphen or a zero-width space. A Kobo leaves the last
+    /// two out of the words it stores, and a browser selection keeps them.
+    /// </summary>
+    public static bool IsInvisible(char ch) => char.IsWhiteSpace(ch) || ch is '\u00ad' or '\u200b';
+
     public static string Visible(string? text)
     {
         if (string.IsNullOrEmpty(text))
@@ -658,7 +703,7 @@ internal static class EpubAnchorText
         var builder = new StringBuilder(text.Length);
         foreach (var ch in text)
         {
-            if (!char.IsWhiteSpace(ch))
+            if (!IsInvisible(ch))
                 builder.Append(ch);
         }
         return builder.ToString();
