@@ -1,10 +1,10 @@
 {
-  "instructions": "Nostos is the user's own library: the books they read (EPUB, PDF, audiobooks and paper books), the highlights, notes and passages they kept from them, the topics that connect those notes, their To read list, and their drafts in the Writing Studio.\n\nRules:\n- Quote only words a Nostos tool returned. Never quote a book from memory: use `search` or `find_quote` first, and say so when Nostos has no evidence.\n- Cite every quotation and every claim about what a book or note says. Each result carries a `citation` with the book, author, year, a location when Nostos knows it, and a `url` that opens it in Nostos.\n- When you write a draft for the Writing Studio, put quotations in as the `citation.markdown` link (a `nostos:cite/` link). The Studio shows it as a live citation and exports it as a footnote. Replace the link text only with the exact words you quote.\n- `search` looks across notes, highlights, passages, topics and the text of the user's books. `fetch` reads one result in full.\n- Save a note only when the user asks you to keep something. Keep their own words; do not rewrite them unless asked.\n- Edit or delete a note, highlight or passage only when the user asks. `update_note` and `update_passage` change only what you pass and return an `undo` that puts the previous words and topics back; `delete_note` and `delete_passage` remove it after the user confirms, and answer with what was removed.\n- Add a book or change a book's details only when the user asks. `update_book` keeps a detail the book already has unless the user asked to change it (`replace: true`).\n- Books on paper have notes but no searchable text. A book that is still being indexed may return no passages yet.\n- A connection can be read-only. Then the tools that save, add, change or remove something are not in your tool list: when the user asks for one, say that this connection can only read, and that they can connect Nostos again with read and write access.",
+  "instructions": "Nostos is the user's own library: the books they read (EPUB, PDF, audiobooks and paper books), the highlights, notes and passages they kept from them, the topics that connect those notes, their To read list, and their drafts in the Writing Studio.\n\nRules:\n- Quote only words a Nostos tool returned. Never quote a book from memory: use `search` or `find_quote` first, and say so when Nostos has no evidence.\n- Cite every quotation and every claim about what a book or note says. Each result carries a `citation` with the book, author, year, a location when Nostos knows it, and a `url` that opens it in Nostos.\n- When you write a draft for the Writing Studio, put quotations in as the `citation.markdown` link (a `nostos:cite/` link). The Studio shows it as a live citation and exports it as a footnote. Replace the link text only with the exact words you quote.\n- `search` looks across notes, highlights, passages, topics and the text of the user's books. `fetch` reads one result in full.\n- Save a note only when the user asks you to keep something. Keep their own words; do not rewrite them unless asked.\n- Edit or delete a note, highlight or passage only when the user asks. `update_note` and `update_passage` change only what you pass and return an `undo` that puts the previous words and topics back; `delete_note` and `delete_passage` remove it after the user confirms, and answer with what was removed.\n- Add a book or change a book's details only when the user asks. `update_book` keeps a detail the book already has unless the user asked to change it (`replace: true`).\n- Upload a book's file only when the user asks, to a book already in the library. Replacing a file needs the user's word.\n- Books on paper have notes but no searchable text. A book that is still being indexed may return no passages yet.\n- A connection can be read-only. Then the tools that save, add, change or remove something are not in your tool list: when the user asks for one, say that this connection can only read, and that they can connect Nostos again with read and write access.",
   "tools": [
     {
       "name": "add_book",
       "title": "Add a book to the library",
-      "description": "Adds a book to the user's library from the details you give: a paper book by default, or an ebook or audiobook entry without its file. Use it only when the user asks to add a book. Nostos looks nothing else up, so pass the details you have. An `https` `coverUrl` is fetched as the book's cover; when it cannot be used the book is still added and the result says why. A book already in the library (same ISBN, or same title and author) comes back with `duplicate: true` and no second copy is made. When Nostos cannot tell, it returns `candidates` and adds nothing: ask the user, then call again with `confirmedBookId` or `forceCreate: true`. A To read entry for a book this call adds moves to the library, and its reason stays as a note on the book. An entry that was already in the library before the call stays on To read and comes back in `onToRead`.",
+      "description": "Adds a book to the user's library from the details you give: a paper book by default, or an ebook or audiobook entry without its file; call `upload_book_file` afterwards to attach the file. Use it only when the user asks to add a book. Nostos looks nothing else up, so pass the details you have. An `https` `coverUrl` is fetched as the book's cover; when it cannot be used the book is still added and the result says why. A book already in the library (same ISBN, or same title and author) comes back with `duplicate: true` and no second copy is made. When Nostos cannot tell, it returns `candidates` and adds nothing: ask the user, then call again with `confirmedBookId` or `forceCreate: true`. A To read entry for a book this call adds moves to the library, and its reason stays as a note on the book. An entry that was already in the library before the call stays on To read and comes back in `onToRead`.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -1145,6 +1145,58 @@
         },
         "required": [
           "passageId"
+        ]
+      }
+    },
+    {
+      "name": "upload_book_file",
+      "title": "Upload a book's file",
+      "description": "Uploads a book's file and attaches it to an existing ebook or audiobook in the library. Use it only when the user asks. The book must exist (its id comes from `add_book` or `list_books`) and be an ebook or audiobook entry. The file is an EPUB, PDF, plain text, MOBI, AZW3 or an audiobook file. A small file goes in one call with `data` holding the whole base64 file; a larger file goes in pieces: pass `offset` and `totalBytes`, and continue each time at the `nextOffset` from the previous result. An existing file is kept unless `replace: true` is passed, which only the user's request to replace it allows; the previous file cannot be restored.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "bookId": {
+            "description": "The book's id (from `add_book` or `list_books`). It must be an ebook or audiobook entry.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "fileName": {
+            "description": "The file's name, including its extension (.epub, .pdf, .txt, .mobi, .azw3, .mp3, .m4a or .m4b). Keep the same name for every piece.",
+            "type": "string"
+          },
+          "data": {
+            "description": "The base64 bytes of the file, or of this piece when sending in parts. At most 4 MiB decoded per call.",
+            "type": "string"
+          },
+          "offset": {
+            "description": "Byte offset where this piece starts. Omit or pass 0 for the first piece; otherwise pass the `nextOffset` from the previous result.",
+            "type": "integer",
+            "default": 0
+          },
+          "totalBytes": {
+            "description": "The whole file's size in bytes. Leave out when the whole file fits in one call. Required with `offset` greater than 0; keep it the same for every piece.",
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null
+          },
+          "replace": {
+            "description": "True to replace a file the book already has. Pass it only when the user asks to replace the file; the previous file cannot be restored.",
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "bookId",
+          "fileName",
+          "data"
         ]
       }
     }

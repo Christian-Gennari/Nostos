@@ -1370,7 +1370,7 @@ read across every `scope` claim (and the type ASP.NET's JWT handler maps it to).
 `nostos:write` (`NostosMcp.WriteScope`) also for `save_note`, `save_passage`,
 `update_note`, `update_passage`, `delete_note`, `delete_passage`,
 `create_draft`, `add_to_reading_list`, `add_book`, `update_book`,
-`set_topic_kinds` and `create_topic_kind`. A caller with no scope
+`upload_book_file`, `set_topic_kinds` and `create_topic_kind`. A caller with no scope
 claim at all counts as read-only. A tool the scopes do not cover answers with a tool error
 (`isError: true`, e.g. "This connection to Nostos is read-only, so nothing was
 saved…") and never runs; a tool without a `readOnlyHint` counts as a write.
@@ -1561,6 +1561,7 @@ so validation and limits are the same; only the result shape differs.
 | `add_to_reading_list` | creates a To read entry | `reading_list_add` |
 | `add_book` | creates a book (paper, or an ebook/audiobook without its file) | `library_create_or_match_book` |
 | `update_book` | edits a book's details | `library_edit_book_details` (MCP only) |
+| `upload_book_file` | uploads a book's file (EPUB, PDF or audiobook) in base64 pieces and attaches it | `BookUploadService` (the app's resumable upload path) |
 | `set_topic_kinds` | sets or clears the kind on up to 100 topics in one transaction | `ITopicRepository.SetTopicKindsAsync` (MCP only) |
 | `create_topic_kind` | creates one of at most 12 kinds | `ITopicRepository.CreateKindAsync` (MCP only) |
 
@@ -1638,6 +1639,23 @@ and `to`), `kept` (details it left because they had a value) and `undo` (the
 destructive because `replace` overwrites. `add_book` and `update_book` also take
 an https `coverUrl`, which Nostos downloads; an existing cover is replaced only
 by `update_book` with `replace: true`, and the old one cannot be put back.
+`upload_book_file` attaches an EPUB, PDF or audiobook file to an existing ebook
+or audiobook book (a paper book is refused). The client sends the bytes as
+base64 pieces in order: `data` is one piece, with `offset` and `totalBytes`
+(omitted `totalBytes` at offset 0 means `data` is the whole file). A small file
+goes in one call; a larger one continues at the returned `nextOffset` until the
+result says `attached` (`receiving` otherwise). A piece is at most 4 MiB decoded,
+a file at most 512 MiB, and an account may have 2 unfinished files at once
+(a third one replaces the oldest after 15 idle minutes). Unfinished bytes wait
+in the server's temp folder, readable only by Nostos, and go after 24 hours; if
+the server loses them, the next piece is told to start from offset 0. An existing file is kept
+unless `replace: true` is passed, only when the user asks to replace it; the
+previous file cannot be restored. A piece is idempotent on resend, a wrong
+offset answers with the next offset to send, and a base64, size, format, paper
+book, existing-file or in-progress-upload error changes nothing. The finished
+file runs through `BookUploadService`, so validation, enrichment, storage,
+indexing and Cloud quota are the app's own; an invalid file
+(`book_upload_invalid_file`) discards the staged bytes.
 Writes advance the library revision, so open tabs update through
 `/api/library/changes`.
 
