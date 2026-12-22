@@ -162,4 +162,10 @@
     align-items: stretch;
     flex-wrap: wrap;
   }
+
+  /* A finger needs a 44px target; the small appButton rung is 28px. */
+  .pair-page button[appButton],
+  .pair-page a[appButton] {
+    min-height: var(--control-h-touch);
+  }
 }

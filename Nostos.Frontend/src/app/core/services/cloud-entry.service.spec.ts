@@ -194,6 +194,30 @@ describe('CloudEntryService', () => {
     expect(auth.loginUrl).toHaveBeenCalledWith('/start?offer=Pro-Annual', null);
   });
 
+  it('keeps the pair code and return value through sign-in', async () => {
+    history.replaceState({}, '', '/pair?code=K7Q-4MZ&return=app');
+    capabilities.get.mockReturnValue(of(cloudCapabilities));
+    auth.getSession.mockReturnValue(of({
+      authenticated: false,
+      accountState: null,
+      account: null,
+    }));
+    auth.loginUrl.mockReturnValue(
+      '/api/auth/login?returnUrl=%2Fpair%3Fcode%3DK7Q-4MZ%26return%3Dapp',
+    );
+
+    await service.initialize();
+
+    expect(service.view().kind).toBe('signed_out');
+    expect(service.loginUrl()).toBe(
+      '/api/auth/login?returnUrl=%2Fpair%3Fcode%3DK7Q-4MZ%26return%3Dapp',
+    );
+    expect(auth.loginUrl).toHaveBeenCalledWith('/pair?code=K7Q-4MZ&return=app', null);
+
+    service.continueUrl();
+    expect(auth.loginUrl).toHaveBeenLastCalledWith('/pair?code=K7Q-4MZ&return=app', null);
+  });
+
   it('preserves a raw start offer through authentication without trusting it as checkout state', async () => {
     history.replaceState({}, '', '/start?offer=Pro-Annual');
     capabilities.get.mockReturnValue(of(cloudCapabilities));

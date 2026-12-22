@@ -15,14 +15,31 @@
         <nostos-icon name="check-circle" [size]="32" weight="light" aria-hidden="true" />
         <p class="pair-device-name">{{ done.deviceName }}</p>
         <p class="pair-done-copy">
-          can sync with Nostos now. The device finishes pairing on its own in a few seconds; you can
-          close this page.
+          @if (returnLink()) {
+            can sync with Nostos now. Return to the app to finish pairing, or close this page.
+          } @else {
+            can sync with Nostos now. The device finishes pairing on its own in a few seconds; you can
+            close this page.
+          }
         </p>
         <div class="pair-actions">
+          @if (returnLink(); as appUrl) {
+            <a appButton variant="primary" size="sm" [href]="appUrl" data-testid="pair-return-app">
+              {{ returnLabel }}
+            </a>
+          }
           <button type="button" appButton variant="secondary" size="sm" (click)="startOver()" data-testid="pair-again">
             Pair another device
           </button>
-          <a appButton variant="primary" size="sm" routerLink="/library" data-testid="pair-library">Go to the Library</a>
+          <a
+            appButton
+            [variant]="returnLink() ? 'secondary' : 'primary'"
+            size="sm"
+            routerLink="/library"
+            data-testid="pair-library"
+          >
+            Go to the Library
+          </a>
         </div>
       </div>
     } @else if (device(); as found) {
@@ -113,6 +130,13 @@
         <p appNotice tone="neutral" class="pair-notice" role="status" data-testid="pair-denied">
           That device was not paired. It will stop waiting shortly.
         </p>
+        @if (returnLink(); as appUrl) {
+          <div class="pair-actions">
+            <a appButton variant="primary" size="sm" [href]="appUrl" data-testid="pair-return-app">
+              {{ returnLabel }}
+            </a>
+          </div>
+        }
       }
 
       @if (error(); as message) {
