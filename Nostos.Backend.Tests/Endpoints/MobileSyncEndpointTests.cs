@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
@@ -107,7 +108,7 @@ public sealed class MobileSyncEndpointTests : IClassFixture<LibraryEndpointFacto
         body.GetProperty("features").EnumerateArray().Select(f => f.GetString())
             .Should().Equal(
                 "pairing", "topics", "annotations", "progress", "files", "thumbnails",
-                "library", "collections");
+                "library", "collections", "account");
     }
 
     [Fact]
@@ -188,6 +189,7 @@ public sealed class MobileSyncEndpointTests : IClassFixture<LibraryEndpointFacto
                 await client.GetAsync("/mobile/v1/library/revision"),
                 await client.GetAsync("/mobile/v1/library"),
                 await client.GetAsync("/mobile/v1/collections"),
+                await client.GetAsync("/mobile/v1/account"),
             };
             foreach (var response in refusals)
             {
@@ -204,6 +206,7 @@ public sealed class MobileSyncEndpointTests : IClassFixture<LibraryEndpointFacto
         (await mobile.GetAsync("/mobile/v1/library/revision")).StatusCode.Should().Be(HttpStatusCode.OK);
         (await mobile.GetAsync("/mobile/v1/library")).StatusCode.Should().Be(HttpStatusCode.OK);
         (await mobile.GetAsync("/mobile/v1/collections")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await mobile.GetAsync("/mobile/v1/account")).StatusCode.Should().Be(HttpStatusCode.OK);
         (await carrel.GetAsync("/carrel/v1/files")).StatusCode.Should().Be(HttpStatusCode.OK);
         (await ruelle.GetAsync("/ruelle/v1/library")).StatusCode.Should().Be(HttpStatusCode.OK);
     }
@@ -490,6 +493,66 @@ public sealed class MobileSyncEndpointTests : IClassFixture<LibraryEndpointFacto
     }
 
     [Fact]
+    public async Task Account_id_is_stable_for_the_same_owner_and_never_shows_the_owner_key()
+    {
+        var anonymous = await Client.GetAsync("/mobile/v1/account");
+        anonymous.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        anonymous.Headers.CacheControl?.NoStore.Should().BeTrue();
+
+        var authed = AuthedClient(await PairMobileDeviceAsync("Account Phone A"));
+        var first = await authed.GetAsync("/mobile/v1/account");
+        first.StatusCode.Should().Be(HttpStatusCode.OK);
+        first.Headers.CacheControl?.NoStore.Should().BeTrue();
+
+        var firstBody = await first.Content.ReadAsStringAsync();
+        firstBody.Should().NotContain("selfhosted");
+        var firstJson = JsonDocument.Parse(firstBody).RootElement.Clone();
+        firstJson.EnumerateObject().Select(p => p.Name).Should().Equal("account");
+        var firstId = firstJson.GetProperty("account").GetString()!;
+        firstId.Should().Be(ExpectedAccountId("selfhosted"));
+        firstId.Should().MatchRegex("^[A-Za-z0-9_-]{43}$");
+
+        var second = await authed.GetFromJsonAsync<JsonElement>("/mobile/v1/account");
+        second.GetProperty("account").GetString().Should().Be(firstId);
+
+        var otherDevice = AuthedClient(await PairMobileDeviceAsync("Account Phone B"));
+        var pairedAgain = await otherDevice.GetFromJsonAsync<JsonElement>("/mobile/v1/account");
+        pairedAgain.GetProperty("account").GetString().Should().Be(firstId);
+
+        var carrel = AuthedClient(await PairCarrelDeviceAsync("Account Laptop"));
+        var refused = await carrel.GetAsync("/mobile/v1/account");
+        refused.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        refused.Headers.CacheControl?.NoStore.Should().BeTrue();
+        var refusedBody = await refused.Content.ReadFromJsonAsync<JsonElement>();
+        refusedBody.GetProperty("error").GetString().Should().Be("forbidden");
+    }
+
+    [Fact]
+    public async Task Different_owner_keys_give_different_account_ids()
+    {
+        var ownerA = $"owner-{Guid.NewGuid():N}";
+        var ownerB = $"owner-{Guid.NewGuid():N}";
+        var clientA = AuthedClient(SeedMobileDevice("Account Owner A", ownerA));
+        var clientB = AuthedClient(SeedMobileDevice("Account Owner B", ownerB));
+
+        var responseA = await clientA.GetAsync("/mobile/v1/account");
+        responseA.StatusCode.Should().Be(HttpStatusCode.OK);
+        var bodyA = await responseA.Content.ReadAsStringAsync();
+        bodyA.Should().NotContain(ownerA);
+        var idA = JsonDocument.Parse(bodyA).RootElement.GetProperty("account").GetString()!;
+
+        var responseB = await clientB.GetAsync("/mobile/v1/account");
+        responseB.StatusCode.Should().Be(HttpStatusCode.OK);
+        var bodyB = await responseB.Content.ReadAsStringAsync();
+        bodyB.Should().NotContain(ownerB);
+        var idB = JsonDocument.Parse(bodyB).RootElement.GetProperty("account").GetString()!;
+
+        idA.Should().Be(ExpectedAccountId(ownerA));
+        idB.Should().Be(ExpectedAccountId(ownerB));
+        idA.Should().NotBe(idB);
+    }
+
+    [Fact]
     public async Task Unknown_mobile_paths_return_404_not_the_spa_shell()
     {
         var token = await PairMobileDeviceAsync("Unknown Path Phone");
@@ -572,6 +635,30 @@ public sealed class MobileSyncEndpointTests : IClassFixture<LibraryEndpointFacto
         var poll = await Client.GetFromJsonAsync<JsonElement>($"/ruelle/v1/pair/{pairId}");
         poll.GetProperty("status").GetString().Should().Be("approved");
         return poll.GetProperty("token").GetString()!;
+    }
+
+    private static string ExpectedAccountId(string ownerKey)
+    {
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"nostos:mobile-account:v1:{ownerKey}"));
+        return Convert.ToBase64String(hash).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+    }
+
+    private string SeedMobileDevice(string name, string ownerKey)
+    {
+        var token = CarrelTokens.Create();
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+        db.CarrelDevices.Add(new CarrelDeviceModel
+        {
+            Id = Guid.NewGuid(),
+            OwnerKey = ownerKey,
+            Name = name,
+            PublicKey = $"mobile:{Guid.NewGuid():N}{Guid.NewGuid():N}",
+            TokenHash = CarrelTokens.Hash(token),
+            CreatedAtUtc = DateTime.UtcNow,
+        });
+        db.SaveChanges();
+        return token;
     }
 
     private string SeedUnprefixedDevice(string name)
