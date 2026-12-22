@@ -13,6 +13,13 @@ import { InputDirective } from '../ui/form-control/form-control.directive';
 import { NostosIconComponent } from '../ui/icon/nostos-icon.component';
 import { NoticeComponent } from '../ui/notice/notice.component';
 import { NostosDatePipe } from '../ui/pipes/nostos-date.pipe';
+import {
+  PAIRED_APP_DENIED_URL,
+  PAIRED_APP_URL,
+  RETURN_TO_APP_LABEL,
+  RETURN_TO_APP_PARAM,
+  isReturnToApp,
+} from './pair-return';
 
 /** What the page says when a code names no waiting device. */
 export const NO_WAITING_DEVICE =
@@ -26,6 +33,9 @@ export const CODE_ENDED = 'That code has expired. Start pairing again from the d
  * from the device's screen is approved. The device shows a code and waits; the
  * person finds it here, sees which device it is, and approves or denies it.
  * Opening the QR link (`/pair?code=K7Q-4MZ`) looks the code up straight away.
+ * A paired phone opened in its own browser can add `return=app`: after the
+ * person approves or denies it, the page offers the fixed link back to the
+ * device's app. The code only looks the device up; approval always needs a tap.
  */
 @Component({
   selector: 'app-pair-page',
@@ -58,6 +68,11 @@ export class PairPage implements OnInit {
   readonly denied = signal(false);
   readonly error = signal<string | null>(null);
   readonly busy = signal<'find' | 'approve' | 'deny' | null>(null);
+  /** True only when the link carried the fixed `return=app` value. */
+  readonly returnToApp = signal(false);
+  /** The fixed app link to offer after approving or denying, when it applies. */
+  readonly returnLink = signal<string | null>(null);
+  readonly returnLabel = RETURN_TO_APP_LABEL;
 
   readonly canFind = computed(() => isCompletePairingCode(this.code()) && this.busy() === null);
 
@@ -80,7 +95,9 @@ export class PairPage implements OnInit {
   }
 
   ngOnInit(): void {
-    const prefill = this.route.snapshot.queryParamMap.get('code');
+    const query = this.route.snapshot.queryParamMap;
+    this.returnToApp.set(isReturnToApp(query.get(RETURN_TO_APP_PARAM)));
+    const prefill = query.get('code');
     if (!prefill) return;
     this.code.set(formatPairingCode(prefill));
     if (this.canFind()) this.find();
@@ -95,6 +112,7 @@ export class PairPage implements OnInit {
     this.error.set(null);
     this.device.set(null);
     this.denied.set(false);
+    this.returnLink.set(null);
     if (this.canFind()) this.find();
   }
 
@@ -104,6 +122,7 @@ export class PairPage implements OnInit {
     this.busy.set('find');
     this.error.set(null);
     this.denied.set(false);
+    this.returnLink.set(null);
     this.carrel.findPending(code).subscribe({
       next: (device) => {
         this.busy.set(null);
@@ -112,6 +131,7 @@ export class PairPage implements OnInit {
       error: (error: HttpErrorResponse) => {
         this.busy.set(null);
         this.device.set(null);
+        this.returnLink.set(null);
         this.error.set(
           error.status === 404
             ? NO_WAITING_DEVICE
@@ -124,6 +144,7 @@ export class PairPage implements OnInit {
   approve(): void {
     const device = this.device();
     if (!device || this.busy()) return;
+    const returnToApp = this.shouldReturnToApp(device);
     this.busy.set('approve');
     this.error.set(null);
     this.carrel.approve(device.code).subscribe({
@@ -131,11 +152,16 @@ export class PairPage implements OnInit {
         this.busy.set(null);
         this.device.set(null);
         this.approved.set(approved);
+        if (returnToApp) {
+          this.returnLink.set(PAIRED_APP_URL);
+          this.openPairedApp(PAIRED_APP_URL);
+        }
         this.toast.success(`${approved.deviceName} can sync with Nostos`);
       },
       error: (error: HttpErrorResponse) => {
         this.busy.set(null);
         this.device.set(null);
+        this.returnLink.set(null);
         this.error.set(error.status === 404 ? CODE_ENDED : 'Could not approve that device. Try again.');
       },
     });
@@ -144,20 +170,30 @@ export class PairPage implements OnInit {
   deny(): void {
     const device = this.device();
     if (!device || this.busy()) return;
+    const returnToApp = this.shouldReturnToApp(device);
     this.busy.set('deny');
     this.error.set(null);
     this.carrel.deny(device.code).subscribe({
-      next: () => this.afterDeny(),
+      next: () => this.afterDeny(returnToApp),
       // Gone already is the same answer as denied.
       error: (error: HttpErrorResponse) => {
         if (error.status === 404) {
-          this.afterDeny();
+          this.afterDeny(returnToApp);
           return;
         }
         this.busy.set(null);
         this.error.set('Could not deny that device. Try again.');
       },
     });
+  }
+
+  /** Tries the fixed app link once; the button stays as the fallback. */
+  openPairedApp(url: string): void {
+    try {
+      globalThis.location.assign(url);
+    } catch {
+      // A browser that refuses the custom scheme leaves the visible button.
+    }
   }
 
   /** Back to the code field, for the next device. */
@@ -168,13 +204,19 @@ export class PairPage implements OnInit {
     this.denied.set(false);
     this.error.set(null);
     this.busy.set(null);
+    this.returnLink.set(null);
   }
 
-  private afterDeny(): void {
+  private shouldReturnToApp(device: CarrelPendingPairing): boolean {
+    return this.returnToApp() && this.deviceCompanion(device) === 'mobile';
+  }
+
+  private afterDeny(returnToApp: boolean): void {
     const name = this.device()?.deviceName;
     this.busy.set(null);
     this.device.set(null);
     this.denied.set(true);
+    this.returnLink.set(returnToApp ? PAIRED_APP_DENIED_URL : null);
     if (name) this.toast.success(`${name} was not paired`);
   }
 }

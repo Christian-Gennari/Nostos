@@ -217,6 +217,12 @@ describe('CloudAuthService', () => {
     );
   });
 
+  it('keeps the pair code and return value in a local login return URL', () => {
+    expect(service.loginUrl('/pair?code=K7Q-4MZ&return=app')).toBe(
+      '/api/auth/login?returnUrl=%2Fpair%3Fcode%3DK7Q-4MZ%26return%3Dapp',
+    );
+  });
+
   it('preserves the selected Cloud offer inside a local auth return URL', () => {
     expect(service.loginUrl('/start', 'pro-annual')).toBe(
       '/api/auth/login?returnUrl=%2Fstart%3Foffer%3Dpro-annual',

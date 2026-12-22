@@ -14,6 +14,13 @@ const device: CarrelPendingPairing = {
   expiresAt: '2026-11-12T09:30:00Z',
 };
 
+const mobileDevice: CarrelPendingPairing = {
+  code: 'M7Q-4MZ',
+  deviceName: 'Pixel 10',
+  expiresAt: '2026-11-12T09:30:00Z',
+  companion: 'mobile',
+};
+
 const approver = {
   findPending: vi.fn(() => of(device)),
   approve: vi.fn(() => of({ deviceId: 'd1', deviceName: 'X250' } as CarrelPairingApproved)),
@@ -226,6 +233,186 @@ describe('PairPage from a QR link', () => {
     const name = fixture.nativeElement.querySelector('[data-testid="pair-device-name"]');
     expect(name?.textContent).toContain('X250');
   });
+});
+
+describe('PairPage with return=app', () => {
+  let fixture: ComponentFixture<PairPage>;
+  let component: PairPage;
+
+  const el = (testId: string) =>
+    fixture.nativeElement.querySelector(`[data-testid="${testId}"]`) as HTMLElement | null;
+  const text = (testId: string) => el(testId)?.textContent?.replace(/\s+/g, ' ').trim();
+  const settle = async () => {
+    await fixture.whenStable();
+    fixture.detectChanges();
+  };
+  const typeCode = (value: string) => {
+    const input = el('pair-code') as HTMLInputElement;
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+  };
+
+  async function open(
+    query: Record<string, string>,
+    pending: CarrelPendingPairing = mobileDevice,
+  ): Promise<void> {
+    vi.clearAllMocks();
+    approver.findPending.mockReturnValue(of(pending));
+    approver.approve.mockReturnValue(
+      of({
+        deviceId: 'd1',
+        deviceName: pending.deviceName,
+        companion: pending.companion,
+      } as CarrelPairingApproved),
+    );
+    approver.deny.mockReturnValue(of(undefined as void));
+    fixture = await configurePage(query);
+    component = fixture.componentInstance;
+    await settle();
+  }
+
+  afterEach(() => fixture?.destroy());
+
+  it('only looks a code up from the link and never approves without a tap', async () => {
+    await open({ code: 'M7Q-4MZ', return: 'app' });
+
+    expect(approver.findPending).toHaveBeenCalledWith('M7Q-4MZ');
+    expect(approver.approve).not.toHaveBeenCalled();
+    expect(component.approved()).toBeNull();
+    expect(el('pair-device')).not.toBeNull();
+    expect(el('pair-return-app')).toBeNull();
+
+    await settle();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(approver.approve).not.toHaveBeenCalled();
+  });
+
+  it('offers the fixed link back after approving a paired phone and opens it once', async () => {
+    await open({ code: 'M7Q-4MZ', return: 'app' });
+    const openApp = vi.spyOn(component, 'openPairedApp').mockImplementation(() => {});
+
+    (el('pair-approve') as HTMLButtonElement).click();
+    await settle();
+
+    expect(approver.approve).toHaveBeenCalledTimes(1);
+    expect(approver.approve).toHaveBeenCalledWith('M7Q-4MZ');
+    const link = el('pair-return-app') as HTMLAnchorElement;
+    expect(link).not.toBeNull();
+    expect(link.tagName).toBe('A');
+    expect(link.textContent?.trim()).toBe('Return to the app');
+    expect(link.getAttribute('href')).toBe('nostos://paired');
+    expect(link.getAttribute('href')).not.toContain('M7Q');
+    expect(link.getAttribute('href')).not.toContain('d1');
+    expect(text('pair-approved')).toContain('Return to the app');
+    expect(text('pair-approved')).toContain('finish pairing');
+    expect(openApp).toHaveBeenCalledTimes(1);
+    expect(openApp).toHaveBeenCalledWith('nostos://paired');
+
+    await settle();
+    expect(openApp).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers the denied link after denying a paired phone, without opening it by itself', async () => {
+    await open({ code: 'M7Q-4MZ', return: 'app' });
+    const openApp = vi.spyOn(component, 'openPairedApp').mockImplementation(() => {});
+
+    (el('pair-deny') as HTMLButtonElement).click();
+    await settle();
+
+    expect(approver.deny).toHaveBeenCalledWith('M7Q-4MZ');
+    const link = el('pair-return-app') as HTMLAnchorElement;
+    expect(link).not.toBeNull();
+    expect(link.textContent?.trim()).toBe('Return to the app');
+    expect(link.getAttribute('href')).toBe('nostos://paired?denied=1');
+    expect(link.getAttribute('href')).not.toContain('M7Q');
+    expect(openApp).not.toHaveBeenCalled();
+  });
+
+  it('applies return=app when the code is typed on the page', async () => {
+    await open({ return: 'app' });
+    const openApp = vi.spyOn(component, 'openPairedApp').mockImplementation(() => {});
+    typeCode('m7q4mz');
+    await settle();
+
+    (el('pair-approve') as HTMLButtonElement).click();
+    await settle();
+
+    expect((el('pair-return-app') as HTMLAnchorElement)?.getAttribute('href')).toBe(
+      'nostos://paired',
+    );
+    expect(openApp).toHaveBeenCalledWith('nostos://paired');
+  });
+
+  it.each([
+    'https://evil.example',
+    '//evil.example',
+    'paired',
+    'APP',
+    '',
+  ])('ignores return=%s and keeps the approved page as before', async (value) => {
+    await open({ code: 'M7Q-4MZ', return: value });
+    const openApp = vi.spyOn(component, 'openPairedApp').mockImplementation(() => {});
+
+    (el('pair-approve') as HTMLButtonElement).click();
+    await settle();
+
+    expect(el('pair-return-app')).toBeNull();
+    expect(text('pair-approved')).toContain('The device finishes pairing on its own');
+    expect(openApp).not.toHaveBeenCalled();
+  });
+
+  it('keeps the mobile page as before without return=app', async () => {
+    await open({ code: 'M7Q-4MZ' });
+    const openApp = vi.spyOn(component, 'openPairedApp').mockImplementation(() => {});
+
+    (el('pair-approve') as HTMLButtonElement).click();
+    await settle();
+
+    expect(el('pair-return-app')).toBeNull();
+    expect(text('pair-approved')).toContain('The device finishes pairing on its own');
+    expect(openApp).not.toHaveBeenCalled();
+  });
+
+  it.each(['carrel', 'ruelle'] as const)(
+    'does not offer the return link after approving a %s device even with return=app',
+    async (companion) => {
+      const other: CarrelPendingPairing = {
+        ...device,
+        deviceName: companion === 'ruelle' ? 'Kobo Clara BW' : 'X250',
+        companion,
+      };
+      await open({ code: 'K7Q-4MZ', return: 'app' }, other);
+      const openApp = vi.spyOn(component, 'openPairedApp').mockImplementation(() => {});
+
+      (el('pair-approve') as HTMLButtonElement).click();
+      await settle();
+
+      expect(el('pair-return-app')).toBeNull();
+      expect(text('pair-approved')).toContain('The device finishes pairing on its own');
+      expect(openApp).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['carrel', 'ruelle'] as const)(
+    'does not offer the return link after denying a %s device even with return=app',
+    async (companion) => {
+      const other: CarrelPendingPairing = {
+        ...device,
+        deviceName: companion === 'ruelle' ? 'Kobo Clara BW' : 'X250',
+        companion,
+      };
+      await open({ code: 'K7Q-4MZ', return: 'app' }, other);
+      const openApp = vi.spyOn(component, 'openPairedApp').mockImplementation(() => {});
+
+      (el('pair-deny') as HTMLButtonElement).click();
+      await settle();
+
+      expect(el('pair-return-app')).toBeNull();
+      expect(el('pair-denied')).not.toBeNull();
+      expect(openApp).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('formatPairingCode', () => {
