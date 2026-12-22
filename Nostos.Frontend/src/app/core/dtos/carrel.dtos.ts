@@ -6,7 +6,7 @@
  * signed-in web app's pairing approval and Settings → Companions surfaces.
  */
 
-export type CompanionKind = 'carrel' | 'ruelle';
+export type CompanionKind = 'carrel' | 'ruelle' | 'mobile';
 
 export interface CarrelPendingPairing {
   readonly code: string;
@@ -42,6 +42,7 @@ export function resolveCompanionKind(
   deviceName?: string | null,
 ): CompanionKind {
   if (companion === 'ruelle') return 'ruelle';
+  if (companion === 'mobile') return 'mobile';
   if (companion === 'carrel') return 'carrel';
   if (deviceName && /(ruelle|kobo)/i.test(deviceName)) return 'ruelle';
   return 'carrel';

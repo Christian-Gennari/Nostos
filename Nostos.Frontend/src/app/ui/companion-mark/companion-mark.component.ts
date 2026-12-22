@@ -5,18 +5,23 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 
 import type { CompanionKind } from '../../core/dtos/carrel.dtos';
+import { NostosIconComponent } from '../icon/nostos-icon.component';
 
 /**
  * Official rounded-square brand tile for Nostos companions (Carrel terracotta
- * mark, Ruelle bookcloth indigo mark). Drawn from the same 1024×1024 rx=205
- * family geometry as `nostos-brand-lockup`.
+ * mark, Ruelle bookcloth indigo mark), or the phone glyph for a paired phone.
+ * The tiles follow the same 1024×1024 rx=205 family geometry as
+ * `nostos-brand-lockup`.
  */
 @Component({
   selector: 'app-companion-mark',
   standalone: true,
+  imports: [NostosIconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    @if (companion() === 'ruelle') {
+    @if (companion() === 'mobile') {
+      <nostos-icon name="device-mobile" [size]="size()" [label]="ariaLabel()" />
+    } @else if (companion() === 'ruelle') {
       <svg
         class="mark"
         [attr.width]="size()"
@@ -71,6 +76,10 @@ export class CompanionMarkComponent {
   readonly size = input<number>(32);
 
   protected readonly ariaLabel = computed(() =>
-    this.companion() === 'ruelle' ? 'Ruelle' : 'Carrel',
+    this.companion() === 'ruelle'
+      ? 'Ruelle'
+      : this.companion() === 'mobile'
+        ? 'Phone'
+        : 'Carrel',
   );
 }

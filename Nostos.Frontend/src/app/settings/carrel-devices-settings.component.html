@@ -11,9 +11,9 @@
         <span class="label-text">Server address</span>
         <span class="label-desc">
           @if (isCloud()) {
-            Enter this address on your Carrel laptop or Ruelle e-reader when starting a pairing.
+            Enter this address on your Carrel laptop, Ruelle e-reader or phone when starting a pairing.
           } @else {
-            Enter this address on your Carrel laptop or Ruelle e-reader so it knows where to reach this server.
+            Enter this address on your Carrel laptop, Ruelle e-reader or phone so it knows where to reach this server.
           }
         </span>
       </div>
@@ -191,7 +191,7 @@
     } @else if (devices(); as list) {
       @if (list.length === 0) {
         <p class="device-empty" data-testid="carrel-devices-empty">
-          No devices paired yet. Start pairing on a Carrel writing laptop or a Ruelle e-reader, then enter the code above.
+          No devices paired yet. Start pairing on a Carrel writing laptop, a Ruelle e-reader or a phone, then enter the code above.
         </p>
       } @else {
         <div class="device-list" data-testid="carrel-devices-list">

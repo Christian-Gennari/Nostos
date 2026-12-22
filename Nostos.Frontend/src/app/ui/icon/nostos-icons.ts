@@ -128,6 +128,7 @@ import copy from '@phosphor-icons/core/regular/copy.svg';
 import cornersIn from '@phosphor-icons/core/regular/corners-in.svg';
 import cornersOut from '@phosphor-icons/core/regular/corners-out.svg';
 import crosshair from '@phosphor-icons/core/regular/crosshair.svg';
+import deviceMobile from '@phosphor-icons/core/regular/device-mobile.svg';
 import dotsThree from '@phosphor-icons/core/regular/dots-three.svg';
 import downloadSimple from '@phosphor-icons/core/regular/download-simple.svg';
 import fileText from '@phosphor-icons/core/regular/file-text.svg';
@@ -325,6 +326,7 @@ export const NOSTOS_ICONS = {
   'user': { regular: user, },
   'seal-check': { regular: sealCheck, },
   'credit-card': { regular: creditCard, },
+  'device-mobile': { regular: deviceMobile, },
   'sign-out': { regular: signOut, },
   'arrow-up-right': { regular: arrowUpRight, },
   'user-sound': { regular: userSound, },
