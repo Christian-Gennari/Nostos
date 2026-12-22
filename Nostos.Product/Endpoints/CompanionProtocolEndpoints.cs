@@ -164,14 +164,7 @@ internal static class CompanionProtocolEndpoints
                 if (!await sync.OwnerHasBookAsync(OwnerOf(http), id, ct))
                     return NotFound("book not found");
 
-                return await StoredAssetHttpResult.CreateAsync(
-                    http,
-                    token => storage.GetBookCoverInfoAsync(id, token),
-                    (_, token) => storage.OpenBookCoverAsync(id, token),
-                    attachment: false,
-                    enableRanges: false,
-                    cacheControl: "no-store",
-                    ct);
+                return await FullCoverAsync(id, http, storage, ct);
             });
             return;
         }
@@ -191,16 +184,7 @@ internal static class CompanionProtocolEndpoints
                 return NotFound("book not found");
 
             if (width is null)
-            {
-                return await StoredAssetHttpResult.CreateAsync(
-                    http,
-                    token => storage.GetBookCoverInfoAsync(id, token),
-                    (_, token) => storage.OpenBookCoverAsync(id, token),
-                    attachment: false,
-                    enableRanges: false,
-                    cacheControl: "no-store",
-                    ct);
-            }
+                return await FullCoverAsync(id, http, storage, ct);
 
             var safeWidth = width.Value;
             return await StoredAssetHttpResult.CreateAsync(
@@ -213,6 +197,20 @@ internal static class CompanionProtocolEndpoints
                 ct);
         });
     }
+
+    private static Task<IResult> FullCoverAsync(
+        Guid id,
+        HttpContext http,
+        IBookAssetStorage storage,
+        CancellationToken ct) =>
+        StoredAssetHttpResult.CreateAsync(
+            http,
+            token => storage.GetBookCoverInfoAsync(id, token),
+            (_, token) => storage.OpenBookCoverAsync(id, token),
+            attachment: false,
+            enableRanges: false,
+            cacheControl: "no-store",
+            ct);
 
     internal static void MapSyncRoutes(this RouteGroupBuilder group)
     {
