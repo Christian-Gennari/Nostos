@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json.Serialization;
+using Microsoft.Net.Http.Headers;
 using Nostos.Backend.Services.Carrel;
 using Nostos.Backend.Services.Mobile;
 using Nostos.Backend.Services.Ruelle;
@@ -16,6 +17,8 @@ public static class MobileProtocolEndpoints
     public const string Route = "/mobile/v1";
 
     public const string ProtocolVersion = "1";
+
+    public const string RevisionHeaderName = "X-Nostos-Revision";
 
     private static readonly string[] Features =
     [
@@ -73,7 +76,12 @@ public static class MobileProtocolEndpoints
     /// <c>GET /mobile/v1/library</c> in order and removes books that are missing
     /// from its local copy only if the first page and the last page reported the
     /// same <c>revision</c>. A book added or changed between two pages moves the
-    /// revision, so the phone keeps the books it already had.
+    /// revision, so the phone keeps the books it already had. Library pages and
+    /// <c>GET /mobile/v1/collections</c> carry a strong <c>ETag</c> over their
+    /// content only, never over the revision, and a matching
+    /// <c>If-None-Match</c> answers 304 without a body. Both 200 and 304 carry
+    /// <c>X-Nostos-Revision</c> with the current revision and keep
+    /// <c>Cache-Control: no-store</c>; the client handles the tags itself.
     /// </summary>
     private static void MapLibraryRoutes(RouteGroupBuilder group)
     {
@@ -115,7 +123,11 @@ public static class MobileProtocolEndpoints
                 afterId,
                 pageLimit,
                 ct);
-            return Results.Ok(page);
+            return SnapshotResponse(
+                http,
+                page,
+                page.Revision,
+                MobileLibraryEtag.ForLibraryPage(page));
         });
 
         group.MapGet("/collections", async (
@@ -126,8 +138,45 @@ public static class MobileProtocolEndpoints
             var response = await library.ListCollectionsAsync(
                 CompanionProtocolEndpoints.OwnerOf(http),
                 ct);
-            return Results.Ok(response);
+            return SnapshotResponse(
+                http,
+                response,
+                response.Revision,
+                MobileLibraryEtag.ForCollections(response));
         });
+    }
+
+    private static IResult SnapshotResponse<T>(
+        HttpContext http,
+        T body,
+        string revision,
+        EntityTagHeaderValue entityTag)
+    {
+        http.Response.Headers.ETag = entityTag.ToString();
+        http.Response.Headers[RevisionHeaderName] = revision;
+        return MatchesIfNoneMatch(http.Request, entityTag)
+            ? Results.StatusCode(StatusCodes.Status304NotModified)
+            : Results.Json(body);
+    }
+
+    private static bool MatchesIfNoneMatch(
+        HttpRequest request,
+        EntityTagHeaderValue entityTag)
+    {
+        var candidates = request.GetTypedHeaders().IfNoneMatch;
+        if (candidates is null || candidates.Count == 0)
+            return false;
+
+        foreach (var candidate in candidates)
+        {
+            if (candidate.Equals(EntityTagHeaderValue.Any)
+                || candidate.Compare(entityTag, useStrongComparison: false))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static string ResolveServerVersion() =>

@@ -45,9 +45,6 @@ public sealed record MobileLibraryBookDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? Format,
     [property: JsonPropertyName("has_file")] bool HasFile,
-    [property: JsonPropertyName("file_size")]
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    long? FileSize,
     [property: JsonPropertyName("cover_version")]
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? CoverVersion,

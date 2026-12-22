@@ -3,8 +3,11 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Nostos.Backend.Data;
 using Nostos.Backend.Data.Models;
 using Nostos.Backend.Services;
@@ -238,7 +241,7 @@ public sealed class MobileLibraryEndpointTests : IClassFixture<LibraryEndpointFa
         ebookEntry.GetProperty("description").GetString().Should().Be("A blurb");
         ebookEntry.GetProperty("format").GetString().Should().Be("epub");
         ebookEntry.GetProperty("has_file").GetBoolean().Should().BeTrue();
-        ebookEntry.GetProperty("file_size").GetInt64().Should().Be(payload.Length);
+        ebookEntry.TryGetProperty("file_size", out _).Should().BeFalse();
         ebookEntry.TryGetProperty("file_version", out _).Should().BeFalse();
         ebookEntry.GetProperty("cover_version").GetString().Should().NotBeNullOrWhiteSpace();
         ebookEntry.GetProperty("collection_ids").EnumerateArray()
@@ -252,7 +255,7 @@ public sealed class MobileLibraryEndpointTests : IClassFixture<LibraryEndpointFa
         ebookEntry.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(
             "id", "work_id", "type", "title", "author", "subtitle", "series",
             "volume", "language", "published", "description", "format", "has_file",
-            "file_size", "cover_version", "collection_ids", "rating", "favourite",
+            "cover_version", "collection_ids", "rating", "favourite",
             "reading_status", "progress_percent", "location", "last_read_at");
 
         var audioEntry = books.Single(b => b.GetProperty("id").GetString() == audio.Id.ToString("D"));
@@ -277,6 +280,315 @@ public sealed class MobileLibraryEndpointTests : IClassFixture<LibraryEndpointFa
         physicalEntry.GetProperty("finished_at").GetString().Should().Be("2026-12-03T11:30:00Z");
         physicalEntry.TryGetProperty("format", out _).Should().BeFalse();
         physicalEntry.TryGetProperty("file_size", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_progress_change_in_one_of_250_books_changes_the_etag_of_exactly_one_page()
+    {
+        var authed = AuthedClient(await PairMobileDeviceAsync("ETag Phone"));
+        await SeedBooksAsync(250);
+
+        var before = new List<(string? Next, string ETag, string Revision, List<string> Ids)>();
+        var next = (string?)null;
+        string? firstRevision = null;
+        for (var guard = 0; guard < 10; guard++)
+        {
+            var url = next is null
+                ? "/mobile/v1/library?limit=100"
+                : $"/mobile/v1/library?limit=100&after={Uri.EscapeDataString(next)}";
+            var response = await authed.GetAsync(url);
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            response.Headers.ETag.Should().NotBeNull();
+            response.Headers.ETag!.IsWeak.Should().BeFalse();
+            response.Headers.ETag!.ToString().Trim('"').Should().MatchRegex("^[A-Za-z0-9_-]{43}$");
+            var revision = RevisionHeader(response);
+            firstRevision ??= revision;
+            revision.Should().Be(firstRevision);
+            response.Headers.CacheControl?.NoStore.Should().BeTrue();
+
+            var page = await response.Content.ReadFromJsonAsync<JsonElement>();
+            page.GetProperty("revision").GetString().Should().Be(revision);
+            var ids = page.GetProperty("books").EnumerateArray()
+                .Select(book => book.GetProperty("id").GetString()!)
+                .ToList();
+            next = page.GetProperty("next").GetString();
+            before.Add((next, response.Headers.ETag!.ToString(), revision, ids));
+            if (next is null)
+                break;
+        }
+
+        before.Should().HaveCount(3);
+        var changedBookId = before[0].Ids[0];
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+            var row = await db.Books.SingleAsync(book => book.Id == Guid.Parse(changedBookId));
+            row.Progress.ProgressPercent = 10;
+            row.Progress.LastLocation = "epubcfi(/6/2!/4/2)";
+            row.Progress.LastReadAt = new DateTime(2026, 12, 20, 9, 0, 0, DateTimeKind.Utc);
+            await db.SaveChangesAsync();
+        }
+
+        var after = new List<(string ETag, string Revision)>();
+        next = null;
+        for (var guard = 0; guard < 10; guard++)
+        {
+            var url = next is null
+                ? "/mobile/v1/library?limit=100"
+                : $"/mobile/v1/library?limit=100&after={Uri.EscapeDataString(next)}";
+            var response = await authed.GetAsync(url);
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var revision = RevisionHeader(response);
+            revision.Should().NotBe(firstRevision);
+            var page = await response.Content.ReadFromJsonAsync<JsonElement>();
+            page.GetProperty("revision").GetString().Should().Be(revision);
+            next = page.GetProperty("next").GetString();
+            after.Add((response.Headers.ETag!.ToString(), revision));
+            if (next is null)
+                break;
+        }
+
+        after.Should().HaveCount(3);
+        after.Select(entry => entry.Revision).Should().OnlyContain(revision => revision == after[0].Revision);
+        var changed = before.Zip(after, (oldPage, newPage) => oldPage.ETag != newPage.ETag)
+            .Select((isChanged, index) => (isChanged, index))
+            .Where(item => item.isChanged)
+            .ToList();
+        changed.Should().ContainSingle().Which.index.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Library_304_has_no_body_and_the_new_revision_and_honours_tag_lists_and_wildcard()
+    {
+        var authed = AuthedClient(await PairMobileDeviceAsync("Conditional Phone"));
+        var seeded = await SeedBooksAsync(2);
+
+        var firstResponse = await authed.GetAsync("/mobile/v1/library?limit=1");
+        firstResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var etag = firstResponse.Headers.ETag!.ToString();
+        var firstRevision = RevisionHeader(firstResponse);
+        var firstBody = await firstResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var firstBookId = firstBody.GetProperty("books")[0].GetProperty("id").GetString()!;
+        var otherBookId = seeded.Single(id => id != firstBookId);
+
+        // Move the revision through the other page's book; page 1 itself is unchanged.
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+            var row = await db.Books.SingleAsync(book => book.Id == Guid.Parse(otherBookId));
+            row.Progress.ProgressPercent = 30;
+            row.Progress.LastReadAt = new DateTime(2026, 12, 20, 9, 0, 0, DateTimeKind.Utc);
+            await db.SaveChangesAsync();
+        }
+
+        string newRevision;
+        using (var request = new HttpRequestMessage(HttpMethod.Get, "/mobile/v1/library?limit=1"))
+        {
+            request.Headers.IfNoneMatch.ParseAdd(etag);
+            request.Headers.AcceptEncoding.ParseAdd("gzip");
+            using var response = await authed.SendAsync(request);
+            response.StatusCode.Should().Be(HttpStatusCode.NotModified);
+            response.Headers.ETag!.ToString().Should().Be(etag);
+            newRevision = RevisionHeader(response);
+            newRevision.Should().NotBe(firstRevision);
+            response.Headers.CacheControl?.NoStore.Should().BeTrue();
+            (await response.Content.ReadAsByteArrayAsync()).Should().BeEmpty();
+        }
+
+        using (var request = new HttpRequestMessage(HttpMethod.Get, "/mobile/v1/library?limit=1"))
+        {
+            request.Headers.TryAddWithoutValidation("If-None-Match", $"\"other\", {etag}");
+            using var response = await authed.SendAsync(request);
+            response.StatusCode.Should().Be(HttpStatusCode.NotModified);
+            RevisionHeader(response).Should().Be(newRevision);
+        }
+
+        using (var request = new HttpRequestMessage(HttpMethod.Get, "/mobile/v1/library?limit=1"))
+        {
+            request.Headers.TryAddWithoutValidation("If-None-Match", "*");
+            using var response = await authed.SendAsync(request);
+            response.StatusCode.Should().Be(HttpStatusCode.NotModified);
+        }
+
+        using (var request = new HttpRequestMessage(HttpMethod.Get, "/mobile/v1/library?limit=1"))
+        {
+            request.Headers.TryAddWithoutValidation("If-None-Match", "\"unknown-tag\"");
+            using var response = await authed.SendAsync(request);
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            response.Headers.ETag!.ToString().Should().Be(etag);
+            RevisionHeader(response).Should().NotBe(firstRevision);
+            (await response.Content.ReadFromJsonAsync<JsonElement>())
+                .GetProperty("books")[0].GetProperty("id").GetString().Should().Be(firstBookId);
+        }
+    }
+
+    [Fact]
+    public async Task Collections_supports_etag_304_tag_lists_wildcard_and_unknown_tags()
+    {
+        var authed = AuthedClient(await PairMobileDeviceAsync("Collections ETag Phone"));
+        var parent = new CollectionModel { Name = "Parent Shelf" };
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+            db.Collections.Add(parent);
+            await db.SaveChangesAsync();
+        }
+
+        var firstResponse = await authed.GetAsync("/mobile/v1/collections");
+        firstResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var etag = firstResponse.Headers.ETag!.ToString();
+        var firstRevision = RevisionHeader(firstResponse);
+        firstResponse.Headers.ETag!.IsWeak.Should().BeFalse();
+        firstResponse.Headers.CacheControl?.NoStore.Should().BeTrue();
+        var firstBody = await firstResponse.Content.ReadFromJsonAsync<JsonElement>();
+        firstBody.GetProperty("revision").GetString().Should().Be(firstRevision);
+        firstBody.GetProperty("collections").GetArrayLength().Should().Be(1);
+
+        // A book save moves the revision without changing collections.
+        await SeedBooksAsync(1);
+
+        using (var request = new HttpRequestMessage(HttpMethod.Get, "/mobile/v1/collections"))
+        {
+            request.Headers.IfNoneMatch.ParseAdd(etag);
+            request.Headers.AcceptEncoding.ParseAdd("gzip");
+            using var response = await authed.SendAsync(request);
+            response.StatusCode.Should().Be(HttpStatusCode.NotModified);
+            response.Headers.ETag!.ToString().Should().Be(etag);
+            response.Headers.CacheControl?.NoStore.Should().BeTrue();
+            RevisionHeader(response).Should().NotBe(firstRevision);
+            (await response.Content.ReadAsByteArrayAsync()).Should().BeEmpty();
+        }
+
+        using (var request = new HttpRequestMessage(HttpMethod.Get, "/mobile/v1/collections"))
+        {
+            request.Headers.TryAddWithoutValidation("If-None-Match", $"\"other\", {etag}");
+            using var response = await authed.SendAsync(request);
+            response.StatusCode.Should().Be(HttpStatusCode.NotModified);
+        }
+
+        using (var request = new HttpRequestMessage(HttpMethod.Get, "/mobile/v1/collections"))
+        {
+            request.Headers.TryAddWithoutValidation("If-None-Match", "*");
+            using var response = await authed.SendAsync(request);
+            response.StatusCode.Should().Be(HttpStatusCode.NotModified);
+        }
+
+        using (var request = new HttpRequestMessage(HttpMethod.Get, "/mobile/v1/collections"))
+        {
+            request.Headers.TryAddWithoutValidation("If-None-Match", "\"unknown-tag\"");
+            using var response = await authed.SendAsync(request);
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            response.Headers.ETag!.ToString().Should().Be(etag);
+            RevisionHeader(response).Should().NotBe(firstRevision);
+        }
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+            db.Collections.Add(new CollectionModel { Name = "Another Shelf" });
+            await db.SaveChangesAsync();
+        }
+
+        using (var request = new HttpRequestMessage(HttpMethod.Get, "/mobile/v1/collections"))
+        {
+            request.Headers.IfNoneMatch.ParseAdd(etag);
+            using var response = await authed.SendAsync(request);
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            response.Headers.ETag!.ToString().Should().NotBe(etag);
+            (await response.Content.ReadFromJsonAsync<JsonElement>())
+                .GetProperty("collections").GetArrayLength().Should().Be(2);
+        }
+    }
+
+    [Fact]
+    public async Task Response_compression_keeps_the_etag_revision_and_no_store_headers()
+    {
+        await using var factory = new CompressedMobileFactory();
+        var client = factory.CreateClient();
+        var token = await PairMobileDeviceAsync(client, "Compressed Phone");
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+            var work = new WorkModel
+            {
+                Title = "Compression Work",
+                Author = "Test Author",
+                NormalizedTitle = "COMPRESSION WORK",
+                NormalizedAuthor = "TEST AUTHOR",
+                Description = string.Concat(Enumerable.Repeat("compression ", 80)),
+            };
+            db.Works.Add(work);
+            db.Books.Add(new EBookModel
+            {
+                Title = "Compression Book",
+                Author = "Test Author",
+                Status = BookStatus.Ready,
+                Work = work,
+                WorkId = work.Id,
+                Metadata = new BookMetadata { Description = work.Description },
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var authed = factory.CreateClient();
+        authed.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/mobile/v1/library");
+        request.Headers.AcceptEncoding.ParseAdd("gzip");
+        using var response = await authed.SendAsync(request);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Content.Headers.ContentEncoding.Should().Equal("gzip");
+        response.Headers.ETag.Should().NotBeNull();
+        RevisionHeader(response).Should().NotBeNullOrWhiteSpace();
+        response.Headers.CacheControl?.NoStore.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Library_page_never_calls_storage()
+    {
+        await using var factory = new UnreachableStorageFactory();
+        var client = factory.CreateClient();
+        var token = await PairMobileDeviceAsync(client, "No Storage Phone");
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+            var work = new WorkModel
+            {
+                Title = "No Storage Work",
+                Author = "Test Author",
+                NormalizedTitle = "NO STORAGE WORK",
+                NormalizedAuthor = "TEST AUTHOR",
+            };
+            var book = new EBookModel
+            {
+                Title = "No Storage Book",
+                Author = "Test Author",
+                Status = BookStatus.Ready,
+                Work = work,
+                WorkId = work.Id,
+                FileDetails = new FileInfoDetails
+                {
+                    HasFile = true,
+                    FileName = "stored.epub",
+                    CoverFileName = "stored-cover.png",
+                    CoverVersion = "cover-v1",
+                },
+            };
+            db.Works.Add(work);
+            db.Books.Add(book);
+            await db.SaveChangesAsync();
+        }
+
+        var authed = factory.CreateClient();
+        authed.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var response = await authed.GetAsync("/mobile/v1/library");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var entry = body.GetProperty("books").EnumerateArray().Single();
+        entry.GetProperty("format").GetString().Should().Be("epub");
+        entry.GetProperty("has_file").GetBoolean().Should().BeTrue();
+        entry.TryGetProperty("file_size", out _).Should().BeFalse();
     }
 
     [Fact]
@@ -310,6 +622,11 @@ public sealed class MobileLibraryEndpointTests : IClassFixture<LibraryEndpointFa
         childEntry.GetProperty("parent_id").GetString().Should().Be(parent.Id.ToString("D"));
     }
 
+    private static string RevisionHeader(HttpResponseMessage response) =>
+        response.Headers.TryGetValues("X-Nostos-Revision", out var values)
+            ? values.Single()
+            : throw new InvalidOperationException("X-Nostos-Revision header is missing.");
+
     private HttpClient AuthedClient(string token)
     {
         var client = _factory.CreateClient();
@@ -317,9 +634,12 @@ public sealed class MobileLibraryEndpointTests : IClassFixture<LibraryEndpointFa
         return client;
     }
 
-    private async Task<string> PairMobileDeviceAsync(string name)
+    private Task<string> PairMobileDeviceAsync(string name) =>
+        PairMobileDeviceAsync(Client, name);
+
+    private static async Task<string> PairMobileDeviceAsync(HttpClient client, string name)
     {
-        var startResp = await Client.PostAsJsonAsync("/mobile/v1/pair/start", new
+        var startResp = await client.PostAsJsonAsync("/mobile/v1/pair/start", new
         {
             device_name = name,
             device_pubkey = $"{Guid.NewGuid():N}{Guid.NewGuid():N}",
@@ -329,10 +649,10 @@ public sealed class MobileLibraryEndpointTests : IClassFixture<LibraryEndpointFa
         var pairId = started.GetProperty("pair_id").GetString()!;
         var code = started.GetProperty("code").GetString()!;
 
-        var approve = await Client.PostAsync($"/api/carrel/pairing/{code}/approve", null);
+        var approve = await client.PostAsync($"/api/carrel/pairing/{code}/approve", null);
         approve.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        var poll = await Client.GetFromJsonAsync<JsonElement>($"/mobile/v1/pair/{pairId}");
+        var poll = await client.GetFromJsonAsync<JsonElement>($"/mobile/v1/pair/{pairId}");
         poll.GetProperty("status").GetString().Should().Be("approved");
         return poll.GetProperty("token").GetString()!;
     }
@@ -390,5 +710,85 @@ public sealed class MobileLibraryEndpointTests : IClassFixture<LibraryEndpointFa
         var row = await db.Books.SingleAsync(b => b.Id == bookId);
         row.FileDetails.SetCover(savedName);
         await db.SaveChangesAsync();
+    }
+
+    private sealed class UnreachableStorageFactory : LibraryEndpointFactory
+    {
+        protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.ConfigureServices(services =>
+            {
+                foreach (var descriptor in services
+                    .Where(descriptor => descriptor.ServiceType == typeof(IBookAssetStorage))
+                    .ToList())
+                {
+                    services.Remove(descriptor);
+                }
+                services.AddSingleton<IBookAssetStorage, ThrowingAssetStorage>();
+            });
+        }
+    }
+
+    private sealed class CompressedMobileFactory : LibraryEndpointFactory
+    {
+        protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.ConfigureServices(services =>
+            {
+                foreach (var descriptor in services
+                    .Where(descriptor => descriptor.ServiceType == typeof(IResponseCompressionProvider))
+                    .ToList())
+                {
+                    services.Remove(descriptor);
+                }
+                services.AddSingleton<IResponseCompressionProvider, AllJsonCompressionProvider>();
+            });
+        }
+    }
+
+    private sealed class AllJsonCompressionProvider(
+        IServiceProvider services,
+        IOptions<ResponseCompressionOptions> options) : IResponseCompressionProvider
+    {
+        private readonly ResponseCompressionProvider _inner = new(services, options);
+
+        public bool CheckRequestAcceptsCompression(HttpContext context) =>
+            _inner.CheckRequestAcceptsCompression(context);
+
+        public ICompressionProvider? GetCompressionProvider(HttpContext context) =>
+            _inner.GetCompressionProvider(context);
+
+        public bool ShouldCompressResponse(HttpContext context) =>
+            _inner.ShouldCompressResponse(context);
+    }
+
+    private sealed class ThrowingAssetStorage : IBookAssetStorage
+    {
+        public Task<string> SaveBookFileAsync(Guid bookId, Stream content, string fileName, CancellationToken ct = default) =>
+            throw new InvalidOperationException("the library feed must not call storage");
+        public Task<string> AdoptBookFileAsync(Guid bookId, string sourcePath, string fileName, CancellationToken ct = default) =>
+            throw new InvalidOperationException("the library feed must not call storage");
+        public Task<StoredAssetInfo?> GetBookFileInfoAsync(Guid bookId, CancellationToken ct = default) =>
+            throw new InvalidOperationException("the library feed must not call storage");
+        public Task<StoredAssetRead?> OpenBookFileAsync(Guid bookId, StorageByteRange? range = null, CancellationToken ct = default) =>
+            throw new InvalidOperationException("the library feed must not call storage");
+        public Task<bool> DeleteBookFileAsync(Guid bookId, CancellationToken ct = default) =>
+            throw new InvalidOperationException("the library feed must not call storage");
+        public Task DeleteBookFilesAsync(Guid bookId, CancellationToken ct = default) =>
+            throw new InvalidOperationException("the library feed must not call storage");
+        public Task<string> SaveBookCoverAsync(Guid bookId, Stream content, string fileName, CancellationToken ct = default) =>
+            throw new InvalidOperationException("the library feed must not call storage");
+        public Task<StoredAssetInfo?> GetBookCoverInfoAsync(Guid bookId, CancellationToken ct = default) =>
+            throw new InvalidOperationException("the library feed must not call storage");
+        public Task<StoredAssetRead?> OpenBookCoverAsync(Guid bookId, CancellationToken ct = default) =>
+            throw new InvalidOperationException("the library feed must not call storage");
+        public Task<StoredAssetInfo?> GetBookCoverThumbnailInfoAsync(Guid bookId, int width, CancellationToken ct = default) =>
+            throw new InvalidOperationException("the library feed must not call storage");
+        public Task<StoredAssetRead?> OpenBookCoverThumbnailAsync(Guid bookId, int width, CancellationToken ct = default) =>
+            throw new InvalidOperationException("the library feed must not call storage");
+        public Task<bool> DeleteCoverAsync(Guid bookId, CancellationToken ct = default) =>
+            throw new InvalidOperationException("the library feed must not call storage");
     }
 }

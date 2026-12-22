@@ -11,11 +11,11 @@ namespace Nostos.Backend.Services.Mobile;
 /// Library snapshot feed for paired phones (<c>/mobile/v1/library</c>,
 /// <c>/mobile/v1/library/revision</c> and <c>/mobile/v1/collections</c>).
 /// A book row has no updated timestamp that covers every field, so the feed
-/// sends complete pages stamped with the library revision.
+/// sends complete pages stamped with the library revision. Reads stay inside
+/// the database: no storage call is made, and format comes from the stored file
+/// name only.
 /// </summary>
-public sealed class MobileLibraryService(
-    ICarrelDeviceDirectory directory,
-    IBookAssetStorage bookAssets)
+public sealed class MobileLibraryService(ICarrelDeviceDirectory directory)
 {
     public const int DefaultLimit = 100;
     public const int MaxLimit = 200;
@@ -50,18 +50,6 @@ public sealed class MobileLibraryService(
 
         foreach (var row in pageRows)
         {
-            var format = FormatFromFileName(row.FileName);
-            long? fileSize = null;
-            if (row.HasFile)
-            {
-                var info = await bookAssets.GetBookFileInfoAsync(row.Id, ct);
-                if (info is not null)
-                {
-                    fileSize = info.Length;
-                    format = FormatFromFileName(info.FileName) ?? format;
-                }
-            }
-
             books.Add(new MobileLibraryBookDto(
                 Id: row.Id.ToString("D"),
                 WorkId: row.WorkId.ToString("D"),
@@ -74,9 +62,8 @@ public sealed class MobileLibraryService(
                 Language: row.Language,
                 Published: row.Published,
                 Description: row.Description,
-                Format: format,
+                Format: FormatFromFileName(row.FileName),
                 HasFile: row.HasFile,
-                FileSize: fileSize,
                 CoverVersion: row.CoverFileName is null ? null : row.CoverVersion,
                 CollectionIds: row.CollectionIds
                     .OrderBy(id => id)

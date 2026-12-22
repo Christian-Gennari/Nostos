@@ -5,7 +5,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Nostos.Backend.Data;
 using Nostos.Backend.Data.Models;
-using Nostos.Backend.Services;
 using Nostos.Backend.Services.Carrel;
 using Nostos.Backend.Services.Mobile;
 using Nostos.Backend.Tests.Support;
@@ -97,9 +96,11 @@ public sealed class MobileLibraryReadShapeTests : IClassFixture<SqliteTestFixtur
             "owner", null, MobileLibraryService.DefaultLimit, CancellationToken.None);
         page.Books.Should().ContainSingle(book => book.Id == bookId.ToString("D"));
         var entry = page.Books.Single();
-        entry.FileSize.Should().Be(4321);
         entry.Format.Should().Be("epub");
-        JsonSerializer.Serialize(entry).Should().NotContain("file_version").And.NotContain("LocationsJson");
+        JsonSerializer.Serialize(entry).Should()
+            .NotContain("file_size")
+            .And.NotContain("file_version")
+            .And.NotContain("LocationsJson");
         store.Commands.Sent.Should().NotBeEmpty();
         store.Commands.Sent.Should().NotContain(sql => sql.Contains("LocationsJson"));
         store.Commands.Sent.Should().NotContain(sql => sql.Contains("ChaptersJson"));
@@ -137,8 +138,7 @@ public sealed class MobileLibraryReadShapeTests : IClassFixture<SqliteTestFixtur
             Factory = new ContextFactory(options);
             Commands = commands;
             Service = new MobileLibraryService(
-                new SingleDatabaseCarrelDeviceDirectory(Factory),
-                new StubAssetStorage());
+                new SingleDatabaseCarrelDeviceDirectory(Factory));
         }
 
         public IDbContextFactory<NostosDbContext> Factory { get; }
@@ -154,39 +154,6 @@ public sealed class MobileLibraryReadShapeTests : IClassFixture<SqliteTestFixtur
 
         public Task<NostosDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(CreateDbContext());
-    }
-
-    private sealed class StubAssetStorage : IBookAssetStorage
-    {
-        public Task<string> SaveBookFileAsync(Guid bookId, Stream content, string fileName, CancellationToken ct = default) =>
-            throw new NotSupportedException();
-        public Task<string> AdoptBookFileAsync(Guid bookId, string sourcePath, string fileName, CancellationToken ct = default) =>
-            throw new NotSupportedException();
-        public Task<StoredAssetInfo?> GetBookFileInfoAsync(Guid bookId, CancellationToken ct = default) =>
-            Task.FromResult<StoredAssetInfo?>(new StoredAssetInfo(
-                "stored.epub",
-                "application/epub+zip",
-                4321,
-                "etag",
-                new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero)));
-        public Task<StoredAssetRead?> OpenBookFileAsync(Guid bookId, StorageByteRange? range = null, CancellationToken ct = default) =>
-            throw new InvalidOperationException("the library feed must not hash book files");
-        public Task<bool> DeleteBookFileAsync(Guid bookId, CancellationToken ct = default) =>
-            Task.FromResult(false);
-        public Task DeleteBookFilesAsync(Guid bookId, CancellationToken ct = default) =>
-            Task.CompletedTask;
-        public Task<string> SaveBookCoverAsync(Guid bookId, Stream content, string fileName, CancellationToken ct = default) =>
-            throw new NotSupportedException();
-        public Task<StoredAssetInfo?> GetBookCoverInfoAsync(Guid bookId, CancellationToken ct = default) =>
-            Task.FromResult<StoredAssetInfo?>(null);
-        public Task<StoredAssetRead?> OpenBookCoverAsync(Guid bookId, CancellationToken ct = default) =>
-            Task.FromResult<StoredAssetRead?>(null);
-        public Task<StoredAssetInfo?> GetBookCoverThumbnailInfoAsync(Guid bookId, int width, CancellationToken ct = default) =>
-            Task.FromResult<StoredAssetInfo?>(null);
-        public Task<StoredAssetRead?> OpenBookCoverThumbnailAsync(Guid bookId, int width, CancellationToken ct = default) =>
-            Task.FromResult<StoredAssetRead?>(null);
-        public Task<bool> DeleteCoverAsync(Guid bookId, CancellationToken ct = default) =>
-            Task.FromResult(false);
     }
 
     private sealed class SentCommands : DbCommandInterceptor
