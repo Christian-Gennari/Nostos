@@ -1,3 +1,4 @@
+/// <reference types="node" />
 /**
  * Service worker navigationUrls guard (issue #1641).
  *
