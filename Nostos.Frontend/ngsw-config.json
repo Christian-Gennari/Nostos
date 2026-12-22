@@ -48,6 +48,8 @@
     "!/carrel",
     "!/carrel/**",
     "!/ruelle",
-    "!/ruelle/**"
+    "!/ruelle/**",
+    "!/mobile",
+    "!/mobile/**"
   ]
 }

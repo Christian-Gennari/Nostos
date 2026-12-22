@@ -1,0 +1,535 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Nostos.Backend.Data;
+using Nostos.Backend.Data.Models;
+using Nostos.Backend.Services;
+using Nostos.Backend.Services.Carrel;
+using Nostos.Backend.Tests.Support;
+using Nostos.Shared.Dtos;
+using Xunit;
+
+namespace Nostos.Backend.Tests.Endpoints;
+
+/// <summary>
+/// Full-host HTTP coverage for the paired phone sync protocol v1
+/// (<c>/mobile/v1</c>): anonymous capabilities and pairing, token scope against
+/// the Carrel and Ruelle protocols, revocation, shared annotation sync, book
+/// files with ranges, cover thumbnails and unknown-path handling.
+/// </summary>
+public sealed class MobileSyncEndpointTests : IClassFixture<LibraryEndpointFactory>
+{
+    private readonly LibraryEndpointFactory _factory;
+
+    public MobileSyncEndpointTests(LibraryEndpointFactory factory) => _factory = factory;
+
+    private HttpClient Client => _factory.CreateClient();
+
+    [Fact]
+    public async Task Pairing_via_mobile_v1_uses_shared_approval_flow_and_marks_device_as_mobile()
+    {
+        var unauth = await Client.PostAsJsonAsync("/mobile/v1/topics/sync", new { });
+        unauth.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        var startResp = await Client.PostAsJsonAsync("/mobile/v1/pair/start", new
+        {
+            device_name = "Pixel 10",
+            device_pubkey = new string('a', 64),
+        });
+        startResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var started = await startResp.Content.ReadFromJsonAsync<JsonElement>();
+        var pairId = started.GetProperty("pair_id").GetString()!;
+        var code = started.GetProperty("code").GetString()!;
+        var expiresAt = started.GetProperty("expires_at").GetString()!;
+        DateTimeOffset.TryParse(expiresAt, out _).Should().BeTrue("expires_at must be ISO-8601 UTC");
+
+        var pending = await Client.GetFromJsonAsync<JsonElement>($"/mobile/v1/pair/{pairId}");
+        pending.GetProperty("status").GetString().Should().Be("pending");
+        pending.TryGetProperty("token", out _).Should().BeFalse();
+
+        var lookup = await Client.GetFromJsonAsync<JsonElement>($"/api/carrel/pairing/{code}");
+        lookup.GetProperty("companion").GetString().Should().Be("mobile");
+
+        var approve = await Client.PostAsync($"/api/carrel/pairing/{code}/approve", null);
+        approve.StatusCode.Should().Be(HttpStatusCode.OK);
+        var approved = await approve.Content.ReadFromJsonAsync<JsonElement>();
+        approved.GetProperty("companion").GetString().Should().Be("mobile");
+        var deviceId = approved.GetProperty("deviceId").GetString()!;
+
+        var poll = await Client.GetFromJsonAsync<JsonElement>($"/mobile/v1/pair/{pairId}");
+        poll.GetProperty("status").GetString().Should().Be("approved");
+        var token = poll.GetProperty("token").GetString()!;
+        token.Should().NotBeNullOrWhiteSpace();
+
+        var devices = await Client.GetFromJsonAsync<JsonElement>("/api/carrel/devices");
+        var listed = devices.GetProperty("devices").EnumerateArray()
+            .Single(d => d.GetProperty("id").GetString() == deviceId);
+        listed.GetProperty("name").GetString().Should().Be("Pixel 10");
+        listed.GetProperty("companion").GetString().Should().Be("mobile");
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+            var stored = await db.CarrelDevices.AsNoTracking().SingleAsync(d => d.Name == "Pixel 10");
+            stored.PublicKey.Should().StartWith("mobile:");
+        }
+
+        var authed = AuthedClient(token);
+        var sync = await authed.PostAsJsonAsync("/mobile/v1/topics/sync", new
+        {
+            since = (string?)null,
+            kinds_cursor = (string?)null,
+            topics_upserted = Array.Empty<object>(),
+        });
+        sync.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Capabilities_is_anonymous_and_lists_only_protocol_features()
+    {
+        var response = await Client.GetAsync("/mobile/v1/capabilities");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Headers.CacheControl?.NoStore.Should().BeTrue();
+
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        body.EnumerateObject().Select(p => p.Name)
+            .Should().BeEquivalentTo("protocol", "server_version", "features");
+        body.GetProperty("protocol").GetString().Should().Be("1");
+        var version = body.GetProperty("server_version").GetString();
+        version.Should().NotBeNullOrWhiteSpace();
+        version.Should().NotContain("+");
+        body.GetProperty("features").EnumerateArray().Select(f => f.GetString())
+            .Should().Equal("pairing", "topics", "annotations", "progress", "files", "thumbnails");
+    }
+
+    [Fact]
+    public async Task Mobile_pair_start_refuses_a_colon_in_device_pubkey_while_ruelle_still_accepts_it()
+    {
+        var mobile = await Client.PostAsJsonAsync("/mobile/v1/pair/start", new
+        {
+            device_name = "Phone With Colon Key",
+            device_pubkey = $"ed25519:{Guid.NewGuid():N}",
+        });
+        mobile.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var error = await mobile.Content.ReadFromJsonAsync<JsonElement>();
+        error.GetProperty("error").GetString().Should().Contain("device_pubkey").And.Contain(":");
+
+        var ruelle = await Client.PostAsJsonAsync("/ruelle/v1/pair/start", new
+        {
+            device_name = "Reader With Colon Key",
+            device_pubkey = $"ed25519:{Guid.NewGuid():N}",
+        });
+        ruelle.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Token_scope_refuses_mobile_on_carrel_and_ruelle_and_refuses_other_kinds_on_mobile()
+    {
+        var mobileToken = await PairMobileDeviceAsync("Scope Phone");
+        var carrelToken = await PairCarrelDeviceAsync("Scope Laptop");
+        var ruelleToken = await PairRuelleDeviceAsync("Scope Kobo");
+        var bookId = Guid.NewGuid();
+        var fileId = Guid.NewGuid();
+
+        var mobile = AuthedClient(mobileToken);
+        var carrel = AuthedClient(carrelToken);
+        var ruelle = AuthedClient(ruelleToken);
+
+        // The mobile token is refused on every authenticated /carrel/v1 and /ruelle/v1 route.
+        var mobileRefusals = new List<HttpResponseMessage>
+        {
+            await mobile.GetAsync("/carrel/v1/files"),
+            await mobile.GetAsync($"/carrel/v1/files/{fileId}"),
+            await mobile.PutAsJsonAsync($"/carrel/v1/files/{fileId}", new
+            {
+                path = "a.md",
+                content = "x",
+                base_rev = (long?)null,
+            }),
+            await mobile.DeleteAsync($"/carrel/v1/files/{fileId}?base_rev=1"),
+            await mobile.GetAsync("/carrel/v1/library"),
+            await mobile.GetAsync("/ruelle/v1/library"),
+            await mobile.GetAsync($"/ruelle/v1/books/{bookId}/file"),
+            await mobile.GetAsync($"/ruelle/v1/books/{bookId}/cover"),
+            await mobile.PostAsJsonAsync("/ruelle/v1/topics/sync", new { }),
+            await mobile.PostAsJsonAsync("/ruelle/v1/annotations/sync", new { }),
+            await mobile.PostAsJsonAsync("/ruelle/v1/progress/sync", new { }),
+        };
+        foreach (var response in mobileRefusals)
+        {
+            response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            response.Headers.CacheControl?.NoStore.Should().BeTrue();
+            var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+            body.GetProperty("error").GetString().Should().Be("forbidden");
+        }
+
+        // Non-mobile tokens are refused on every authenticated /mobile/v1 route.
+        foreach (var client in new[] { carrel, ruelle })
+        {
+            var refusals = new List<HttpResponseMessage>
+            {
+                await client.PostAsJsonAsync("/mobile/v1/topics/sync", new { }),
+                await client.PostAsJsonAsync("/mobile/v1/annotations/sync", new { }),
+                await client.PostAsJsonAsync("/mobile/v1/progress/sync", new { }),
+                await client.GetAsync($"/mobile/v1/books/{bookId}/file"),
+                await client.GetAsync($"/mobile/v1/books/{bookId}/cover"),
+                await client.GetAsync($"/mobile/v1/books/{bookId}/cover?width=200"),
+            };
+            foreach (var response in refusals)
+            {
+                response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+                response.Headers.CacheControl?.NoStore.Should().BeTrue();
+                var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+                body.GetProperty("error").GetString().Should().Be("forbidden");
+            }
+        }
+
+        // Each token still works on its own protocol.
+        (await mobile.PostAsJsonAsync("/mobile/v1/topics/sync", new { })).StatusCode
+            .Should().Be(HttpStatusCode.OK);
+        (await carrel.GetAsync("/carrel/v1/files")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await ruelle.GetAsync("/ruelle/v1/library")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Old_unprefixed_devices_keep_their_access_and_are_refused_on_mobile()
+    {
+        var ruelleToken = SeedUnprefixedDevice("Old Kobo Reader");
+        var carrelToken = SeedUnprefixedDevice("Old Writing Laptop");
+
+        var devices = await Client.GetFromJsonAsync<JsonElement>("/api/carrel/devices");
+        var list = devices.GetProperty("devices").EnumerateArray().ToList();
+        list.Single(d => d.GetProperty("name").GetString() == "Old Kobo Reader")
+            .GetProperty("companion").GetString().Should().Be("ruelle");
+        list.Single(d => d.GetProperty("name").GetString() == "Old Writing Laptop")
+            .GetProperty("companion").GetString().Should().Be("carrel");
+
+        var ruelle = AuthedClient(ruelleToken);
+        (await ruelle.GetAsync("/ruelle/v1/library")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await ruelle.GetAsync("/carrel/v1/library")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await ruelle.PostAsJsonAsync("/mobile/v1/topics/sync", new { })).StatusCode
+            .Should().Be(HttpStatusCode.Forbidden);
+
+        var carrel = AuthedClient(carrelToken);
+        (await carrel.GetAsync("/carrel/v1/files")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await carrel.GetAsync("/ruelle/v1/library")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await carrel.PostAsJsonAsync("/mobile/v1/topics/sync", new { })).StatusCode
+            .Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Revoking_a_mobile_device_refuses_its_token_with_401()
+    {
+        var token = await PairMobileDeviceAsync("Revoked Phone");
+        var authed = AuthedClient(token);
+        (await authed.PostAsJsonAsync("/mobile/v1/topics/sync", new { })).StatusCode
+            .Should().Be(HttpStatusCode.OK);
+
+        var devices = await Client.GetFromJsonAsync<JsonElement>("/api/carrel/devices");
+        var id = devices.GetProperty("devices").EnumerateArray()
+            .Single(d => d.GetProperty("name").GetString() == "Revoked Phone")
+            .GetProperty("id").GetGuid();
+
+        var revoked = await Client.DeleteAsync($"/api/carrel/devices/{id}");
+        revoked.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var refused = await authed.PostAsJsonAsync("/mobile/v1/topics/sync", new { });
+        refused.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        var body = await refused.Content.ReadFromJsonAsync<JsonElement>();
+        body.GetProperty("error").GetString().Should().Contain("token");
+    }
+
+    [Fact]
+    public async Task Annotations_synced_through_mobile_and_ruelle_share_the_same_notes()
+    {
+        var mobile = AuthedClient(await PairMobileDeviceAsync("Annotations Phone"));
+        var ruelle = AuthedClient(await PairRuelleDeviceAsync("Annotations Kobo"));
+        var book = await CreateBookAsync("Paired Phone Annotations", "Test Author");
+        var now = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
+
+        var fromMobile = Guid.NewGuid().ToString("D");
+        var mobilePush = await mobile.PostAsJsonAsync("/mobile/v1/annotations/sync", new
+        {
+            since = (string?)null,
+            annotations = new object[]
+            {
+                new
+                {
+                    note_id = fromMobile,
+                    book_id = book.Id.ToString("D"),
+                    kind = "note",
+                    selected_text = "Pushed from the phone.",
+                    content = "Phone reflection.",
+                    highlight_colour = "amber",
+                    source_anchor_kind = "unknown",
+                    topic_ids = Array.Empty<string>(),
+                    created_at = now,
+                    updated_at = now,
+                },
+            },
+        });
+        mobilePush.StatusCode.Should().Be(HttpStatusCode.OK);
+        var mobileBody = await mobilePush.Content.ReadFromJsonAsync<JsonElement>();
+        mobileBody.GetProperty("annotations").EnumerateArray()
+            .Should().Contain(a => a.GetProperty("note_id").GetString() == fromMobile);
+
+        var ruellePull = await ruelle.PostAsJsonAsync("/ruelle/v1/annotations/sync", new
+        {
+            since = (string?)null,
+            annotations = Array.Empty<object>(),
+        });
+        ruellePull.StatusCode.Should().Be(HttpStatusCode.OK);
+        var ruelleBody = await ruellePull.Content.ReadFromJsonAsync<JsonElement>();
+        var seenByRuelle = ruelleBody.GetProperty("annotations").EnumerateArray()
+            .Single(a => a.GetProperty("note_id").GetString() == fromMobile);
+        seenByRuelle.GetProperty("content").GetString().Should().Be("Phone reflection.");
+
+        var fromRuelle = Guid.NewGuid().ToString("D");
+        var ruellePush = await ruelle.PostAsJsonAsync("/ruelle/v1/annotations/sync", new
+        {
+            since = (string?)null,
+            annotations = new object[]
+            {
+                new
+                {
+                    note_id = fromRuelle,
+                    book_id = book.Id.ToString("D"),
+                    kind = "note",
+                    selected_text = "Pushed from the reader.",
+                    content = "Reader reflection.",
+                    highlight_colour = "sage",
+                    source_anchor_kind = "unknown",
+                    topic_ids = Array.Empty<string>(),
+                    created_at = now,
+                    updated_at = now,
+                },
+            },
+        });
+        ruellePush.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var mobilePull = await mobile.PostAsJsonAsync("/mobile/v1/annotations/sync", new
+        {
+            since = (string?)null,
+            annotations = Array.Empty<object>(),
+        });
+        mobilePull.StatusCode.Should().Be(HttpStatusCode.OK);
+        var mobilePullBody = await mobilePull.Content.ReadFromJsonAsync<JsonElement>();
+        var seenByMobile = mobilePullBody.GetProperty("annotations").EnumerateArray()
+            .Single(a => a.GetProperty("note_id").GetString() == fromRuelle);
+        seenByMobile.GetProperty("content").GetString().Should().Be("Reader reflection.");
+    }
+
+    [Fact]
+    public async Task Mobile_file_route_supports_http_ranges_and_single_file_audiobooks()
+    {
+        var mobile = AuthedClient(await PairMobileDeviceAsync("Files Phone"));
+        var book = await CreateBookAsync("Mobile Range Book", "Test Author");
+        var payload = Encoding.UTF8.GetBytes("PK\x03\x04mobile-range-payload-0123456789abcdefghijklmnopqrstuvwxyz");
+        await StoreBookFileAsync(book.Id, payload, "book.epub");
+
+        using var rangeReq = new HttpRequestMessage(HttpMethod.Get, $"/mobile/v1/books/{book.Id:D}/file");
+        rangeReq.Headers.Range = new RangeHeaderValue(16, null);
+        var rangeResp = await mobile.SendAsync(rangeReq);
+        rangeResp.StatusCode.Should().Be(HttpStatusCode.PartialContent);
+        rangeResp.Headers.CacheControl?.NoStore.Should().BeTrue();
+        (await rangeResp.Content.ReadAsByteArrayAsync()).Should().Equal(payload[16..]);
+
+        var audiobookResp = await Client.PostAsJsonAsync("/api/books", new
+        {
+            type = "audiobook",
+            title = "Mobile Single File Audiobook",
+            author = "Test Author",
+            forceCreate = true,
+        });
+        audiobookResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var audiobook = (await audiobookResp.Content.ReadFromJsonAsync<BookDto>())!;
+        var audio = Enumerable.Range(0, 4096).Select(i => (byte)(i * 5)).ToArray();
+        await StoreBookFileAsync(audiobook.Id, audio, "book.m4b");
+        var cover = TestImages.Create(".png", 300, 300, red: 20, green: 120, blue: 200);
+        await StoreBookCoverAsync(audiobook.Id, cover);
+
+        var whole = await mobile.GetAsync($"/mobile/v1/books/{audiobook.Id:D}/file");
+        whole.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await whole.Content.ReadAsByteArrayAsync()).Should().Equal(audio);
+
+        var audiobookCover = await mobile.GetAsync($"/mobile/v1/books/{audiobook.Id:D}/cover?width=150");
+        audiobookCover.StatusCode.Should().Be(HttpStatusCode.OK);
+        audiobookCover.Content.Headers.ContentType!.MediaType.Should().Be("image/webp");
+        TestImages.Describe(await audiobookCover.Content.ReadAsByteArrayAsync()).Width.Should().Be(150);
+    }
+
+    [Fact]
+    public async Task Mobile_cover_route_serves_full_cover_or_clamped_width_thumbnail()
+    {
+        var mobile = AuthedClient(await PairMobileDeviceAsync("Cover Phone"));
+        var book = await CreateBookAsync("Mobile Cover Book", "Test Author");
+        var png = TestImages.Create(".png", 400, 600, red: 180, green: 40, blue: 90);
+        await StoreBookCoverAsync(book.Id, png);
+
+        var full = await mobile.GetAsync($"/mobile/v1/books/{book.Id:D}/cover");
+        full.StatusCode.Should().Be(HttpStatusCode.OK);
+        full.Content.Headers.ContentType!.MediaType.Should().Be("image/png");
+        (await full.Content.ReadAsByteArrayAsync()).Should().Equal(png);
+
+        var thumbnail = await mobile.GetAsync($"/mobile/v1/books/{book.Id:D}/cover?width=200");
+        thumbnail.StatusCode.Should().Be(HttpStatusCode.OK);
+        thumbnail.Content.Headers.ContentType!.MediaType.Should().Be("image/webp");
+        var thumbnailBytes = await thumbnail.Content.ReadAsByteArrayAsync();
+        var thumbInfo = TestImages.Describe(thumbnailBytes);
+        thumbInfo.Width.Should().Be(200);
+        thumbInfo.Height.Should().Be(300);
+
+        var clamped = await mobile.GetAsync($"/mobile/v1/books/{book.Id:D}/cover?width=50");
+        clamped.StatusCode.Should().Be(HttpStatusCode.OK);
+        TestImages.Describe(await clamped.Content.ReadAsByteArrayAsync()).Width.Should().Be(120);
+
+        (await mobile.GetAsync($"/mobile/v1/books/{Guid.NewGuid():D}/cover")).StatusCode
+            .Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Unknown_mobile_paths_return_404_not_the_spa_shell()
+    {
+        var token = await PairMobileDeviceAsync("Unknown Path Phone");
+        var mobile = AuthedClient(token);
+
+        foreach (var path in new[] { "/mobile/v1/unknown", "/mobile/unknown" })
+        {
+            var response = await mobile.GetAsync(path);
+            response.StatusCode.Should().Be(HttpStatusCode.NotFound, path);
+            var content = await response.Content.ReadAsStringAsync();
+            content.Should().NotContain(LibraryEndpointFactory.SpaShellMarker, path);
+        }
+
+        var anonymous = await Client.GetAsync("/mobile/v1/unknown");
+        anonymous.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    private HttpClient AuthedClient(string token)
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
+
+    private async Task<string> PairMobileDeviceAsync(string name)
+    {
+        var startResp = await Client.PostAsJsonAsync("/mobile/v1/pair/start", new
+        {
+            device_name = name,
+            device_pubkey = $"{Guid.NewGuid():N}{Guid.NewGuid():N}",
+        });
+        startResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var started = await startResp.Content.ReadFromJsonAsync<JsonElement>();
+        var pairId = started.GetProperty("pair_id").GetString()!;
+        var code = started.GetProperty("code").GetString()!;
+
+        var approve = await Client.PostAsync($"/api/carrel/pairing/{code}/approve", null);
+        approve.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var poll = await Client.GetFromJsonAsync<JsonElement>($"/mobile/v1/pair/{pairId}");
+        poll.GetProperty("status").GetString().Should().Be("approved");
+        return poll.GetProperty("token").GetString()!;
+    }
+
+    private async Task<string> PairCarrelDeviceAsync(string name)
+    {
+        var startResp = await Client.PostAsJsonAsync("/carrel/v1/pair/start", new
+        {
+            device_name = name,
+            device_pubkey = $"{Guid.NewGuid():N}{Guid.NewGuid():N}",
+        });
+        startResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var started = await startResp.Content.ReadFromJsonAsync<JsonElement>();
+        var pairId = started.GetProperty("pair_id").GetString()!;
+        var code = started.GetProperty("code").GetString()!;
+
+        var approve = await Client.PostAsync($"/api/carrel/pairing/{code}/approve", null);
+        approve.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var poll = await Client.GetFromJsonAsync<JsonElement>($"/carrel/v1/pair/{pairId}");
+        poll.GetProperty("status").GetString().Should().Be("approved");
+        return poll.GetProperty("token").GetString()!;
+    }
+
+    private async Task<string> PairRuelleDeviceAsync(string name)
+    {
+        var startResp = await Client.PostAsJsonAsync("/ruelle/v1/pair/start", new
+        {
+            device_name = name,
+            device_pubkey = $"ed25519:{Guid.NewGuid():N}",
+        });
+        startResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var started = await startResp.Content.ReadFromJsonAsync<JsonElement>();
+        var pairId = started.GetProperty("pair_id").GetString()!;
+        var code = started.GetProperty("code").GetString()!;
+
+        var approve = await Client.PostAsync($"/api/carrel/pairing/{code}/approve", null);
+        approve.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var poll = await Client.GetFromJsonAsync<JsonElement>($"/ruelle/v1/pair/{pairId}");
+        poll.GetProperty("status").GetString().Should().Be("approved");
+        return poll.GetProperty("token").GetString()!;
+    }
+
+    private string SeedUnprefixedDevice(string name)
+    {
+        var token = CarrelTokens.Create();
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+        db.CarrelDevices.Add(new CarrelDeviceModel
+        {
+            Id = Guid.NewGuid(),
+            OwnerKey = "selfhosted",
+            Name = name,
+            PublicKey = $"{Guid.NewGuid():N}{Guid.NewGuid():N}",
+            TokenHash = CarrelTokens.Hash(token),
+            CreatedAtUtc = DateTime.UtcNow,
+        });
+        db.SaveChanges();
+        return token;
+    }
+
+    private async Task<BookDto> CreateBookAsync(string title, string author)
+    {
+        var response = await Client.PostAsJsonAsync("/api/books", new
+        {
+            type = "ebook",
+            title,
+            author,
+        });
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        return (await response.Content.ReadFromJsonAsync<BookDto>())!;
+    }
+
+    private async Task StoreBookFileAsync(Guid bookId, byte[] payload, string fileName)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var storage = scope.ServiceProvider.GetRequiredService<IBookAssetStorage>();
+        var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+        await using var ms = new MemoryStream(payload);
+        var savedName = await storage.SaveBookFileAsync(bookId, ms, fileName);
+        var row = await db.Books.SingleAsync(b => b.Id == bookId);
+        row.FileDetails.HasFile = true;
+        row.FileDetails.FileName = savedName;
+        await db.SaveChangesAsync();
+    }
+
+    private async Task StoreBookCoverAsync(Guid bookId, byte[] payload)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var storage = scope.ServiceProvider.GetRequiredService<IBookAssetStorage>();
+        var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+        await using var ms = new MemoryStream(payload);
+        var savedName = await storage.SaveBookCoverAsync(bookId, ms, "cover.png");
+        var row = await db.Books.SingleAsync(b => b.Id == bookId);
+        row.FileDetails.SetCover(savedName);
+        await db.SaveChangesAsync();
+    }
+}

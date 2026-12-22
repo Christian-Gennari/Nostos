@@ -106,6 +106,26 @@ describe('PairPage', () => {
     expect(text('pair-device')).toContain('reading progress');
   });
 
+  it('shows Phone badge, sync summary and glyph for a paired phone', async () => {
+    approver.findPending.mockReturnValueOnce(
+      of({
+        code: 'M7Q-4MZ',
+        deviceName: 'Pixel 10',
+        expiresAt: '2026-12-07T09:30:00Z',
+        companion: 'mobile',
+      }),
+    );
+    typeCode('M7Q-4MZ');
+    await settle();
+
+    expect(text('pair-companion-badge')).toBe('Phone');
+    expect(text('pair-device')).toContain('reading progress');
+    const glyph = el('pair-device')?.querySelector('app-companion-mark nostos-icon');
+    expect(glyph).not.toBeNull();
+    expect(glyph?.getAttribute('aria-label')).toBe('Phone');
+    expect(glyph?.querySelector('svg')).not.toBeNull();
+  });
+
   it('drops symbols the pairing alphabet does not have', () => {
     typeCode('0O1IlLuUk7q');
     expect((el('pair-code') as HTMLInputElement).value).toBe('K7Q');

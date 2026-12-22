@@ -28,6 +28,8 @@ api.MapAiProviderSettingsEndpoints();
 api.MapDeploymentCapabilitiesEndpoints();
 api.MapMcpConnectedAppsEndpoints();
 routes.MapCarrelProtocolEndpoints(...);
+routes.MapRuelleProtocolEndpoints(...);
+routes.MapMobileProtocolEndpoints(...);
 api.MapCarrelManagementEndpoints(...);
 api.MapManagedBackupEndpoints(...);
 api.MapPortabilityEndpoints(policies);
@@ -71,6 +73,8 @@ migration and MCP all depend on a policy or service the host supplies.
 | Runtime capabilities | `/api/runtime/capabilities` | What this deployment can do |
 | MCP connected apps | `/api/mcp/apps` | Settings → Connected apps |
 | Carrel | `/carrel/v1`, `/api/carrel` | Device sync protocol and its pairing/management routes |
+| Ruelle | `/ruelle/v1` | E-reader sync protocol: pairing, library, files, topics, annotations and progress |
+| Mobile | `/mobile/v1` | Paired phone sync protocol: capabilities, pairing, files, covers, topics, annotations and progress |
 | Managed backups | `/api/managed-backups` | Read-only hosted backup history; `501` without a provider |
 | Portability | `/api/portability` | Portable export, Markdown export and import |
 | Migration | `/api/portability/migration` | Preflight, jobs, resumable transfer, activation and recovery |

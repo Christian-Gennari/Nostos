@@ -152,15 +152,26 @@ export class CarrelDevicesSettingsComponent implements OnInit {
   readonly ruelleCount = computed(
     () => (this.devices() ?? []).filter((d) => this.deviceCompanion(d) === 'ruelle').length,
   );
+  readonly mobileCount = computed(
+    () => (this.devices() ?? []).filter((d) => this.deviceCompanion(d) === 'mobile').length,
+  );
   readonly hasMixedCompanions = computed(
-    () => this.carrelCount() > 0 && this.ruelleCount() > 0,
+    () =>
+      [this.carrelCount(), this.ruelleCount(), this.mobileCount()].filter((count) => count > 0)
+        .length > 1,
   );
 
-  readonly filterOptions = computed<readonly SegmentedOption<CompanionFilter>[]>(() => [
-    { value: 'all', label: `All (${(this.devices() ?? []).length})` },
-    { value: 'carrel', label: `Carrel (${this.carrelCount()})` },
-    { value: 'ruelle', label: `Ruelle (${this.ruelleCount()})` },
-  ]);
+  readonly filterOptions = computed<readonly SegmentedOption<CompanionFilter>[]>(() => {
+    const options: SegmentedOption<CompanionFilter>[] = [
+      { value: 'all', label: `All (${(this.devices() ?? []).length})` },
+      { value: 'carrel', label: `Carrel (${this.carrelCount()})` },
+      { value: 'ruelle', label: `Ruelle (${this.ruelleCount()})` },
+    ];
+    if (this.mobileCount() > 0) {
+      options.push({ value: 'mobile', label: `Phone (${this.mobileCount()})` });
+    }
+    return options;
+  });
 
   readonly filteredDevices = computed(() => {
     const list = this.devices() ?? [];
@@ -172,9 +183,14 @@ export class CarrelDevicesSettingsComponent implements OnInit {
   readonly revokeDescription = computed(() => {
     const target = this.pendingRevoke();
     if (!target) return '';
-    return this.deviceCompanion(target) === 'ruelle'
-      ? 'The device loses access on its next sync and must pair again with a new code. Highlights, margin notes, and reading progress it already synced stay in your library.'
-      : 'The device loses access on its next sync and must pair again with a new code. Drafts it already synced stay in your library.';
+    const companion = this.deviceCompanion(target);
+    if (companion === 'ruelle') {
+      return 'The device loses access on its next sync and must pair again with a new code. Highlights, margin notes, and reading progress it already synced stay in your library.';
+    }
+    if (companion === 'mobile') {
+      return 'The device loses access on its next sync and must pair again with a new code. Books, highlights, notes, and reading progress it already synced stay in your library.';
+    }
+    return 'The device loses access on its next sync and must pair again with a new code. Drafts it already synced stay in your library.';
   });
 
   constructor() {
@@ -204,17 +220,23 @@ export class CarrelDevicesSettingsComponent implements OnInit {
   }
 
   companionLabel(kind: CompanionKind): string {
-    return kind === 'ruelle' ? 'Ruelle' : 'Carrel';
+    if (kind === 'ruelle') return 'Ruelle';
+    if (kind === 'mobile') return 'Phone';
+    return 'Carrel';
   }
 
   companionCount(kind: CompanionKind): number {
-    return kind === 'ruelle' ? this.ruelleCount() : this.carrelCount();
+    if (kind === 'ruelle') return this.ruelleCount();
+    if (kind === 'mobile') return this.mobileCount();
+    return this.carrelCount();
   }
 
   pendingPermissionCopy(pairing: CarrelPendingPairing): string {
-    return this.pendingCompanion(pairing) === 'ruelle'
-      ? 'Wants to sync your books, reading progress, highlights, margin notes, and topics.'
-      : 'Wants to sync Studio drafts and download your highlights, notes, and passages for offline quoting.';
+    const companion = this.pendingCompanion(pairing);
+    if (companion === 'ruelle' || companion === 'mobile') {
+      return 'Wants to sync your books, reading progress, highlights, margin notes, and topics.';
+    }
+    return 'Wants to sync Studio drafts and download your highlights, notes, and passages for offline quoting.';
   }
 
   async copyServerUrl(): Promise<void> {
@@ -376,7 +398,11 @@ export class CarrelDevicesSettingsComponent implements OnInit {
     this.revoking.set(false);
     this.pendingRevoke.set(null);
     this.devices.update((devices) => (devices ?? []).filter((d) => d.id !== device.id));
-    if (!this.hasMixedCompanions()) {
+    const filter = this.companionFilter();
+    if (
+      !this.hasMixedCompanions() ||
+      (filter !== 'all' && this.companionCount(filter) === 0)
+    ) {
       this.companionFilter.set('all');
     }
     this.toast.success(`${device.name} can no longer sync`);

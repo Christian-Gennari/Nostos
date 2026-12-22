@@ -66,15 +66,18 @@ export class PairPage implements OnInit {
   }
 
   companionLabel(kind: CompanionKind): string {
-    return kind === 'ruelle' ? 'Ruelle' : 'Carrel';
+    if (kind === 'ruelle') return 'Ruelle';
+    if (kind === 'mobile') return 'Phone';
+    return 'Carrel';
   }
 
   devicePermissionSummary(device: CarrelPendingPairing): string {
-    return this.deviceCompanion(device) === 'ruelle'
-      ? 'wants to sync your books, reading progress, highlights, margin notes, and topics.'
-      : 'wants to sync Studio drafts and download your highlights, notes, and passages for offline quoting.';
+    const companion = this.deviceCompanion(device);
+    if (companion === 'ruelle' || companion === 'mobile') {
+      return 'wants to sync your books, reading progress, highlights, margin notes, and topics.';
+    }
+    return 'wants to sync Studio drafts and download your highlights, notes, and passages for offline quoting.';
   }
-
 
   ngOnInit(): void {
     const prefill = this.route.snapshot.queryParamMap.get('code');

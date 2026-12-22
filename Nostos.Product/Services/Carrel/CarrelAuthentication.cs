@@ -27,6 +27,8 @@ public sealed class CarrelDeviceAuthenticationHandler(
 
     public const string OwnerClaimType = "nostos:carrel:owner";
 
+    public const string CompanionClaimType = "nostos:carrel:companion";
+
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
         if (!Request.Headers.TryGetValue("Authorization", out var values))
@@ -46,6 +48,7 @@ public sealed class CarrelDeviceAuthenticationHandler(
                 new Claim(ClaimTypes.NameIdentifier, identity.DeviceId.ToString("D")),
                 new Claim(ClaimTypes.Name, identity.Name),
                 new Claim(OwnerClaimType, identity.OwnerKey),
+                new Claim(CompanionClaimType, identity.Companion),
             ],
             Scheme.Name));
         return AuthenticateResult.Success(new AuthenticationTicket(principal, Scheme.Name));

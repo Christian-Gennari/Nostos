@@ -214,6 +214,54 @@ describe('CarrelDevicesSettingsComponent', () => {
     expect(toast.success).toHaveBeenCalledWith('X250 can no longer sync');
   });
 
+  it('shows a paired phone with the Phone label, glyph and filter', async () => {
+    devices = [
+      ...devices,
+      {
+        id: 'd3',
+        name: 'Pixel 10',
+        createdAt: '2026-12-01T09:00:00Z',
+        lastUsedAt: '2026-12-07T08:00:00Z',
+        companion: 'mobile',
+      },
+    ];
+    component.load();
+    await settle();
+
+    const phone = all('carrel-devices-item').find((item) => item.textContent?.includes('Pixel 10'));
+    expect(phone?.textContent).toContain('Phone');
+    const glyph = phone?.querySelector('app-companion-mark nostos-icon');
+    expect(glyph?.getAttribute('aria-label')).toBe('Phone');
+    expect(glyph?.querySelector('svg')).not.toBeNull();
+
+    expect(el('companion-filter')).not.toBeNull();
+    component.companionFilter.set('mobile');
+    await settle();
+    expect(all('carrel-devices-item')).toHaveLength(1);
+    expect(all('carrel-devices-item')[0].textContent).toContain('Pixel 10');
+  });
+
+  it('pairs a phone inline and labels it Phone', async () => {
+    api.findPending.mockReturnValueOnce(
+      of({
+        code: 'M7Q-4MZ',
+        deviceName: 'Pixel 10',
+        expiresAt: '2026-12-07T14:30:00Z',
+        companion: 'mobile',
+      }),
+    );
+    const input = el('companion-pair-code') as HTMLInputElement;
+    input.value = 'm7q4mz';
+    input.dispatchEvent(new Event('input'));
+    await settle();
+
+    expect(text('companion-pending-approval')).toContain('Phone');
+    expect(text('companion-pending-approval')).toContain('reading progress');
+    expect(
+      el('companion-pending-approval')?.querySelector('app-companion-mark nostos-icon')?.getAttribute('aria-label'),
+    ).toBe('Phone');
+  });
+
   it('offers a retry when the list does not load', async () => {
     api.devices.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 500 })));
     component.load();
