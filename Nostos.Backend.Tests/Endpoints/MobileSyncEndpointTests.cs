@@ -337,6 +337,91 @@ public sealed class MobileSyncEndpointTests : IClassFixture<LibraryEndpointFacto
     }
 
     [Fact]
+    public async Task A_late_uploaded_new_note_reaches_a_second_phone_through_its_old_cursor()
+    {
+        var authedA = AuthedClient(await PairMobileDeviceAsync("Late Note Phone"));
+        var authedB = AuthedClient(await PairMobileDeviceAsync("Old Cursor Phone"));
+        var book = await CreateBookAsync("Late Phone Note", "Sync Author");
+        var noteId = Guid.NewGuid().ToString("D");
+        var createdAt = "2026-11-01T10:00:00Z";
+        var editedAt = "2026-11-01T10:05:00Z";
+
+        async Task<JsonElement> SyncAsync(HttpClient client, string? since, params object[] annotations)
+        {
+            var response = await client.PostAsJsonAsync("/mobile/v1/annotations/sync", new
+            {
+                since,
+                annotations,
+            });
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+
+        // Phone B syncs before the note exists and keeps its cursor.
+        var before = await SyncAsync(authedB, null);
+        var oldCursor = before.GetProperty("cursor").GetString()!;
+        before.GetProperty("annotations").EnumerateArray()
+            .Should().NotContain(a => a.GetProperty("note_id").GetString() == noteId);
+
+        object Payload() => new
+        {
+            note_id = noteId,
+            book_id = book.Id.ToString("D"),
+            kind = "note",
+            selected_text = "Made offline on the phone.",
+            content = "A late phone note.",
+            highlight_colour = "sage",
+            source_anchor_kind = "unknown",
+            topic_ids = Array.Empty<string>(),
+            created_at = createdAt,
+            updated_at = editedAt,
+        };
+
+        var receivedAfter = DateTime.UtcNow.AddSeconds(-1);
+        await SyncAsync(authedA, null, Payload());
+
+        var stored = await StoredNoteAsync(Guid.Parse(noteId));
+        stored.CreatedAt.Should().Be(new DateTime(2026, 11, 1, 10, 0, 0, DateTimeKind.Utc));
+        stored.UpdatedAt.Should().NotBeNull();
+        stored.UpdatedAt!.Value.Should().BeOnOrAfter(receivedAfter,
+            "a late upload must be versioned at the server receive time");
+        stored.UpdatedAt.Value.Should().BeAfter(new DateTime(2026, 11, 1, 10, 5, 0, DateTimeKind.Utc));
+
+        // Phone B, still using its old cursor, receives the note with CreatedAt as sent.
+        var pull = await SyncAsync(authedB, oldCursor);
+        var seen = pull.GetProperty("annotations").EnumerateArray()
+            .Single(a => a.GetProperty("note_id").GetString() == noteId);
+        seen.GetProperty("created_at").GetString().Should().Be(createdAt);
+        var seenUpdated = seen.GetProperty("updated_at").GetString()!;
+        seenUpdated.Should().NotBe(editedAt);
+        DateTimeOffset.Parse(seenUpdated).Should()
+            .BeOnOrAfter(DateTimeOffset.Parse(oldCursor));
+
+        // A repeated push updates the same note and makes no duplicate.
+        await SyncAsync(authedA, null, Payload());
+        var repeat = await SyncAsync(authedB, oldCursor);
+        repeat.GetProperty("annotations").EnumerateArray()
+            .Where(a => a.GetProperty("note_id").GetString() == noteId)
+            .Should().ContainSingle();
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+            var notes = await db.Notes.AsNoTracking()
+                .Where(n => n.Id == Guid.Parse(noteId))
+                .ToListAsync();
+            notes.Should().ContainSingle();
+            notes[0].CreatedAt.Should().Be(new DateTime(2026, 11, 1, 10, 0, 0, DateTimeKind.Utc));
+        }
+    }
+
+    private async Task<NoteModel> StoredNoteAsync(Guid id)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+        return await db.Notes.AsNoTracking().SingleAsync(n => n.Id == id);
+    }
+
+    [Fact]
     public async Task Mobile_file_route_supports_http_ranges_and_single_file_audiobooks()
     {
         var mobile = AuthedClient(await PairMobileDeviceAsync("Files Phone"));

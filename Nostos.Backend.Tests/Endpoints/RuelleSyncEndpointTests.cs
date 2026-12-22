@@ -433,6 +433,85 @@ public sealed class RuelleSyncEndpointTests : IClassFixture<LibraryEndpointFacto
     }
 
     [Fact]
+    public async Task A_late_uploaded_new_note_reaches_a_second_device_through_its_old_cursor()
+    {
+        var authedA = AuthedClient(await PairRuelleDeviceAsync("Kobo Late Writer"));
+        var authedB = AuthedClient(await PairRuelleDeviceAsync("Kobo Old Cursor"));
+        var book = await CreateBookAsync($"Late note {Guid.NewGuid():N}", "Sync Author");
+        var noteId = Guid.NewGuid().ToString("D");
+        var createdAt = "2026-11-01T10:00:00Z";
+        var editedAt = "2026-11-01T10:05:00Z";
+
+        // Device B syncs before the note exists and keeps its cursor.
+        var before = await PostAnnotationsSyncAsync(authedB, since: null);
+        var oldCursor = before.GetProperty("cursor").GetString()!;
+        before.GetProperty("annotations").EnumerateArray()
+            .Should().NotContain(a => a.GetProperty("note_id").GetString() == noteId);
+
+        async Task<JsonElement> PushAsync()
+        {
+            var response = await authedA.PostAsJsonAsync("/ruelle/v1/annotations/sync", new
+            {
+                since = (string?)null,
+                annotations = new object[]
+                {
+                    new
+                    {
+                        note_id = noteId,
+                        book_id = book.Id.ToString("D"),
+                        kind = "note",
+                        selected_text = "Made offline on the reader.",
+                        content = "A late note.",
+                        highlight_colour = "amber",
+                        source_anchor_kind = "unknown",
+                        topic_ids = Array.Empty<string>(),
+                        created_at = createdAt,
+                        updated_at = editedAt,
+                    },
+                },
+            });
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+
+        var receivedAfter = DateTime.UtcNow.AddSeconds(-1);
+        await PushAsync();
+
+        var stored = await StoredNoteAsync(Guid.Parse(noteId));
+        stored.CreatedAt.Should().Be(new DateTime(2026, 11, 1, 10, 0, 0, DateTimeKind.Utc));
+        stored.UpdatedAt.Should().NotBeNull();
+        stored.UpdatedAt!.Value.Should().BeOnOrAfter(receivedAfter,
+            "a late upload must be versioned at the server receive time");
+        stored.UpdatedAt.Value.Should().BeAfter(new DateTime(2026, 11, 1, 10, 5, 0, DateTimeKind.Utc));
+
+        // Device B, still using its old cursor, receives the note with CreatedAt as sent.
+        var pull = await PostAnnotationsSyncAsync(authedB, oldCursor);
+        var seen = pull.GetProperty("annotations").EnumerateArray()
+            .Single(a => a.GetProperty("note_id").GetString() == noteId);
+        seen.GetProperty("created_at").GetString().Should().Be(createdAt);
+        var seenUpdated = seen.GetProperty("updated_at").GetString()!;
+        seenUpdated.Should().NotBe(editedAt);
+        DateTimeOffset.Parse(seenUpdated).Should()
+            .BeOnOrAfter(DateTimeOffset.Parse(oldCursor));
+
+        // A repeated push updates the same note and makes no duplicate.
+        await PushAsync();
+        var repeat = await PostAnnotationsSyncAsync(authedB, oldCursor);
+        repeat.GetProperty("annotations").EnumerateArray()
+            .Where(a => a.GetProperty("note_id").GetString() == noteId)
+            .Should().ContainSingle();
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+            var notes = await db.Notes.AsNoTracking()
+                .Where(n => n.Id == Guid.Parse(noteId))
+                .ToListAsync();
+            notes.Should().ContainSingle();
+            notes[0].CreatedAt.Should().Be(new DateTime(2026, 11, 1, 10, 0, 0, DateTimeKind.Utc));
+        }
+    }
+
+    [Fact]
     public async Task Deleting_a_book_in_nostos_reports_the_book_and_its_notes_as_tombstones()
     {
         var token = await PairRuelleDeviceAsync("Kobo Book Deletion");

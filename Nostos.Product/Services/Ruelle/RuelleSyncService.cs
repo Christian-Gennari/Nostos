@@ -563,7 +563,8 @@ public sealed class RuelleSyncService(
                 {
                     var finalContent = EnsureTopicsInContent(incomingContent, resolvedTopics.Values);
                     var createdAt = ParseOptionalIsoUtc(incoming.CreatedAt) ?? now;
-                    var updatedAt = ParseOptionalIsoUtc(incoming.UpdatedAt) ?? now;
+                    var incomingUpdatedAt = ParseOptionalIsoUtc(incoming.UpdatedAt) ?? now;
+                    var updatedAt = incomingUpdatedAt > now ? incomingUpdatedAt : now;
 
                     var note = new NoteModel
                     {
