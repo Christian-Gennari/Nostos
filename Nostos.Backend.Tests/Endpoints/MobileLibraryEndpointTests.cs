@@ -1,0 +1,394 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Nostos.Backend.Data;
+using Nostos.Backend.Data.Models;
+using Nostos.Backend.Services;
+using Nostos.Backend.Tests.Support;
+using Nostos.Shared.Enums;
+using Xunit;
+
+namespace Nostos.Backend.Tests.Endpoints;
+
+/// <summary>
+/// Full-host HTTP coverage for the paired-phone library snapshot feed
+/// (<c>/mobile/v1/library</c>, <c>/mobile/v1/library/revision</c> and
+/// <c>/mobile/v1/collections</c>): keyset pages, revision changes, limits,
+/// book fields and collection links.
+/// </summary>
+public sealed class MobileLibraryEndpointTests : IClassFixture<LibraryEndpointFactory>, IAsyncLifetime
+{
+    private readonly LibraryEndpointFactory _factory;
+
+    public MobileLibraryEndpointTests(LibraryEndpointFactory factory) => _factory = factory;
+
+    private HttpClient Client => _factory.CreateClient();
+
+    public Task InitializeAsync() => _factory.ResetStateAsync();
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    [Fact]
+    public async Task Pages_cover_every_ready_book_exactly_once_with_limit_100()
+    {
+        var authed = AuthedClient(await PairMobileDeviceAsync("Pagination Phone"));
+        var seeded = await SeedBooksAsync(250);
+
+        var pages = new List<JsonElement>();
+        string? next = null;
+        string? firstRevision = null;
+        for (var guard = 0; guard < 10; guard++)
+        {
+            var url = next is null
+                ? "/mobile/v1/library?limit=100"
+                : $"/mobile/v1/library?limit=100&after={Uri.EscapeDataString(next)}";
+            var response = await authed.GetAsync(url);
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            response.Headers.CacheControl?.NoStore.Should().BeTrue();
+
+            var page = await response.Content.ReadFromJsonAsync<JsonElement>();
+            var revision = page.GetProperty("revision").GetString();
+            revision.Should().NotBeNullOrWhiteSpace();
+            firstRevision ??= revision;
+            revision.Should().Be(firstRevision, "the library did not change between pages");
+
+            pages.Add(page);
+            next = page.GetProperty("next").GetString();
+            if (next is null)
+                break;
+        }
+
+        pages.Should().HaveCount(3);
+        pages.Select(p => p.GetProperty("books").GetArrayLength()).Should().Equal(100, 100, 50);
+
+        var ids = pages
+            .SelectMany(page => page.GetProperty("books").EnumerateArray()
+                .Select(book => book.GetProperty("id").GetString()!))
+            .ToList();
+        ids.Should().HaveCount(250);
+        ids.Should().OnlyHaveUniqueItems();
+        ids.Should().BeEquivalentTo(seeded);
+
+        var revisionResponse = await authed.GetFromJsonAsync<JsonElement>("/mobile/v1/library/revision");
+        revisionResponse.EnumerateObject().Select(p => p.Name).Should().Equal("revision");
+        revisionResponse.GetProperty("revision").GetString().Should().Be(firstRevision);
+    }
+
+    [Fact]
+    public async Task A_book_added_between_pages_changes_the_revision()
+    {
+        var authed = AuthedClient(await PairMobileDeviceAsync("Revision Phone"));
+        await SeedBooksAsync(3);
+
+        var firstResponse = await authed.GetAsync("/mobile/v1/library?limit=2");
+        firstResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var first = await firstResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var firstRevision = first.GetProperty("revision").GetString()!;
+        var next = first.GetProperty("next").GetString();
+        next.Should().NotBeNullOrWhiteSpace();
+        first.GetProperty("books").GetArrayLength().Should().Be(2);
+
+        await SeedBooksAsync(1);
+
+        var secondResponse = await authed.GetAsync(
+            $"/mobile/v1/library?limit=2&after={Uri.EscapeDataString(next!)}");
+        secondResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var second = await secondResponse.Content.ReadFromJsonAsync<JsonElement>();
+        second.GetProperty("revision").GetString().Should().NotBe(firstRevision);
+
+        var revision = await authed.GetFromJsonAsync<JsonElement>("/mobile/v1/library/revision");
+        revision.GetProperty("revision").GetString().Should().Be(second.GetProperty("revision").GetString());
+    }
+
+    [Fact]
+    public async Task Limit_out_of_range_is_refused_and_unknown_after_is_accepted_as_a_key()
+    {
+        var authed = AuthedClient(await PairMobileDeviceAsync("Bounds Phone"));
+
+        foreach (var limit in new[] { "0", "-1", "201", "abc" })
+        {
+            var refused = await authed.GetAsync($"/mobile/v1/library?limit={limit}");
+            refused.StatusCode.Should().Be(HttpStatusCode.BadRequest, $"limit={limit}");
+        }
+
+        (await authed.GetAsync("/mobile/v1/library?limit=200")).StatusCode
+            .Should().Be(HttpStatusCode.OK);
+        (await authed.GetAsync("/mobile/v1/library")).StatusCode
+            .Should().Be(HttpStatusCode.OK);
+
+        var unknownAfter = await authed.GetAsync(
+            $"/mobile/v1/library?after={Guid.NewGuid():D}&limit=10");
+        unknownAfter.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await unknownAfter.Content.ReadFromJsonAsync<JsonElement>();
+        body.TryGetProperty("revision", out _).Should().BeTrue();
+        body.GetProperty("books").ValueKind.Should().Be(JsonValueKind.Array);
+        body.TryGetProperty("next", out _).Should().BeTrue();
+
+        (await authed.GetAsync("/mobile/v1/library?after=not-a-guid")).StatusCode
+            .Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Library_lists_all_three_types_with_snake_case_fields_and_omits_nulls()
+    {
+        var authed = AuthedClient(await PairMobileDeviceAsync("Fields Phone"));
+        var readAt = new DateTime(2026, 12, 2, 10, 0, 0, DateTimeKind.Utc);
+        var finishedAt = new DateTime(2026, 12, 3, 11, 30, 0, DateTimeKind.Utc);
+
+        var work = new WorkModel
+        {
+            Title = "Three Types",
+            Author = "Test Author",
+            NormalizedTitle = "THREE TYPES",
+            NormalizedAuthor = "TEST AUTHOR",
+            Rating = 4,
+            IsFavorite = true,
+        };
+        var collection = new CollectionModel { Name = "Phone Shelf" };
+        var ebook = new EBookModel
+        {
+            Title = "Phone Ebook",
+            Author = "Test Author",
+            Status = BookStatus.Ready,
+            Work = work,
+            WorkId = work.Id,
+            Metadata = new BookMetadata
+            {
+                Subtitle = "A Subtitle",
+                Series = "A Series",
+                VolumeNumber = "2",
+                Language = "en",
+                PublishedDate = "1955",
+                Description = "A blurb",
+            },
+            Progress = new ReadingProgress
+            {
+                ProgressPercent = 42,
+                LastLocation = "epubcfi(/6/2!/4/2)",
+                LastReadAt = readAt,
+            },
+        };
+        ebook.BookCollections.Add(new BookCollectionModel { Collection = collection });
+        var audio = new AudioBookModel
+        {
+            Title = "Phone Audio",
+            Author = "Test Author",
+            Status = BookStatus.Ready,
+            Work = work,
+            WorkId = work.Id,
+            Duration = "13:42:00",
+            Narrator = "A Reader",
+        };
+        var physical = new PhysicalBookModel
+        {
+            Title = "Phone Physical",
+            Author = "Test Author",
+            Status = BookStatus.Ready,
+            Work = work,
+            WorkId = work.Id,
+            Progress = new ReadingProgress
+            {
+                ProgressPercent = 100,
+                FinishedAt = finishedAt,
+            },
+        };
+        var notReady = new EBookModel
+        {
+            Title = "Phone Not Ready",
+            Author = "Test Author",
+            Status = BookStatus.Downloading,
+            Work = work,
+            WorkId = work.Id,
+        };
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+            db.Works.Add(work);
+            db.Collections.Add(collection);
+            db.Books.AddRange(ebook, audio, physical, notReady);
+            await db.SaveChangesAsync();
+        }
+
+        var payload = System.Text.Encoding.UTF8.GetBytes("PK\x03\x04phone-ebook-payload-bytes");
+        await StoreBookFileAsync(ebook.Id, payload, "phone.epub");
+        var cover = TestImages.Create(".png", 200, 300, red: 30, green: 90, blue: 150);
+        await StoreBookCoverAsync(ebook.Id, cover);
+
+        var response = await authed.GetAsync("/mobile/v1/library?limit=100");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var books = body.GetProperty("books").EnumerateArray().ToList();
+        books.Should().NotContain(b => b.GetProperty("title").GetString() == "Phone Not Ready");
+
+        var ebookEntry = books.Single(b => b.GetProperty("id").GetString() == ebook.Id.ToString("D"));
+        ebookEntry.GetProperty("type").GetString().Should().Be("ebook");
+        ebookEntry.GetProperty("work_id").GetString().Should().Be(work.Id.ToString("D"));
+        ebookEntry.GetProperty("title").GetString().Should().Be("Phone Ebook");
+        ebookEntry.GetProperty("author").GetString().Should().Be("Test Author");
+        ebookEntry.GetProperty("subtitle").GetString().Should().Be("A Subtitle");
+        ebookEntry.GetProperty("series").GetString().Should().Be("A Series");
+        ebookEntry.GetProperty("volume").GetString().Should().Be("2");
+        ebookEntry.GetProperty("language").GetString().Should().Be("en");
+        ebookEntry.GetProperty("published").GetString().Should().Be("1955");
+        ebookEntry.GetProperty("description").GetString().Should().Be("A blurb");
+        ebookEntry.GetProperty("format").GetString().Should().Be("epub");
+        ebookEntry.GetProperty("has_file").GetBoolean().Should().BeTrue();
+        ebookEntry.GetProperty("file_size").GetInt64().Should().Be(payload.Length);
+        ebookEntry.TryGetProperty("file_version", out _).Should().BeFalse();
+        ebookEntry.GetProperty("cover_version").GetString().Should().NotBeNullOrWhiteSpace();
+        ebookEntry.GetProperty("collection_ids").EnumerateArray()
+            .Select(id => id.GetString()).Should().Equal(collection.Id.ToString("D"));
+        ebookEntry.GetProperty("rating").GetInt32().Should().Be(4);
+        ebookEntry.GetProperty("favourite").GetBoolean().Should().BeTrue();
+        ebookEntry.GetProperty("reading_status").GetString().Should().Be("reading");
+        ebookEntry.GetProperty("progress_percent").GetInt32().Should().Be(42);
+        ebookEntry.GetProperty("location").GetString().Should().Be("epubcfi(/6/2!/4/2)");
+        ebookEntry.GetProperty("last_read_at").GetString().Should().Be("2026-12-02T10:00:00Z");
+        ebookEntry.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(
+            "id", "work_id", "type", "title", "author", "subtitle", "series",
+            "volume", "language", "published", "description", "format", "has_file",
+            "file_size", "cover_version", "collection_ids", "rating", "favourite",
+            "reading_status", "progress_percent", "location", "last_read_at");
+
+        var audioEntry = books.Single(b => b.GetProperty("id").GetString() == audio.Id.ToString("D"));
+        audioEntry.GetProperty("type").GetString().Should().Be("audiobook");
+        audioEntry.GetProperty("has_file").GetBoolean().Should().BeFalse();
+        audioEntry.GetProperty("duration").GetString().Should().Be("13:42:00");
+        audioEntry.GetProperty("narrator").GetString().Should().Be("A Reader");
+        audioEntry.GetProperty("rating").GetInt32().Should().Be(4);
+        audioEntry.GetProperty("favourite").GetBoolean().Should().BeTrue();
+        audioEntry.GetProperty("reading_status").GetString().Should().Be("unread");
+        audioEntry.GetProperty("progress_percent").GetInt32().Should().Be(0);
+        audioEntry.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(
+            "id", "work_id", "type", "title", "author", "has_file",
+            "collection_ids", "rating", "favourite", "reading_status",
+            "progress_percent", "duration", "narrator");
+
+        var physicalEntry = books.Single(b => b.GetProperty("id").GetString() == physical.Id.ToString("D"));
+        physicalEntry.GetProperty("type").GetString().Should().Be("physical");
+        physicalEntry.GetProperty("has_file").GetBoolean().Should().BeFalse();
+        physicalEntry.GetProperty("reading_status").GetString().Should().Be("finished");
+        physicalEntry.GetProperty("progress_percent").GetInt32().Should().Be(100);
+        physicalEntry.GetProperty("finished_at").GetString().Should().Be("2026-12-03T11:30:00Z");
+        physicalEntry.TryGetProperty("format", out _).Should().BeFalse();
+        physicalEntry.TryGetProperty("file_size", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Collections_returns_revision_and_parent_links()
+    {
+        var authed = AuthedClient(await PairMobileDeviceAsync("Collections Phone"));
+        var parent = new CollectionModel { Name = "Parent Shelf" };
+        var child = new CollectionModel { Name = "Child Shelf", Parent = parent };
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+            db.Collections.AddRange(parent, child);
+            await db.SaveChangesAsync();
+        }
+
+        var revision = await authed.GetFromJsonAsync<JsonElement>("/mobile/v1/library/revision");
+        var response = await authed.GetAsync("/mobile/v1/collections");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        body.GetProperty("revision").GetString().Should().Be(revision.GetProperty("revision").GetString());
+
+        var collections = body.GetProperty("collections").EnumerateArray().ToList();
+        var parentEntry = collections.Single(c => c.GetProperty("id").GetString() == parent.Id.ToString("D"));
+        parentEntry.GetProperty("name").GetString().Should().Be("Parent Shelf");
+        parentEntry.TryGetProperty("parent_id", out var rootParent).Should().BeTrue();
+        rootParent.ValueKind.Should().Be(JsonValueKind.Null);
+
+        var childEntry = collections.Single(c => c.GetProperty("id").GetString() == child.Id.ToString("D"));
+        childEntry.GetProperty("name").GetString().Should().Be("Child Shelf");
+        childEntry.GetProperty("parent_id").GetString().Should().Be(parent.Id.ToString("D"));
+    }
+
+    private HttpClient AuthedClient(string token)
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
+
+    private async Task<string> PairMobileDeviceAsync(string name)
+    {
+        var startResp = await Client.PostAsJsonAsync("/mobile/v1/pair/start", new
+        {
+            device_name = name,
+            device_pubkey = $"{Guid.NewGuid():N}{Guid.NewGuid():N}",
+        });
+        startResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var started = await startResp.Content.ReadFromJsonAsync<JsonElement>();
+        var pairId = started.GetProperty("pair_id").GetString()!;
+        var code = started.GetProperty("code").GetString()!;
+
+        var approve = await Client.PostAsync($"/api/carrel/pairing/{code}/approve", null);
+        approve.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var poll = await Client.GetFromJsonAsync<JsonElement>($"/mobile/v1/pair/{pairId}");
+        poll.GetProperty("status").GetString().Should().Be("approved");
+        return poll.GetProperty("token").GetString()!;
+    }
+
+    private async Task<List<string>> SeedBooksAsync(int count)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+        var work = new WorkModel
+        {
+            Title = $"Pagination Work {Guid.NewGuid():N}",
+            Author = "Test Author",
+            NormalizedTitle = $"PAGINATION WORK {Guid.NewGuid():N}",
+            NormalizedAuthor = "TEST AUTHOR",
+        };
+        var books = new List<BookModel>(count);
+        for (var i = 0; i < count; i++)
+        {
+            books.Add(new EBookModel
+            {
+                Title = $"Pagination Book {Guid.NewGuid():N}",
+                Author = "Test Author",
+                Status = BookStatus.Ready,
+                Work = work,
+                WorkId = work.Id,
+            });
+        }
+
+        db.Works.Add(work);
+        db.Books.AddRange(books);
+        await db.SaveChangesAsync();
+        return books.Select(book => book.Id.ToString("D")).ToList();
+    }
+
+    private async Task StoreBookFileAsync(Guid bookId, byte[] payload, string fileName)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var storage = scope.ServiceProvider.GetRequiredService<IBookAssetStorage>();
+        var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+        await using var ms = new MemoryStream(payload);
+        var savedName = await storage.SaveBookFileAsync(bookId, ms, fileName);
+        var row = await db.Books.SingleAsync(b => b.Id == bookId);
+        row.FileDetails.HasFile = true;
+        row.FileDetails.FileName = savedName;
+        await db.SaveChangesAsync();
+    }
+
+    private async Task StoreBookCoverAsync(Guid bookId, byte[] payload)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var storage = scope.ServiceProvider.GetRequiredService<IBookAssetStorage>();
+        var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+        await using var ms = new MemoryStream(payload);
+        var savedName = await storage.SaveBookCoverAsync(bookId, ms, "phone-cover.png");
+        var row = await db.Books.SingleAsync(b => b.Id == bookId);
+        row.FileDetails.SetCover(savedName);
+        await db.SaveChangesAsync();
+    }
+}

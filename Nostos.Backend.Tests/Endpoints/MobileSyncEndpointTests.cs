@@ -105,7 +105,9 @@ public sealed class MobileSyncEndpointTests : IClassFixture<LibraryEndpointFacto
         version.Should().NotBeNullOrWhiteSpace();
         version.Should().NotContain("+");
         body.GetProperty("features").EnumerateArray().Select(f => f.GetString())
-            .Should().Equal("pairing", "topics", "annotations", "progress", "files", "thumbnails");
+            .Should().Equal(
+                "pairing", "topics", "annotations", "progress", "files", "thumbnails",
+                "library", "collections");
     }
 
     [Fact]
@@ -131,6 +133,9 @@ public sealed class MobileSyncEndpointTests : IClassFixture<LibraryEndpointFacto
     [Fact]
     public async Task Token_scope_refuses_mobile_on_carrel_and_ruelle_and_refuses_other_kinds_on_mobile()
     {
+        foreach (var path in new[] { "/mobile/v1/library/revision", "/mobile/v1/library", "/mobile/v1/collections" })
+            (await Client.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.Unauthorized, path);
+
         var mobileToken = await PairMobileDeviceAsync("Scope Phone");
         var carrelToken = await PairCarrelDeviceAsync("Scope Laptop");
         var ruelleToken = await PairRuelleDeviceAsync("Scope Kobo");
@@ -180,6 +185,9 @@ public sealed class MobileSyncEndpointTests : IClassFixture<LibraryEndpointFacto
                 await client.GetAsync($"/mobile/v1/books/{bookId}/file"),
                 await client.GetAsync($"/mobile/v1/books/{bookId}/cover"),
                 await client.GetAsync($"/mobile/v1/books/{bookId}/cover?width=200"),
+                await client.GetAsync("/mobile/v1/library/revision"),
+                await client.GetAsync("/mobile/v1/library"),
+                await client.GetAsync("/mobile/v1/collections"),
             };
             foreach (var response in refusals)
             {
@@ -193,6 +201,9 @@ public sealed class MobileSyncEndpointTests : IClassFixture<LibraryEndpointFacto
         // Each token still works on its own protocol.
         (await mobile.PostAsJsonAsync("/mobile/v1/topics/sync", new { })).StatusCode
             .Should().Be(HttpStatusCode.OK);
+        (await mobile.GetAsync("/mobile/v1/library/revision")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await mobile.GetAsync("/mobile/v1/library")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await mobile.GetAsync("/mobile/v1/collections")).StatusCode.Should().Be(HttpStatusCode.OK);
         (await carrel.GetAsync("/carrel/v1/files")).StatusCode.Should().Be(HttpStatusCode.OK);
         (await ruelle.GetAsync("/ruelle/v1/library")).StatusCode.Should().Be(HttpStatusCode.OK);
     }
