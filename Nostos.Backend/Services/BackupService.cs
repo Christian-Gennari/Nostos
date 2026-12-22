@@ -908,6 +908,7 @@ public class BackupService : IBackupService
                     replacedLive = true;
 
                     await RenewCoverVersionsAsync(activeDbPath, ct);
+                    await RenewNoteAddedAtAsync(activeDbPath, ct);
 
                     SelfHostedSqliteFile.ClearPools();
                     SelfHostedSqliteFile.VerifyIntegrity(activeDbPath);
@@ -1066,6 +1067,31 @@ public class BackupService : IBackupService
         renew.CommandText =
             "UPDATE \"Books\" SET \"FileDetails_CoverVersion\" = lower(hex(randomblob(8))) " +
             "WHERE \"FileDetails_CoverFileName\" IS NOT NULL";
+        await renew.ExecuteNonQueryAsync(ct);
+    }
+
+    /// <summary>
+    /// A restored library's notes entered it at the restore, whatever source
+    /// dates the backup kept, so paired devices with newer cursors receive
+    /// them (issue #2001). Older backups without the column are left alone.
+    /// </summary>
+    private static async Task RenewNoteAddedAtAsync(string databasePath, CancellationToken ct)
+    {
+        await using var connection = new SqliteConnection(
+            new SqliteConnectionStringBuilder { DataSource = databasePath, Pooling = false }.ToString());
+        await connection.OpenAsync(ct);
+
+        await using (var probe = connection.CreateCommand())
+        {
+            probe.CommandText =
+                "SELECT COUNT(*) FROM pragma_table_info('Notes') WHERE name = 'AddedAt'";
+            if (Convert.ToInt64(await probe.ExecuteScalarAsync(ct)) == 0)
+                return;
+        }
+
+        await using var renew = connection.CreateCommand();
+        renew.CommandText = "UPDATE \"Notes\" SET \"AddedAt\" = $now";
+        renew.Parameters.AddWithValue("$now", DateTime.UtcNow);
         await renew.ExecuteNonQueryAsync(ct);
     }
 

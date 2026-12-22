@@ -141,6 +141,7 @@ public sealed class MobileLibraryEndpointTests : IClassFixture<LibraryEndpointFa
         var authed = AuthedClient(await PairMobileDeviceAsync("Fields Phone"));
         var readAt = new DateTime(2026, 12, 2, 10, 0, 0, DateTimeKind.Utc);
         var finishedAt = new DateTime(2026, 12, 3, 11, 30, 0, DateTimeKind.Utc);
+        var addedAt = new DateTime(2026, 12, 1, 9, 0, 0, DateTimeKind.Utc);
 
         var work = new WorkModel
         {
@@ -157,6 +158,7 @@ public sealed class MobileLibraryEndpointTests : IClassFixture<LibraryEndpointFa
             Title = "Phone Ebook",
             Author = "Test Author",
             Status = BookStatus.Ready,
+            CreatedAt = addedAt,
             Work = work,
             WorkId = work.Id,
             Metadata = new BookMetadata
@@ -252,11 +254,13 @@ public sealed class MobileLibraryEndpointTests : IClassFixture<LibraryEndpointFa
         ebookEntry.GetProperty("progress_percent").GetInt32().Should().Be(42);
         ebookEntry.GetProperty("location").GetString().Should().Be("epubcfi(/6/2!/4/2)");
         ebookEntry.GetProperty("last_read_at").GetString().Should().Be("2026-12-02T10:00:00Z");
+        ebookEntry.GetProperty("added_at").GetString().Should().Be("2026-12-01T09:00:00Z");
         ebookEntry.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(
             "id", "work_id", "type", "title", "author", "subtitle", "series",
             "volume", "language", "published", "description", "format", "has_file",
             "cover_version", "collection_ids", "rating", "favourite",
-            "reading_status", "progress_percent", "location", "last_read_at");
+            "reading_status", "progress_percent", "location", "last_read_at",
+            "added_at");
 
         var audioEntry = books.Single(b => b.GetProperty("id").GetString() == audio.Id.ToString("D"));
         audioEntry.GetProperty("type").GetString().Should().Be("audiobook");
@@ -267,10 +271,11 @@ public sealed class MobileLibraryEndpointTests : IClassFixture<LibraryEndpointFa
         audioEntry.GetProperty("favourite").GetBoolean().Should().BeTrue();
         audioEntry.GetProperty("reading_status").GetString().Should().Be("unread");
         audioEntry.GetProperty("progress_percent").GetInt32().Should().Be(0);
+        audioEntry.GetProperty("added_at").GetString().Should().NotBeNullOrWhiteSpace();
         audioEntry.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(
             "id", "work_id", "type", "title", "author", "has_file",
             "collection_ids", "rating", "favourite", "reading_status",
-            "progress_percent", "duration", "narrator");
+            "progress_percent", "duration", "narrator", "added_at");
 
         var physicalEntry = books.Single(b => b.GetProperty("id").GetString() == physical.Id.ToString("D"));
         physicalEntry.GetProperty("type").GetString().Should().Be("physical");

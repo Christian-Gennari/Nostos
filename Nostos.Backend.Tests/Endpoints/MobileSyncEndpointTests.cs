@@ -11,6 +11,7 @@ using Nostos.Backend.Data;
 using Nostos.Backend.Data.Models;
 using Nostos.Backend.Services;
 using Nostos.Backend.Services.Carrel;
+using Nostos.Backend.Services.Notes;
 using Nostos.Backend.Tests.Support;
 using Nostos.Shared.Dtos;
 using Xunit;
@@ -415,6 +416,63 @@ public sealed class MobileSyncEndpointTests : IClassFixture<LibraryEndpointFacto
             notes.Should().ContainSingle();
             notes[0].CreatedAt.Should().Be(new DateTime(2026, 11, 1, 10, 0, 0, DateTimeKind.Utc));
         }
+    }
+
+    [Fact]
+    public async Task A_note_imported_with_an_old_date_reaches_a_phone_through_its_old_cursor_once()
+    {
+        var authed = AuthedClient(await PairMobileDeviceAsync("Import Cursor Phone"));
+        var book = await CreateBookAsync("Old Imported Phone Note", "Import Author");
+        var oldCreatedAt = new DateTime(2020, 5, 1, 12, 0, 0, DateTimeKind.Utc);
+
+        async Task<JsonElement> SyncAsync(string? since)
+        {
+            var response = await authed.PostAsJsonAsync("/mobile/v1/annotations/sync", new
+            {
+                since,
+                annotations = Array.Empty<object>(),
+            });
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+
+        // Phone syncs before the import and keeps its cursor.
+        var before = await SyncAsync(null);
+        var oldCursor = before.GetProperty("cursor").GetString()!;
+
+        Guid noteId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var notes = scope.ServiceProvider.GetRequiredService<INoteService>();
+            var captured = await notes.CaptureAsync(new CaptureNoteRequest(
+                BookId: book.Id,
+                Content: "Imported with an old date.",
+                SelectedText: "An old phone highlight.",
+                CaptureSource: "import",
+                ProcessingMode: "verbatim",
+                SourceAnchorKind: "unknown",
+                SourceAnchorValue: "old-phone-import-anchor",
+                AnchorVerified: false,
+                HighlightColour: NoteHighlightColours.Default,
+                ClientId: "test-phone-note-import",
+                IdempotencyKey: Guid.NewGuid().ToString("N"),
+                CreatedAt: oldCreatedAt));
+            captured.Success.Should().BeTrue();
+            noteId = captured.Value!.Id;
+        }
+
+        var pull = await SyncAsync(oldCursor);
+        var seen = pull.GetProperty("annotations").EnumerateArray()
+            .Single(a => a.GetProperty("note_id").GetString() == noteId.ToString("D"));
+        seen.GetProperty("created_at").GetString().Should().Be("2020-05-01T12:00:00Z");
+        DateTimeOffset.Parse(seen.GetProperty("updated_at").GetString()!).Should()
+            .BeOnOrAfter(DateTimeOffset.Parse(oldCursor));
+
+        // The next cursor does not deliver the same note again.
+        var nextCursor = pull.GetProperty("cursor").GetString()!;
+        var next = await SyncAsync(nextCursor);
+        next.GetProperty("annotations").EnumerateArray()
+            .Should().NotContain(a => a.GetProperty("note_id").GetString() == noteId.ToString("D"));
     }
 
     private async Task<NoteModel> StoredNoteAsync(Guid id)

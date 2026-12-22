@@ -231,6 +231,9 @@ public sealed class PortableCompletenessInventoryTests
                     Excluded(
                         "UpdatedAt",
                         "Edit-conflict version token (issue #1404), not library content; a note without one is versioned by its CreatedAt, so an imported note works unchanged and the next edit stamps it."),
+                    Excluded(
+                        "AddedAt",
+                        "Server-receive sync watermark (issue #2001), not library content; a restore stamps it for the destination library so paired devices receive the notes."),
                 ],
                 excludedNavigations:
                 [

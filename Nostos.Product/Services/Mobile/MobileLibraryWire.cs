@@ -67,7 +67,11 @@ public sealed record MobileLibraryBookDto(
     string? Duration,
     [property: JsonPropertyName("narrator")]
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? Narrator);
+    string? Narrator,
+    // When the book was added to this library (its CreatedAt), ISO-8601 UTC.
+    [property: JsonPropertyName("added_at")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? AddedAt);
 
 public sealed record MobileCollectionsResponse(
     [property: JsonPropertyName("revision")] string Revision,

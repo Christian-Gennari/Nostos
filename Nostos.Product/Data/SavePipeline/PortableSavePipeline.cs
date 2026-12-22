@@ -48,6 +48,7 @@ internal sealed class PortableSavePipeline
     {
         MissingWorkAssigner.Assign(db);
         NoteUpdateStamper.Stamp(db.ChangeTracker);
+        NoteAddedStamper.Stamp(db.ChangeTracker);
         PhysicalBookFileGuard.EnsurePhysicalBooksHaveNoFile(db.ChangeTracker);
         if (!HasPortableChanges(db.ChangeTracker))
             return commitSave(acceptAllChangesOnSuccess);
@@ -85,6 +86,7 @@ internal sealed class PortableSavePipeline
     {
         await MissingWorkAssigner.AssignAsync(db, cancellationToken);
         NoteUpdateStamper.Stamp(db.ChangeTracker);
+        NoteAddedStamper.Stamp(db.ChangeTracker);
         PhysicalBookFileGuard.EnsurePhysicalBooksHaveNoFile(db.ChangeTracker);
         if (!HasPortableChanges(db.ChangeTracker))
             return await commitSave(acceptAllChangesOnSuccess, cancellationToken);

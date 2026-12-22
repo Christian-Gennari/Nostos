@@ -27,6 +27,13 @@ public class NoteModel
     // before the column existed; its version is then CreatedAt (NoteDto.UpdatedAt).
     public DateTime? UpdatedAt { get; set; }
 
+    // When this note entered the library (issue #2001), separate from the
+    // source date in CreatedAt. Importers keep the source's CreatedAt, so the
+    // sync feeds need a server-receive watermark to deliver a newly added old
+    // note to an already-paired device. Null on notes added before the column
+    // existed; their delivery version is then UpdatedAt or CreatedAt.
+    public DateTime? AddedAt { get; set; }
+
     public Guid BookId { get; set; }
     public BookModel? Book { get; set; }
 

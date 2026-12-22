@@ -26,6 +26,7 @@ internal static class LaterBookColumns
             "ALTER TABLE \"Notes\" ADD COLUMN \"HighlightColour\" TEXT NULL");
         await RestorePassageColumnsAsync(db);
         await RestoreNoteUpdatedAtAsync(db);
+        await RestoreNoteAddedAtAsync(db);
         await RestoreTopicDescriptionAsync(db);
         await RestoreCoverVersionAsync(db);
         await RestoreTopicNormalizedNameAsync(db);
@@ -152,6 +153,14 @@ internal static class LaterBookColumns
     public static async Task RestoreNoteUpdatedAtAsync(NostosDbContext db) =>
         await db.Database.ExecuteSqlRawAsync(
             "ALTER TABLE \"Notes\" ADD COLUMN \"UpdatedAt\" TEXT NULL");
+
+    /// <summary>
+    /// AddNoteAddedAt (issue #2001): the server-receive watermark the current
+    /// model writes on every added note.
+    /// </summary>
+    public static async Task RestoreNoteAddedAtAsync(NostosDbContext db) =>
+        await db.Database.ExecuteSqlRawAsync(
+            "ALTER TABLE \"Notes\" ADD COLUMN \"AddedAt\" TEXT NULL");
 
     public static async Task RestorePassageColumnsAsync(NostosDbContext db)
     {

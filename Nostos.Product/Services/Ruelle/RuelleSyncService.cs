@@ -614,12 +614,21 @@ public sealed class RuelleSyncService(
 
         var liveNoteIds = notes.Select(n => n.Id).ToHashSet();
         var responseNotes = new List<RuelleAnnotationDto>(notes.Count);
+        DateTime? newestNote = null;
+        DateTime? newestTombstone = null;
+        void RecordNote(DateTime when)
+        {
+            if (newestNote is null || when > newestNote.Value)
+                newestNote = when;
+        }
+
         foreach (var note in notes)
         {
-            var effectiveUpdated = note.UpdatedAt ?? note.CreatedAt;
+            var effectiveUpdated = NoteDeliveryVersion(note);
             if (sinceUtc is not null && effectiveUpdated < sinceUtc.Value)
                 continue;
 
+            RecordNote(effectiveUpdated);
             var topicIds = note.NoteTopics
                 .Select(nt => nt.TopicId.ToString("D"))
                 .Distinct(StringComparer.Ordinal)
@@ -655,6 +664,9 @@ public sealed class RuelleSyncService(
                 || t.DeletedAtUtc >= sinceUtc.Value
                 || rejectedNoteIds.Contains(t.EntityId)))
         {
+            var deletedAtUtc = tombstone.DeletedAtUtc;
+            if (newestTombstone is null || deletedAtUtc > newestTombstone.Value)
+                newestTombstone = deletedAtUtc;
             var deletedAt = FormatUtc(tombstone.DeletedAtUtc);
             responseNotes.Add(new RuelleAnnotationDto(
                 NoteId: tombstone.EntityId.ToString("D"),
@@ -677,7 +689,19 @@ public sealed class RuelleSyncService(
                 DeletedAt: deletedAt));
         }
 
-        return new RuelleAnnotationsSyncResponse(responseNotes, FormatUtc(now));
+        var cursorUtc = now;
+        if (newestNote is { } noteVersion && noteVersion <= now
+            && noteVersion.AddTicks(1) > cursorUtc)
+        {
+            cursorUtc = noteVersion.AddTicks(1);
+        }
+        if (newestTombstone is { } deletedVersion
+            && deletedVersion <= now
+            && deletedVersion > cursorUtc)
+        {
+            cursorUtc = deletedVersion;
+        }
+        return new RuelleAnnotationsSyncResponse(responseNotes, FormatUtc(cursorUtc));
     }
 
     /// <summary>
@@ -1104,7 +1128,24 @@ public sealed class RuelleSyncService(
         return null;
     }
 
-    private static string FormatUtc(DateTime dt) =>
-        DateTime.SpecifyKind(dt, DateTimeKind.Utc)
-            .ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+    /// <summary>
+    /// The version a device compares against its cursor. A note imported with
+    /// the source's old CreatedAt still entered the library when AddedAt says,
+    /// so that is when a paired device must receive it (issue #2001). The
+    /// edit-conflict version stays <see cref="NoteModel.UpdatedAt"/> or
+    /// CreatedAt: an old client's base_updated_at keeps matching until edited.
+    /// </summary>
+    private static DateTime NoteDeliveryVersion(NoteModel note)
+    {
+        var version = note.UpdatedAt ?? note.CreatedAt;
+        return note.AddedAt is { } addedAt && addedAt > version ? addedAt : version;
+    }
+
+    private static string FormatUtc(DateTime dt)
+    {
+        var utc = DateTime.SpecifyKind(dt, DateTimeKind.Utc);
+        return utc.Ticks % TimeSpan.TicksPerSecond == 0
+            ? utc.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture)
+            : utc.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", CultureInfo.InvariantCulture);
+    }
 }

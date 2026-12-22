@@ -512,6 +512,52 @@ public sealed class RuelleSyncEndpointTests : IClassFixture<LibraryEndpointFacto
     }
 
     [Fact]
+    public async Task A_note_imported_with_an_old_date_reaches_a_device_through_its_old_cursor_once()
+    {
+        var authed = AuthedClient(await PairRuelleDeviceAsync("Kobo Import Cursor"));
+        var book = await CreateBookAsync($"Imported old note {Guid.NewGuid():N}", "Import Author");
+        var oldCreatedAt = new DateTime(2020, 5, 1, 12, 0, 0, DateTimeKind.Utc);
+
+        // Device syncs before the import and keeps its cursor.
+        var before = await PostAnnotationsSyncAsync(authed, since: null);
+        var oldCursor = before.GetProperty("cursor").GetString()!;
+
+        Guid noteId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var notes = scope.ServiceProvider.GetRequiredService<INoteService>();
+            var captured = await notes.CaptureAsync(new CaptureNoteRequest(
+                BookId: book.Id,
+                Content: "Imported with an old date.",
+                SelectedText: "An old highlight.",
+                CaptureSource: "import",
+                ProcessingMode: "verbatim",
+                SourceAnchorKind: "unknown",
+                SourceAnchorValue: "old-import-anchor",
+                AnchorVerified: false,
+                HighlightColour: NoteHighlightColours.Default,
+                ClientId: "test-note-import",
+                IdempotencyKey: Guid.NewGuid().ToString("N"),
+                CreatedAt: oldCreatedAt));
+            captured.Success.Should().BeTrue();
+            noteId = captured.Value!.Id;
+        }
+
+        var pull = await PostAnnotationsSyncAsync(authed, oldCursor);
+        var seen = pull.GetProperty("annotations").EnumerateArray()
+            .Single(a => a.GetProperty("note_id").GetString() == noteId.ToString("D"));
+        seen.GetProperty("created_at").GetString().Should().Be("2020-05-01T12:00:00Z");
+        DateTimeOffset.Parse(seen.GetProperty("updated_at").GetString()!).Should()
+            .BeOnOrAfter(DateTimeOffset.Parse(oldCursor));
+
+        // The next cursor does not deliver the same note again.
+        var nextCursor = pull.GetProperty("cursor").GetString()!;
+        var next = await PostAnnotationsSyncAsync(authed, nextCursor);
+        next.GetProperty("annotations").EnumerateArray()
+            .Should().NotContain(a => a.GetProperty("note_id").GetString() == noteId.ToString("D"));
+    }
+
+    [Fact]
     public async Task Deleting_a_book_in_nostos_reports_the_book_and_its_notes_as_tombstones()
     {
         var token = await PairRuelleDeviceAsync("Kobo Book Deletion");
