@@ -101,6 +101,7 @@ public static class CarrelProtocolEndpoints
             context.HttpContext.Response.Headers.CacheControl = "no-store";
             return await next(context);
         });
+        files.AddTokenScopeFilter(mobileOnly: false, Forbidden);
 
         files.MapGet("/files", async (
             string? since,
@@ -221,4 +222,7 @@ public static class CarrelProtocolEndpoints
 
     private static IResult BadRequest(string error) =>
         Results.Json(new CarrelErrorResponse(error), statusCode: StatusCodes.Status400BadRequest);
+
+    private static IResult Forbidden() =>
+        Results.Json(new CarrelErrorResponse("forbidden"), statusCode: StatusCodes.Status403Forbidden);
 }

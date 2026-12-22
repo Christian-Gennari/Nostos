@@ -31,19 +31,29 @@ public static class CarrelCompanionKind
 {
     public const string Carrel = "carrel";
     public const string Ruelle = "ruelle";
+    public const string Mobile = "mobile";
 
     private const string CarrelPrefix = "carrel:";
     private const string RuellePrefix = "ruelle:";
+    private const string MobilePrefix = "mobile:";
 
     public static string Normalize(string? companion) =>
-        string.Equals(companion, Ruelle, StringComparison.OrdinalIgnoreCase) ? Ruelle : Carrel;
+        string.Equals(companion, Ruelle, StringComparison.OrdinalIgnoreCase) ? Ruelle
+        : string.Equals(companion, Mobile, StringComparison.OrdinalIgnoreCase) ? Mobile
+        : Carrel;
 
     public static string TagPublicKey(string publicKey, string? companion)
     {
         var normalized = Normalize(companion);
-        var prefix = normalized == Ruelle ? RuellePrefix : CarrelPrefix;
+        var prefix = normalized switch
+        {
+            Ruelle => RuellePrefix,
+            Mobile => MobilePrefix,
+            _ => CarrelPrefix,
+        };
         if (publicKey.StartsWith(RuellePrefix, StringComparison.Ordinal)
-            || publicKey.StartsWith(CarrelPrefix, StringComparison.Ordinal))
+            || publicKey.StartsWith(CarrelPrefix, StringComparison.Ordinal)
+            || publicKey.StartsWith(MobilePrefix, StringComparison.Ordinal))
         {
             return publicKey;
         }
@@ -60,6 +70,8 @@ public static class CarrelCompanionKind
         {
             if (storedPublicKey.StartsWith(RuellePrefix, StringComparison.Ordinal))
                 return Ruelle;
+            if (storedPublicKey.StartsWith(MobilePrefix, StringComparison.Ordinal))
+                return Mobile;
             if (storedPublicKey.StartsWith(CarrelPrefix, StringComparison.Ordinal))
                 return Carrel;
         }
@@ -91,7 +103,11 @@ public sealed record CarrelPendingPairing(
     string Companion = CarrelCompanionKind.Carrel);
 
 /// <summary>The token's owner, once it checked out.</summary>
-public sealed record CarrelDeviceIdentity(Guid DeviceId, string OwnerKey, string Name);
+public sealed record CarrelDeviceIdentity(
+    Guid DeviceId,
+    string OwnerKey,
+    string Name,
+    string Companion = CarrelCompanionKind.Carrel);
 
 /// <summary>What approving a code did.</summary>
 public abstract record CarrelApprovalOutcome
@@ -444,7 +460,11 @@ public sealed class CarrelPairingService(
                 .ExecuteUpdateAsync(s => s.SetProperty(d => d.LastUsedAtUtc, now), ct);
         }
 
-        return new CarrelDeviceIdentity(device.Id, device.OwnerKey, device.Name);
+        return new CarrelDeviceIdentity(
+            device.Id,
+            device.OwnerKey,
+            device.Name,
+            CarrelCompanionKind.Resolve(device.PublicKey, device.Name));
     }
 
     private string Protect(string token) =>
