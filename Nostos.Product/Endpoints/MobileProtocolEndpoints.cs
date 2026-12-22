@@ -9,8 +9,8 @@ namespace Nostos.Backend.Endpoints;
 
 /// <summary>
 /// Paired phone sync protocol v1 (<c>/mobile/v1</c>): anonymous runtime
-/// capabilities and pairing, then authenticated library, collections, topic,
-/// annotation, progress, book file and cover routes.
+/// capabilities and pairing, then authenticated account id, library,
+/// collections, topic, annotation, progress, book file and cover routes.
 /// </summary>
 public static class MobileProtocolEndpoints
 {
@@ -30,6 +30,7 @@ public static class MobileProtocolEndpoints
         "thumbnails",
         "library",
         "collections",
+        "account",
     ];
 
     public static bool MapMobileProtocolEndpoints(
@@ -62,6 +63,13 @@ public static class MobileProtocolEndpoints
         authed.AddTokenScopeFilter(
             mobileOnly: true,
             CompanionProtocolEndpoints.RuelleForbidden);
+
+        // GET /mobile/v1/account: an opaque id that stays the same for one
+        // owner across pairings, so a phone never mixes unsent notes from two
+        // accounts. It is derived from the owner key and never returns it.
+        authed.MapGet("/account", (HttpContext http) =>
+            Results.Ok(new MobileAccountResponse(
+                MobileAccountId.ForOwner(CompanionProtocolEndpoints.OwnerOf(http)))));
 
         MapLibraryRoutes(authed);
         authed.MapBookFileRoute();
@@ -191,3 +199,7 @@ public sealed record MobileCapabilitiesResponse(
     [property: JsonPropertyName("protocol")] string Protocol,
     [property: JsonPropertyName("server_version")] string ServerVersion,
     [property: JsonPropertyName("features")] IReadOnlyList<string> Features);
+
+/// <summary>The opaque account id of the token's owner.</summary>
+public sealed record MobileAccountResponse(
+    [property: JsonPropertyName("account")] string Account);

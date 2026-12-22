@@ -74,7 +74,7 @@ migration and MCP all depend on a policy or service the host supplies.
 | MCP connected apps | `/api/mcp/apps` | Settings → Connected apps |
 | Carrel | `/carrel/v1`, `/api/carrel` | Device sync protocol and its pairing/management routes |
 | Ruelle | `/ruelle/v1` | E-reader sync protocol: pairing, library, files, topics, annotations and progress |
-| Mobile | `/mobile/v1` | Paired phone sync protocol: capabilities, pairing, library feed (ETag/304) and collections, files, covers, topics, annotations and progress |
+| Mobile | `/mobile/v1` | Paired phone sync protocol: capabilities, pairing, account id, library feed (ETag/304) and collections, files, covers, topics, annotations and progress |
 | Managed backups | `/api/managed-backups` | Read-only hosted backup history; `501` without a provider |
 | Portability | `/api/portability` | Portable export, Markdown export and import |
 | Migration | `/api/portability/migration` | Preflight, jobs, resumable transfer, activation and recovery |
