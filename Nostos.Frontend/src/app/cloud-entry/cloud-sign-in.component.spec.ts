@@ -47,8 +47,9 @@ describe('CloudSignInComponent', () => {
     });
   });
 
-  async function render() {
+  async function render(allowSignUp = true) {
     const fixture = TestBed.createComponent(CloudSignInComponent);
+    fixture.componentRef.setInput('allowSignUp', allowSignUp);
     const navigate = vi.spyOn(fixture.componentInstance, 'navigateTo').mockImplementation(() => {});
     fixture.detectChanges(); // runs ngOnInit
     await new Promise((resolve) => setTimeout(resolve));
@@ -132,5 +133,44 @@ describe('CloudSignInComponent', () => {
 
     expect(signIn.loadClerk).not.toHaveBeenCalled();
     expect(fixture.componentInstance.state()).toBe('hosted');
+  });
+
+  it('keeps the create-account link hidden when sign-up is not allowed', async () => {
+    const { fixture } = await render(false);
+
+    expect(fixture.componentInstance.state()).toBe('form');
+    expect(clerk.mountSignIn).toHaveBeenCalledTimes(1);
+    const props = clerk.mountSignIn.mock.calls[0][1];
+    expect(props.withSignUp).toBe(false);
+    expect(props.forceRedirectUrl).toBe(`${location.origin}/api/auth/login?returnUrl=%2Flibrary`);
+    expect('signUpForceRedirectUrl' in props).toBe(false);
+    const elements = (props.appearance as { elements: Record<string, unknown> }).elements;
+    expect(elements['footerAction']).toEqual({ display: 'none' });
+    expect(elements['header']).toEqual({ display: 'none' });
+
+    await fixture.componentInstance.useAnotherAccount();
+    expect(clerk.mountSignIn.mock.calls[1][1].withSignUp).toBe(false);
+  });
+
+  it('keeps sign-up enabled by default with no footer hidden', async () => {
+    await render();
+
+    const props = clerk.mountSignIn.mock.calls[0][1];
+    expect(props.withSignUp).toBe(true);
+    expect(props.signUpForceRedirectUrl).toBe(props.forceRedirectUrl);
+    const elements = (props.appearance as { elements: Record<string, unknown> }).elements;
+    expect(elements['footerAction']).toBeUndefined();
+  });
+
+  it('says Sign in in the hosted fallback when sign-up is not allowed', async () => {
+    signIn.loadClerk.mockResolvedValue(null);
+    const { fixture, navigate, el } = await render(false);
+
+    expect(fixture.componentInstance.state()).toBe('hosted');
+    const button = el.querySelector('button') as HTMLButtonElement;
+    expect(button.textContent?.trim()).toBe('Sign in');
+    expect(button.textContent).not.toContain('create account');
+    button.click();
+    expect(navigate).toHaveBeenCalledWith('/api/auth/login?returnUrl=%2F&prompt=login');
   });
 });
