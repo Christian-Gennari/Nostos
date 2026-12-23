@@ -117,6 +117,7 @@ public sealed class NoteHighlightColourMigrationTests : IDisposable
             // The current model also reads the later passage columns.
             await LaterBookColumns.RestorePassageColumnsAsync(db);
             await LaterBookColumns.RestoreNoteUpdatedAtAsync(db);
+            await LaterBookColumns.RestoreNoteAddedAtAsync(db);
         }
 
         await using (var db = new NostosDbContext(options))

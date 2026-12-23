@@ -90,6 +90,9 @@ public static class MobileProtocolEndpoints
     /// <c>If-None-Match</c> answers 304 without a body. Both 200 and 304 carry
     /// <c>X-Nostos-Revision</c> with the current revision and keep
     /// <c>Cache-Control: no-store</c>; the client handles the tags itself.
+    /// Each library book carries an optional <c>added_at</c> (ISO 8601 UTC)
+    /// from the book's <c>CreatedAt</c>, so a phone can sort by when the book
+    /// was added; it is part of the page content and its ETag.
     /// </summary>
     private static void MapLibraryRoutes(RouteGroupBuilder group)
     {

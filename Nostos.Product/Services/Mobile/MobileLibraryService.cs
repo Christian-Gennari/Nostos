@@ -77,7 +77,8 @@ public sealed class MobileLibraryService(ICarrelDeviceDirectory directory)
                 LastReadAt: FormatUtc(row.LastReadAt),
                 FinishedAt: FormatUtc(row.FinishedAt),
                 Duration: row.Duration,
-                Narrator: row.Narrator));
+                Narrator: row.Narrator,
+                AddedAt: FormatUtc(row.CreatedAt)));
         }
 
         var next = hasMore && pageRows.Count > 0
@@ -142,7 +143,8 @@ public sealed class MobileLibraryService(ICarrelDeviceDirectory directory)
                 book.Progress.LastReadAt,
                 book.Progress.FinishedAt,
                 book is AudioBookModel ? ((AudioBookModel)book).Duration : null,
-                book is AudioBookModel ? ((AudioBookModel)book).Narrator : null));
+                book is AudioBookModel ? ((AudioBookModel)book).Narrator : null,
+                book.CreatedAt));
     }
 
     internal static IQueryable<MobileCollectionRow> CollectionsQuery(NostosDbContext db) =>
@@ -224,7 +226,8 @@ internal sealed record MobileLibraryBookRow(
     DateTime? LastReadAt,
     DateTime? FinishedAt,
     string? Duration,
-    string? Narrator);
+    string? Narrator,
+    DateTime CreatedAt);
 
 internal sealed record MobileCollectionRow(
     Guid Id,
