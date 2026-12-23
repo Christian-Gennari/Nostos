@@ -1,8 +1,12 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Nostos.Backend.Data;
 using Nostos.Backend.Data.Models;
 using Nostos.Backend.Services.Carrel;
+using Nostos.Product.Alignment;
 using Nostos.Shared.Enums;
 
 namespace Nostos.Backend.Services.Mobile;
@@ -46,46 +50,213 @@ public sealed class MobileLibraryService(ICarrelDeviceDirectory directory)
 
         var hasMore = rows.Count > limit;
         var pageRows = hasMore ? rows.Take(limit).ToList() : rows;
+        var audioExtras = await LoadAudioExtrasAsync(db, pageRows, ct);
         var books = new List<MobileLibraryBookDto>(pageRows.Count);
 
         foreach (var row in pageRows)
-        {
-            books.Add(new MobileLibraryBookDto(
-                Id: row.Id.ToString("D"),
-                WorkId: row.WorkId.ToString("D"),
-                Type: row.IsAudio ? "audiobook" : row.IsPhysical ? "physical" : "ebook",
-                Title: row.Title,
-                Author: row.Author,
-                Subtitle: row.Subtitle,
-                Series: row.Series,
-                Volume: row.Volume,
-                Language: row.Language,
-                Published: row.Published,
-                Description: row.Description,
-                Format: FormatFromFileName(row.FileName),
-                HasFile: row.HasFile,
-                CoverVersion: row.CoverFileName is null ? null : row.CoverVersion,
-                CollectionIds: row.CollectionIds
-                    .OrderBy(id => id)
-                    .Select(id => id.ToString("D"))
-                    .ToList(),
-                Rating: row.WorkRating,
-                Favourite: row.WorkFavorite,
-                ReadingStatus: ReadingStatusFor(row.ProgressPercent, row.Location, row.FinishedAt),
-                ProgressPercent: row.ProgressPercent,
-                Location: row.Location,
-                LastReadAt: FormatUtc(row.LastReadAt),
-                FinishedAt: FormatUtc(row.FinishedAt),
-                Duration: row.Duration,
-                Narrator: row.Narrator,
-                AddedAt: FormatUtc(row.CreatedAt)));
-        }
+            books.Add(ToBookDto(row, audioExtras.GetValueOrDefault(row.Id)));
 
         var next = hasMore && pageRows.Count > 0
             ? pageRows[^1].Id.ToString("D")
             : null;
         return new MobileLibraryPageResponse(revision, books, next);
     }
+
+    public async Task<MobileLibraryBookDto?> GetBookAsync(
+        string ownerKey,
+        Guid bookId,
+        CancellationToken ct)
+    {
+        await using var db = await directory.OpenOwnerAsync(ownerKey, ct);
+        var rows = await BooksQuery(db, null, 1, bookId).ToListAsync(ct);
+        if (rows.Count == 0)
+            return null;
+        var audioExtras = await LoadAudioExtrasAsync(db, rows, ct);
+        return ToBookDto(rows[0], audioExtras.GetValueOrDefault(rows[0].Id));
+    }
+
+    /// <summary>
+    /// Heavy audiobook columns are read in one extra query only when the page
+    /// actually holds audiobooks, so ebook and paper-book pages never select
+    /// <c>TracksJson</c> or <c>ChaptersJson</c>.
+    /// </summary>
+    private static async Task<Dictionary<Guid, AudioFileExtras>> LoadAudioExtrasAsync(
+        NostosDbContext db,
+        IReadOnlyList<MobileLibraryBookRow> rows,
+        CancellationToken ct)
+    {
+        var audioIds = rows
+            .Where(row => row.IsAudio)
+            .Select(row => row.Id)
+            .ToList();
+        if (audioIds.Count == 0)
+            return [];
+
+        var extras = await db.Books
+            .AsNoTracking()
+            .Where(book => audioIds.Contains(book.Id))
+            .Select(book => new
+            {
+                book.Id,
+                book.FileDetails.TracksJson,
+                book.FileDetails.ChaptersJson,
+            })
+            .ToListAsync(ct);
+        return extras.ToDictionary(
+            item => item.Id,
+            item => new AudioFileExtras(item.TracksJson, item.ChaptersJson));
+    }
+
+    private static MobileLibraryBookDto ToBookDto(
+        MobileLibraryBookRow row,
+        AudioFileExtras? audioExtras)
+    {
+        var isAudio = row.IsAudio;
+        IReadOnlyList<BookTrack> trackList = isAudio
+            ? BookTrackList.Parse(audioExtras?.TracksJson)
+            : [];
+        var durationSeconds = isAudio
+            ? DurationSeconds(trackList, row.Duration)
+            : null;
+        var format = FormatFromFileName(row.FileName);
+        if (format is null && trackList.Count > 0)
+            format = FormatFromFileName(trackList[0].FileName);
+        var tracks = TrackDtos(row.Id, trackList);
+        var chapters = isAudio
+            ? Chapters(audioExtras?.ChaptersJson, durationSeconds)
+            : null;
+
+        return new MobileLibraryBookDto(
+            Id: row.Id.ToString("D"),
+            WorkId: row.WorkId.ToString("D"),
+            Type: isAudio ? "audiobook" : row.IsPhysical ? "physical" : "ebook",
+            Title: row.Title,
+            Author: row.Author,
+            Subtitle: row.Subtitle,
+            Series: row.Series,
+            Volume: row.Volume,
+            Language: row.Language,
+            Published: row.Published,
+            Description: row.Description,
+            Format: format,
+            HasFile: row.HasFile,
+            CoverVersion: row.CoverFileName is null ? null : row.CoverVersion,
+            CollectionIds: row.CollectionIds
+                .OrderBy(id => id)
+                .Select(id => id.ToString("D"))
+                .ToList(),
+            Rating: row.WorkRating,
+            Favourite: row.WorkFavorite,
+            ReadingStatus: ReadingStatusFor(row.ProgressPercent, row.Location, row.FinishedAt),
+            ProgressPercent: row.ProgressPercent,
+            Location: row.Location,
+            LastReadAt: FormatUtc(row.LastReadAt),
+            FinishedAt: FormatUtc(row.FinishedAt),
+            Duration: row.Duration,
+            Narrator: row.Narrator,
+            AddedAt: FormatUtc(row.CreatedAt),
+            MediaType: isAudio ? "audiobook" : null,
+            DurationSeconds: durationSeconds,
+            Tracks: tracks,
+            Chapters: chapters);
+    }
+
+    private static double? DurationSeconds(IReadOnlyList<BookTrack> tracks, string? storedDuration)
+    {
+        if (tracks.Count > 0)
+        {
+            var totalMs = tracks.Sum(track => Math.Max(0, track.DurationMs));
+            if (totalMs > 0)
+                return totalMs / 1000d;
+        }
+
+        return AlignmentAudioDuration.ParseSeconds(storedDuration);
+    }
+
+    private static IReadOnlyList<MobileLibraryTrackDto>? TrackDtos(
+        Guid bookId,
+        IReadOnlyList<BookTrack> tracks)
+    {
+        if (tracks.Count == 0)
+            return null;
+
+        var dtos = new List<MobileLibraryTrackDto>(tracks.Count);
+        long offsetMs = 0;
+        foreach (var track in tracks)
+        {
+            dtos.Add(new MobileLibraryTrackDto(
+                Index: track.Number,
+                Title: AudiobookManifest.TrackTitle(track),
+                DurationSeconds: Math.Max(0, track.DurationMs) / 1000d,
+                StartOffsetSeconds: offsetMs / 1000d,
+                SizeBytes: track.Bytes,
+                MimeType: track.ContentType,
+                Etag: TrackEtag(bookId, track)));
+            offsetMs += Math.Max(0, track.DurationMs);
+        }
+
+        return dtos;
+    }
+
+    private static string TrackEtag(Guid bookId, BookTrack track)
+    {
+        var identity = $"{bookId:D}:{track.Number}:{track.FileName}:{track.Bytes}:{track.Crc32:x8}";
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(identity));
+        return $"\"{Convert.ToHexStringLower(hash)[..32]}\"";
+    }
+
+    private static IReadOnlyList<MobileLibraryChapterDto>? Chapters(
+        string? chaptersJson,
+        double? durationSeconds)
+    {
+        if (string.IsNullOrWhiteSpace(chaptersJson))
+            return null;
+
+        List<ChapterRow>? parsed;
+        try
+        {
+            parsed = JsonSerializer.Deserialize<List<ChapterRow>>(
+                chaptersJson,
+                ChapterJsonOptions);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+
+        if (parsed is null || parsed.Count == 0)
+            return null;
+
+        var ordered = parsed
+            .Where(chapter => chapter.StartTime is { } start
+                && double.IsFinite(start) && start >= 0)
+            .OrderBy(chapter => chapter.StartTime!.Value)
+            .ToList();
+        if (ordered.Count == 0)
+            return null;
+
+        var dtos = new List<MobileLibraryChapterDto>(ordered.Count);
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            var title = string.IsNullOrWhiteSpace(ordered[i].Title)
+                ? $"Chapter {i + 1}"
+                : ordered[i].Title!.Trim();
+            var start = ordered[i].StartTime!.Value;
+            double? end = i + 1 < ordered.Count
+                ? ordered[i + 1].StartTime!.Value
+                : durationSeconds is { } total && total >= start ? total : null;
+            dtos.Add(new MobileLibraryChapterDto(title, start, end));
+        }
+
+        return dtos;
+    }
+
+    private static readonly JsonSerializerOptions ChapterJsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+    };
+
+    private sealed record ChapterRow(string? Title, double? StartTime);
 
     public async Task<MobileCollectionsResponse> ListCollectionsAsync(
         string ownerKey,
@@ -106,12 +277,15 @@ public sealed class MobileLibraryService(ICarrelDeviceDirectory directory)
     internal static IQueryable<MobileLibraryBookRow> BooksQuery(
         NostosDbContext db,
         Guid? after,
-        int take)
+        int take,
+        Guid? bookId = null)
     {
         var query = db.Books
             .AsNoTracking()
             .Where(book => book.Status == BookStatus.Ready);
 
+        if (bookId is { } id)
+            query = query.Where(book => book.Id == id);
         if (after is { } cursor)
             query = query.Where(book => book.Id > cursor);
 
@@ -228,6 +402,10 @@ internal sealed record MobileLibraryBookRow(
     string? Duration,
     string? Narrator,
     DateTime CreatedAt);
+
+internal sealed record AudioFileExtras(
+    string? TracksJson,
+    string? ChaptersJson);
 
 internal sealed record MobileCollectionRow(
     Guid Id,

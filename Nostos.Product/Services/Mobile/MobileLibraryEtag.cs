@@ -22,6 +22,9 @@ internal static class MobileLibraryEtag
     public static EntityTagHeaderValue ForCollections(MobileCollectionsResponse response) =>
         Tag(new MobileCollectionsContent(response.Collections));
 
+    public static EntityTagHeaderValue ForReadingList(MobileReadingListResponse response) =>
+        Tag(new MobileReadingListContent(response.Entries));
+
     private static EntityTagHeaderValue Tag<T>(T content)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(content, HashJsonOptions);
@@ -36,3 +39,6 @@ internal sealed record MobileLibraryPageContent(
 
 internal sealed record MobileCollectionsContent(
     [property: JsonPropertyName("collections")] IReadOnlyList<MobileCollectionDto> Collections);
+
+internal sealed record MobileReadingListContent(
+    [property: JsonPropertyName("entries")] IReadOnlyList<MobileReadingListEntryDto> Entries);

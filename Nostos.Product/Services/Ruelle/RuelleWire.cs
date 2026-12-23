@@ -135,7 +135,11 @@ public sealed record RuelleAnnotationDto(
     string? BaseUpdatedAt,
     [property: JsonPropertyName("deleted_at")]
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? DeletedAt);
+    string? DeletedAt,
+    // Internal transport fields for the mobile shaper. JsonIgnore keeps them
+    // out of the Ruelle wire shape, which this DTO pins.
+    [property: JsonIgnore] string? CaptureSource = null,
+    [property: JsonIgnore] bool AnchorVerified = false);
 
 public sealed record RuelleAnnotationsSyncRequest(
     [property: JsonPropertyName("since")] string? Since,
@@ -148,11 +152,13 @@ public sealed record RuelleAnnotationsSyncResponse(
 public sealed record RuelleProgressEntryDto(
     [property: JsonPropertyName("book_id")] string BookId,
     [property: JsonPropertyName("locator")] string Locator,
-    [property: JsonPropertyName("percent")] double Percent,
+    [property: JsonPropertyName("percent")] double? Percent,
     [property: JsonPropertyName("reading_status")]
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? ReadingStatus,
-    [property: JsonPropertyName("updated_at")] string UpdatedAt);
+    [property: JsonPropertyName("updated_at")] string UpdatedAt,
+    [property: JsonIgnore] double? PlaybackRate = null,
+    [property: JsonIgnore] bool DeriveAudioPercent = false);
 
 public sealed record RuelleProgressSyncRequest(
     [property: JsonPropertyName("since")] string? Since,
