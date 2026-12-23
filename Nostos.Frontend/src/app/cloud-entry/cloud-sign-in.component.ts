@@ -4,6 +4,7 @@ import {
   ElementRef,
   OnInit,
   inject,
+  input,
   signal,
   viewChild,
   ChangeDetectionStrategy,
@@ -64,7 +65,7 @@ const AUTO_CONTINUE_KEY = 'nostos.cloud.signIn.autoContinuedAt';
       }
       @case ('hosted') {
         <button appButton variant="primary" type="button" (click)="signInHosted()">
-          Sign in or create account
+          {{ allowSignUp() ? 'Sign in or create account' : 'Sign in' }}
         </button>
       }
     }
@@ -127,6 +128,8 @@ export class CloudSignInComponent implements OnInit {
 
   readonly state = signal<SignInState>('loading');
   readonly returningEmail = signal<string | null>(null);
+  /** False when the in-app browser must not offer account sign-up. */
+  readonly allowSignUp = input(true);
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
@@ -209,9 +212,9 @@ export class CloudSignInComponent implements OnInit {
     this.unmount();
     this.clerk.mountSignIn(this.formNode().nativeElement, {
       routing: 'virtual',
-      withSignUp: true,
+      withSignUp: this.allowSignUp(),
       forceRedirectUrl: continueUrl,
-      signUpForceRedirectUrl: continueUrl,
+      ...(this.allowSignUp() ? { signUpForceRedirectUrl: continueUrl } : {}),
       appearance: this.appearance(),
     });
     this.mounted = true;
@@ -284,6 +287,7 @@ export class CloudSignInComponent implements OnInit {
         header: { display: 'none' },
         footer: { background: 'transparent', padding: '16px 0 0' },
         formButtonPrimary: { boxShadow: 'none', textTransform: 'none' },
+        ...(this.allowSignUp() ? {} : { footerAction: { display: 'none' } }),
       },
     };
   }

@@ -9,6 +9,7 @@ import { CloudEntryService } from '../core/services/cloud-entry.service';
 import { LoadingIndicatorComponent } from '../ui/loading-indicator/loading-indicator.component';
 import { ProgressComponent } from '../ui/progress/progress.component';
 import { CloudSignInComponent } from './cloud-sign-in.component';
+import { PAIRED_APP_URL, RETURN_TO_APP_LABEL } from '../pair/pair-return';
 
 @Component({
   selector: 'app-cloud-entry',
@@ -30,6 +31,8 @@ import { CloudSignInComponent } from './cloud-sign-in.component';
 export class CloudEntryComponent {
   readonly entry = inject(CloudEntryService);
   private readonly router = inject(Router);
+  readonly returnToAppUrl = PAIRED_APP_URL;
+  readonly returnToAppLabel = RETURN_TO_APP_LABEL;
 
   constructor() {
     effect(() => {
