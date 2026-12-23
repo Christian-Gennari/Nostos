@@ -72,6 +72,34 @@ export function resolveGroundedEpubResourceHref(
 }
 
 /**
+ * Resolve a table-of-contents href to the href epub.js knows in its spine.
+ *
+ * Nav and NCX hrefs are relative to the navigation document, but epub.js looks
+ * a section up by its OPF-relative manifest href. When the navigation document
+ * is in another folder than the OPF (a root OPF with `book/xhtml/nav.xhtml`),
+ * the raw href matches no section and display() does nothing. The fragment is
+ * kept; an href that matches no spine item is returned unchanged.
+ */
+export function resolveEpubTocHref(
+  href: string,
+  navigationPath: string | null | undefined,
+  spineItems: readonly EpubSpineSource[],
+): string {
+  const hashAt = href.indexOf('#');
+  const path = hashAt >= 0 ? href.slice(0, hashAt) : href;
+  if (!path) return href;
+
+  const navigationDir = (navigationPath ?? '').split('/').slice(0, -1).join('/');
+  const spineHrefFor = (candidate: string) => {
+    const normalized = normalizeEpubHrefForComparison(candidate);
+    return spineItems.find((item) => normalizeEpubHrefForComparison(item.href) === normalized)?.href;
+  };
+  const spineHref =
+    spineHrefFor(navigationDir ? `${navigationDir}/${path}` : path) ?? spineHrefFor(path);
+  return spineHref ? spineHref + href.slice(path.length) : href;
+}
+
+/**
  * Normalize extracted EPUB source text using the same whitespace model as the
  * book-text locator offsets.
  */
