@@ -109,7 +109,7 @@ public sealed class MobileSyncEndpointTests : IClassFixture<LibraryEndpointFacto
         body.GetProperty("features").EnumerateArray().Select(f => f.GetString())
             .Should().Equal(
                 "pairing", "topics", "annotations", "progress", "files", "thumbnails",
-                "library", "collections", "account");
+                "library", "collections", "account", "audiobooks", "capture", "reading_list");
     }
 
     [Fact]

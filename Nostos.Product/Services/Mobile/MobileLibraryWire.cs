@@ -71,7 +71,37 @@ public sealed record MobileLibraryBookDto(
     // When the book was added to this library (its CreatedAt), ISO-8601 UTC.
     [property: JsonPropertyName("added_at")]
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? AddedAt);
+    string? AddedAt,
+    // Additive audiobook fields. Omitted for ebooks and paper books so their
+    // existing JSON stays unchanged.
+    [property: JsonPropertyName("media_type")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? MediaType = null,
+    [property: JsonPropertyName("duration_seconds")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    double? DurationSeconds = null,
+    [property: JsonPropertyName("tracks")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<MobileLibraryTrackDto>? Tracks = null,
+    [property: JsonPropertyName("chapters")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<MobileLibraryChapterDto>? Chapters = null);
+
+public sealed record MobileLibraryTrackDto(
+    [property: JsonPropertyName("index")] int Index,
+    [property: JsonPropertyName("title")] string Title,
+    [property: JsonPropertyName("duration_seconds")] double DurationSeconds,
+    [property: JsonPropertyName("start_offset_seconds")] double StartOffsetSeconds,
+    [property: JsonPropertyName("size_bytes")] long SizeBytes,
+    [property: JsonPropertyName("mime_type")] string MimeType,
+    [property: JsonPropertyName("etag")] string Etag);
+
+public sealed record MobileLibraryChapterDto(
+    [property: JsonPropertyName("title")] string Title,
+    [property: JsonPropertyName("start_seconds")] double StartSeconds,
+    [property: JsonPropertyName("end_seconds")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    double? EndSeconds);
 
 public sealed record MobileCollectionsResponse(
     [property: JsonPropertyName("revision")] string Revision,

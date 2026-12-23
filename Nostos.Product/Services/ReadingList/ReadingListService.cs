@@ -60,7 +60,7 @@ public interface IReadingListService
         Guid id, Guid? bookId, CancellationToken ct = default);
 }
 
-public sealed class ReadingListService(NostosDbContext db, INoteService notes) : IReadingListService
+public sealed class ReadingListService(NostosDbContext db, INoteService? notes = null) : IReadingListService
 {
     /// <summary>
     /// A ceiling, not a product limit: the list is returned whole, so it must
@@ -184,6 +184,10 @@ public sealed class ReadingListService(NostosDbContext db, INoteService notes) :
         // which loses nothing.
         if (AcquiredNote(entry) is { } content)
         {
+            if (notes is null)
+                return ReadingListResult<bool>.Fail(
+                    ReadingListErrorCodes.InvalidEntry,
+                    "The reason could not be saved on the book.");
             var note = await notes.CreateAsync(bookId, new CreateNoteDto(content), ct: ct);
             if (!note.Success)
                 return ReadingListResult<bool>.Fail(

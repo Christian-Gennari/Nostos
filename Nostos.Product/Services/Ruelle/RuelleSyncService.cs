@@ -9,6 +9,7 @@ using Nostos.Backend.Data;
 using Nostos.Backend.Data.Models;
 using Nostos.Backend.Services.Carrel;
 using Nostos.Backend.Services.Notes;
+using Nostos.Product.Alignment;
 using Nostos.Product.BookText;
 using Nostos.Product.Storage;
 using Nostos.Shared.Enums;
@@ -406,7 +407,8 @@ public sealed class RuelleSyncService(
     public async Task<RuelleAnnotationsSyncResponse> SyncAnnotationsAsync(
         string ownerKey,
         RuelleAnnotationsSyncRequest request,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool verifyAudioAnchors = false)
     {
         var sinceUtc = ParseOptionalIsoUtc(request.Since);
         await using var db = await directory.OpenOwnerAsync(ownerKey, ct);
@@ -547,7 +549,9 @@ public sealed class RuelleSyncService(
                         existing.SourceAnchorKind = anchorKind != "unknown" ? anchorKind : existing.SourceAnchorKind;
                         existing.SourceAnchorValue = incoming.SourceAnchorValue ?? existing.SourceAnchorValue;
                         existing.PassageEnd = incoming.PassageEnd ?? existing.PassageEnd;
-                        existing.AnchorVerified = !sameWords && IsExactDevicePage(anchorKind, incoming.SourceAnchorValue);
+                        existing.AnchorVerified = (!sameWords && IsExactDevicePage(anchorKind, incoming.SourceAnchorValue))
+                            || (verifyAudioAnchors && IsVerifiedAudioAnchor(
+                                anchorKind, incoming.SourceAnchorValue, incoming.PassageEnd, normalizedKind));
                         pushedContexts[noteGuid] = new AnchorContext(incoming.ContextBefore, incoming.ContextAfter);
                     }
 
@@ -577,10 +581,14 @@ public sealed class RuelleSyncService(
                         CfiRange = incoming.CfiRange,
                         SourceAnchorKind = anchorKind,
                         SourceAnchorValue = incoming.SourceAnchorValue,
-                        AnchorVerified = IsExactDevicePage(anchorKind, incoming.SourceAnchorValue),
+                        AnchorVerified = IsExactDevicePage(anchorKind, incoming.SourceAnchorValue)
+                            || (verifyAudioAnchors && IsVerifiedAudioAnchor(
+                                anchorKind, incoming.SourceAnchorValue, incoming.PassageEnd, normalizedKind)),
                         PassageTitle = incoming.PassageTitle,
                         PassageEnd = incoming.PassageEnd,
-                        CaptureSource = "import",
+                        CaptureSource = string.IsNullOrWhiteSpace(incoming.CaptureSource)
+                            ? "import"
+                            : incoming.CaptureSource.Trim(),
                         ProcessingMode = "verbatim",
                         CreatedAt = createdAt,
                         UpdatedAt = updatedAt,
@@ -653,7 +661,8 @@ public sealed class RuelleSyncService(
                 CreatedAt: FormatUtc(note.CreatedAt),
                 UpdatedAt: FormatUtc(effectiveUpdated),
                 BaseUpdatedAt: FormatUtc(effectiveUpdated),
-                DeletedAt: null));
+                DeletedAt: null,
+                AnchorVerified: note.AnchorVerified));
         }
 
         var noteTombstones = await RuelleTombstones.VisibleToOwner(db.RuelleTombstones.AsNoTracking(), ownerKey)
@@ -753,6 +762,35 @@ public sealed class RuelleSyncService(
         && int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var page)
         && page > 0;
 
+    private static bool IsVerifiedAudioAnchor(
+        string anchorKind,
+        string? startValue,
+        string? endValue,
+        string? kind)
+    {
+        if (anchorKind != NoteAnchors.AudioTimestamp)
+            return false;
+        if (!TryParseSeconds(startValue, out var start))
+            return false;
+        if (string.Equals(kind, NoteKinds.Passage, StringComparison.Ordinal))
+        {
+            return TryParseSeconds(endValue, out var end) && end > start;
+        }
+        return true;
+    }
+
+    private static bool TryParseSeconds(string? value, out double seconds)
+    {
+        seconds = 0;
+        return double.TryParse(
+                value?.Trim(),
+                NumberStyles.Float,
+                CultureInfo.InvariantCulture,
+                out seconds)
+            && double.IsFinite(seconds)
+            && seconds >= 0;
+    }
+
     public async Task<RuelleProgressSyncResponse> SyncProgressAsync(
         string ownerKey,
         RuelleProgressSyncRequest request,
@@ -797,10 +835,30 @@ public sealed class RuelleSyncService(
                         continue;
                     }
 
-                    var clampedPercent = Math.Clamp((int)Math.Round(entry.Percent), 0, 100);
+                    double requestedPercent;
+                    if (entry.Percent is { } explicitPercent && double.IsFinite(explicitPercent))
+                    {
+                        requestedPercent = explicitPercent;
+                    }
+                    else if (entry.DeriveAudioPercent
+                        && TryParseSeconds(entry.Locator, out var seconds)
+                        && book is AudioBookModel audioBook
+                        && AlignmentAudioDuration.GetSeconds(audioBook) is { } duration
+                        && duration > 0)
+                    {
+                        requestedPercent = Math.Clamp(seconds / duration * 100d, 0d, 100d);
+                    }
+                    else
+                    {
+                        requestedPercent = 0;
+                    }
+
+                    var clampedPercent = Math.Clamp((int)Math.Round(requestedPercent), 0, 100);
                     book.Progress.LastLocation = entry.Locator;
                     book.Progress.ProgressPercent = clampedPercent;
                     book.Progress.LastReadAt = incomingUpdatedAt;
+                    if (entry.PlaybackRate is { } rate && double.IsFinite(rate))
+                        book.Progress.PlaybackRate = Math.Round(Math.Clamp(rate, 0.5, 3), 2);
 
                     var isFinished = string.Equals(entry.ReadingStatus, "finished", StringComparison.OrdinalIgnoreCase)
                         || clampedPercent >= 100;
