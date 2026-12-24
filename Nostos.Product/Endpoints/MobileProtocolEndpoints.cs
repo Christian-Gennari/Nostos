@@ -2,12 +2,16 @@ using System.Globalization;
 using System.Reflection;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Net.Http.Headers;
+using Nostos.Backend.Integrations.Assistant;
 using Nostos.Backend.Services;
+using Nostos.Backend.Services.Ai;
 using Nostos.Backend.Services.Carrel;
 using Nostos.Backend.Services.Mobile;
 using Nostos.Backend.Services.ReadingList;
 using Nostos.Backend.Services.Ruelle;
+using Nostos.Product.Services.Ai;
 using Nostos.Shared.Dtos;
 
 namespace Nostos.Backend.Endpoints;
@@ -39,6 +43,7 @@ public static class MobileProtocolEndpoints
         "audiobooks",
         "capture",
         "reading_list",
+        "assistant",
     ];
 
     public static bool MapMobileProtocolEndpoints(
@@ -86,8 +91,133 @@ public static class MobileProtocolEndpoints
         MapMobileSyncRoutes(authed);
         MapMobileBookRoutes(authed);
         MapMobileReadingListRoutes(authed);
+        MapMobileAssistantRoutes(authed);
 
         return true;
+    }
+
+    /// <summary>
+    /// Ask Nostos on the paired phone. Every handler runs inside
+    /// <see cref="IMobileOwnerScopeRunner"/> so a multi-tenant host resolves the
+    /// assistant's owner-bound services for the device token's owner.
+    /// </summary>
+    private static void MapMobileAssistantRoutes(RouteGroupBuilder group)
+    {
+        group.MapGet("/assistant/status", (
+            HttpContext http,
+            IMobileOwnerScopeRunner scopes,
+            CancellationToken ct) =>
+            scopes.RunAsync(
+                CompanionProtocolEndpoints.OwnerOf(http),
+                (sp, token) => AssistantEndpoints.StatusAsync(
+                    sp.GetRequiredService<IAiProviderConfigResolver>(),
+                    sp.GetRequiredService<IAiAccessPolicy>(),
+                    token),
+                ct));
+
+        group.MapPost("/assistant/turn", (
+            AssistantTurnRequest request,
+            HttpContext http,
+            IMobileOwnerScopeRunner scopes,
+            CancellationToken ct) =>
+            scopes.RunAsync(
+                CompanionProtocolEndpoints.OwnerOf(http),
+                (sp, token) => AssistantEndpoints.TurnAsync(
+                    http,
+                    request,
+                    sp.GetRequiredService<AssistantOrchestrator>(),
+                    sp.GetRequiredService<IAiProviderConfigResolver>(),
+                    sp.GetRequiredService<IAiAccessPolicy>(),
+                    token),
+                ct));
+
+        group.MapPost("/assistant/turn/stream", (
+            AssistantTurnRequest request,
+            HttpContext http,
+            IMobileOwnerScopeRunner scopes) =>
+            scopes.RunAsync(
+                CompanionProtocolEndpoints.OwnerOf(http),
+                (sp, _) => AssistantEndpoints.StreamTurnAsync(
+                    http,
+                    request,
+                    sp.GetRequiredService<AssistantOrchestrator>(),
+                    sp.GetRequiredService<AssistantTurnExecutionRegistry>(),
+                    sp.GetRequiredService<IAssistantOwner>(),
+                    sp.GetRequiredService<IAiProviderConfigResolver>(),
+                    sp.GetRequiredService<IAiAccessPolicy>()),
+                http.RequestAborted));
+
+        group.MapPost("/assistant/turn/cancel", (
+            AssistantTurnCancelRequest request,
+            HttpContext http,
+            IMobileOwnerScopeRunner scopes,
+            CancellationToken ct) =>
+            scopes.RunAsync(
+                CompanionProtocolEndpoints.OwnerOf(http),
+                (sp, _) => Task.FromResult(AssistantEndpoints.CancelTurn(
+                    request,
+                    sp.GetRequiredService<AssistantTurnExecutionRegistry>(),
+                    sp.GetRequiredService<IAssistantOwner>())),
+                ct));
+
+        // Changeset actions touch only the library, never the model, so they
+        // stay available when the AI provider is not (same as /api/assistant).
+        var changesets = group.MapGroup("/assistant/changesets/{changesetId}");
+        changesets.MapPost("/preview", (
+            string changesetId,
+            AssistantChangesetPreviewRequest request,
+            HttpContext http,
+            IMobileOwnerScopeRunner scopes,
+            CancellationToken ct) =>
+            scopes.RunAsync(
+                CompanionProtocolEndpoints.OwnerOf(http),
+                (sp, token) => AssistantEndpoints.PreviewChangesetAsync(
+                    changesetId,
+                    request,
+                    sp.GetRequiredService<AssistantChangesetCoordinator>(),
+                    token),
+                ct));
+        changesets.MapPost("/apply", (
+            string changesetId,
+            AssistantChangesetApplyRequest request,
+            HttpContext http,
+            IMobileOwnerScopeRunner scopes,
+            CancellationToken ct) =>
+            scopes.RunAsync(
+                CompanionProtocolEndpoints.OwnerOf(http),
+                (sp, token) => AssistantEndpoints.ApplyChangesetAsync(
+                    changesetId,
+                    request,
+                    sp.GetRequiredService<AssistantChangesetCoordinator>(),
+                    token),
+                ct));
+        changesets.MapPost("/discard", (
+            string changesetId,
+            AssistantChangesetTokenRequest request,
+            HttpContext http,
+            IMobileOwnerScopeRunner scopes,
+            CancellationToken ct) =>
+            scopes.RunAsync(
+                CompanionProtocolEndpoints.OwnerOf(http),
+                (sp, _) => Task.FromResult(AssistantEndpoints.DiscardChangeset(
+                    changesetId,
+                    request,
+                    sp.GetRequiredService<AssistantChangesetCoordinator>())),
+                ct));
+        changesets.MapPost("/undo", (
+            string changesetId,
+            AssistantChangesetTokenRequest request,
+            HttpContext http,
+            IMobileOwnerScopeRunner scopes,
+            CancellationToken ct) =>
+            scopes.RunAsync(
+                CompanionProtocolEndpoints.OwnerOf(http),
+                (sp, token) => AssistantEndpoints.UndoChangesetAsync(
+                    changesetId,
+                    request,
+                    sp.GetRequiredService<AssistantChangesetCoordinator>(),
+                    token),
+                ct));
     }
 
     private static void MapMobileTrackRoute(RouteGroupBuilder group)
