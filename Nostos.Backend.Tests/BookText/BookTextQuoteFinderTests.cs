@@ -225,6 +225,38 @@ public sealed class BookTextQuoteFinderTests : IClassFixture<SqliteTestFixture>
         result.Candidates.Select(candidate => candidate.QuoteRef).Should().OnlyHaveUniqueItems();
     }
 
+    [Fact]
+    public async Task The_epub_edition_supplies_a_passage_before_the_pdf_edition()
+    {
+        var h = CreateHarness();
+        var work = new WorkModel { Title = "Twilight", NormalizedTitle = "twilight" };
+        var paper = new PhysicalBookModel { Id = Guid.NewGuid(), Title = "Twilight", WorkId = work.Id };
+        // The PDF's id sorts first, so only the format can put the EPUB ahead.
+        var pdf = Edition(new Guid("00000000-0000-0000-0000-000000000001"), work.Id, "book.pdf");
+        var epub = Edition(new Guid("00000000-0000-0000-0000-000000000002"), work.Id, "book.epub");
+        await using (var db = await h.Factory.CreateDbContextAsync())
+        {
+            db.Works.Add(work);
+            db.Books.AddRange(paper, pdf, epub);
+            await db.SaveChangesAsync();
+        }
+
+        await SeedChunksAsync(h, pdf.Id, SingleCopyChunks());
+        await SeedChunksAsync(h, epub.Id, SingleCopyChunks());
+
+        var result = await h.Finder.FindAsync(new BookTextQuoteFindRequest(paper.Id, Start, End));
+
+        result.Candidates.Should().ContainSingle().Which.SourceBookId.Should().Be(epub.Id);
+
+        static EBookModel Edition(Guid id, Guid workId, string fileName) => new()
+        {
+            Id = id,
+            Title = "Twilight",
+            WorkId = workId,
+            FileDetails = new FileInfoDetails { HasFile = true, FileName = fileName },
+        };
+    }
+
     private static IReadOnlyList<(string Text, string[] Headings)> RepeatChunks()
     {
         var chunks = new List<(string, string[])> { (IntroductionCopy, ["Introduction"]) };

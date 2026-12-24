@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Nostos.Backend.Services;
 using Nostos.Backend.Services.Notes;
@@ -7,35 +6,13 @@ using Nostos.Product.Storage;
 namespace Nostos.Backend.Integrations.Mcp;
 
 /// <summary>
-/// The chapters of the EPUBs read most recently, kept for the process. The key
-/// holds the stored file's own version, so a replaced file is read again.
-/// </summary>
-internal sealed class McpChapterCache
-{
-    private const int Capacity = 256;
-    private readonly ConcurrentDictionary<string, EpubChapters> _books = new(StringComparer.Ordinal);
-
-    public static string Key(Guid bookId, StoredAssetInfo info) =>
-        $"{bookId:N}:{info.EntityTag}:{info.Length}:{info.LastModified.UtcTicks}";
-
-    public EpubChapters? Get(string key) => _books.GetValueOrDefault(key);
-
-    public void Set(string key, EpubChapters chapters)
-    {
-        if (_books.Count >= Capacity)
-            _books.Clear();
-        _books[key] = chapters;
-    }
-}
-
-/// <summary>
 /// The chapter an EPUB note is in, for its citation (issue #1952). Scoped to
 /// one request: each book is looked up once however many of its notes are
 /// cited, and only when a note has a place that could name a chapter.
 /// </summary>
 internal sealed class McpChapters(
     IBookAssetStorage storage,
-    McpChapterCache cache,
+    EpubChapterCache cache,
     ILogger<McpChapters> logger,
     IProductScratchStorage? scratch = null)
 {
@@ -86,7 +63,7 @@ internal sealed class McpChapters(
                 return EpubChapters.None;
             }
 
-            var key = McpChapterCache.Key(bookId, info);
+            var key = EpubChapterCache.Key(bookId, info);
             if (cache.Get(key) is { } known)
                 return known;
             if (_filesRead >= MaxFilesRead)
