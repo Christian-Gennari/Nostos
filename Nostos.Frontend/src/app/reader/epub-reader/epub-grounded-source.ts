@@ -72,31 +72,80 @@ export function resolveGroundedEpubResourceHref(
 }
 
 /**
- * Resolve a table-of-contents href to the href epub.js knows in its spine.
+ * Normalize a navigation-relative EPUB path without losing its identity.
+ *
+ * Unlike normalizeEpubHrefForComparison, a leading `..` that cannot be
+ * resolved is kept: with the OPF in a subfolder, `../chapter.xhtml` and
+ * `chapter.xhtml` name different archive files and must not collapse into
+ * one key. Fragments and queries are dropped, separators are normalized and
+ * percent-encoding is decoded when valid, the same as the comparison helper.
+ */
+export function normalizeEpubTocPath(value: string): string {
+  const pathOnly = value.split('#')[0].split('?')[0].replace(/\\/g, '/');
+  let decoded = pathOnly;
+  try {
+    decoded = decodeURIComponent(pathOnly);
+  } catch {
+    // Keep the literal path; a malformed escape then simply matches nothing.
+  }
+
+  const parts: string[] = [];
+  for (const part of decoded.split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') {
+      if (parts.length > 0 && parts[parts.length - 1] !== '..') parts.pop();
+      else parts.push(part);
+      continue;
+    }
+    parts.push(part);
+  }
+  return parts.join('/');
+}
+
+/**
+ * Build a resolver from table-of-contents hrefs to the hrefs epub.js knows in
+ * its spine.
  *
  * Nav and NCX hrefs are relative to the navigation document, but epub.js looks
  * a section up by its OPF-relative manifest href. When the navigation document
  * is in another folder than the OPF (a root OPF with `book/xhtml/nav.xhtml`),
- * the raw href matches no section and display() does nothing. The fragment is
- * kept; an href that matches no spine item is returned unchanged.
+ * the raw href matches no section and display() does nothing. An href that
+ * already names a spine item is kept as is, the fragment is kept, and an href
+ * that matches no spine item is returned unchanged. The spine is indexed once,
+ * so a large TOC resolves in linear time.
  */
+export function createEpubTocHrefResolver(
+  navigationPath: string | null | undefined,
+  spineItems: readonly EpubSpineSource[],
+): (href: string) => string {
+  const exact = new Set<string>();
+  const byPath = new Map<string, string>();
+  for (const item of spineItems) {
+    exact.add(item.href);
+    const key = normalizeEpubTocPath(item.href);
+    if (key && !byPath.has(key)) byPath.set(key, item.href);
+  }
+  const navigationDir = (navigationPath ?? '').split('/').slice(0, -1).join('/');
+
+  return (href: string) => {
+    const hashAt = href.indexOf('#');
+    const path = hashAt >= 0 ? href.slice(0, hashAt) : href;
+    if (!path || exact.has(path)) return href;
+
+    const spineHref =
+      (navigationDir ? byPath.get(normalizeEpubTocPath(`${navigationDir}/${path}`)) : undefined) ??
+      byPath.get(normalizeEpubTocPath(path));
+    return spineHref ? spineHref + href.slice(path.length) : href;
+  };
+}
+
+/** Resolve one table-of-contents href. For a whole TOC, build one resolver. */
 export function resolveEpubTocHref(
   href: string,
   navigationPath: string | null | undefined,
   spineItems: readonly EpubSpineSource[],
 ): string {
-  const hashAt = href.indexOf('#');
-  const path = hashAt >= 0 ? href.slice(0, hashAt) : href;
-  if (!path) return href;
-
-  const navigationDir = (navigationPath ?? '').split('/').slice(0, -1).join('/');
-  const spineHrefFor = (candidate: string) => {
-    const normalized = normalizeEpubHrefForComparison(candidate);
-    return spineItems.find((item) => normalizeEpubHrefForComparison(item.href) === normalized)?.href;
-  };
-  const spineHref =
-    spineHrefFor(navigationDir ? `${navigationDir}/${path}` : path) ?? spineHrefFor(path);
-  return spineHref ? spineHref + href.slice(path.length) : href;
+  return createEpubTocHrefResolver(navigationPath, spineItems)(href);
 }
 
 /**

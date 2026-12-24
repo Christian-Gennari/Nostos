@@ -63,7 +63,7 @@ import {
   normalizeEpubHrefForComparison,
   normalizedResourceOffsetOfNode,
   rangeForNormalizedResourceSpan,
-  resolveEpubTocHref,
+  createEpubTocHrefResolver,
   type EpubSpineSource,
 } from './epub-grounded-source';
 import {
@@ -103,6 +103,7 @@ import {
 } from '../passage/passage-mark';
 
 export {
+  createEpubTocHrefResolver,
   resolveEpubTocHref,
   resolveGroundedEpubResourceHref,
   type EpubSpineSource,
@@ -1131,8 +1132,10 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
         if (epubBook.navigation) {
           const toc = this.mapTocItems(
             epubBook.navigation.toc,
-            epubBook.packaging?.navPath || epubBook.packaging?.ncxPath,
-            this.epubSpineSources(),
+            createEpubTocHrefResolver(
+              epubBook.packaging?.navPath || epubBook.packaging?.ncxPath,
+              this.epubSpineSources(),
+            ),
           );
           this.toc.set(toc);
           this.chapterRanges = epubChapterRanges(
@@ -1449,15 +1452,11 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
   }
 
   /** TOC targets are resolved to spine hrefs, which display() and the chapter lookups compare against. */
-  private mapTocItems(
-    items: any[],
-    navigationPath: string | undefined,
-    spine: EpubSpineSource[],
-  ): TocItem[] {
+  private mapTocItems(items: any[], resolveHref: (href: string) => string): TocItem[] {
     return items.map((item) => ({
       label: item.label.trim(),
-      target: resolveEpubTocHref(item.href, navigationPath, spine),
-      children: item.subitems ? this.mapTocItems(item.subitems, navigationPath, spine) : [],
+      target: resolveHref(item.href),
+      children: item.subitems ? this.mapTocItems(item.subitems, resolveHref) : [],
     }));
   }
 

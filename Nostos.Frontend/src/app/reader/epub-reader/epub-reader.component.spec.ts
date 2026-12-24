@@ -16,6 +16,7 @@ import {
   markFloatedIllustrations,
   markGlyphElements,
   progressLabel,
+  createEpubTocHrefResolver,
   resolveEpubTocHref,
   resolveGroundedEpubResourceHref,
   spinePercentFrom,
@@ -1682,6 +1683,50 @@ describe('resolveEpubTocHref', () => {
     );
     expect(resolveEpubTocHref('#local', 'e978/xhtml/nav.xhtml', spine)).toBe('#local');
     expect(resolveEpubTocHref('intro.xhtml', undefined, [])).toBe('intro.xhtml');
+  });
+  it('keeps a parent-folder spine item apart from a same-named one in the OPF folder', () => {
+    // OPF and nav in EPUB/: ../chapter.xhtml and chapter.xhtml are different files.
+    const parentFirst = [
+      { href: '../chapter.xhtml', index: 0 },
+      { href: 'chapter.xhtml', index: 1 },
+    ];
+    const parentLast = [parentFirst[1], parentFirst[0]];
+    const sub = { href: 'sub.xhtml', index: 2 };
+    for (const items of [parentFirst, parentLast]) {
+      expect(resolveEpubTocHref('chapter.xhtml#sec2', 'nav.xhtml', items)).toBe(
+        'chapter.xhtml#sec2',
+      );
+      expect(resolveEpubTocHref('../chapter.xhtml#sec2', 'nav.xhtml', items)).toBe(
+        '../chapter.xhtml#sec2',
+      );
+      expect(resolveEpubTocHref('../sub.xhtml', 'toc/nav.xhtml', [...items, sub])).toBe(
+        'sub.xhtml',
+      );
+      expect(resolveEpubTocHref('../../chapter.xhtml#a', 'toc/nav.xhtml', items)).toBe(
+        '../chapter.xhtml#a',
+      );
+    }
+  });
+
+  it('indexes the spine once for a whole TOC', () => {
+    const big = Array.from({ length: 3000 }, (_, i) => ({
+      href: `e978/xhtml/part${i}.xhtml`,
+      index: i,
+    }));
+    let hrefReads = 0;
+    const counted = big.map((item) => ({
+      get href() {
+        hrefReads++;
+        return item.href;
+      },
+      index: item.index,
+    }));
+    const resolve = createEpubTocHrefResolver('e978/xhtml/nav.xhtml', counted);
+    const readsAfterBuild = hrefReads;
+    for (let i = 0; i < 3000; i++) {
+      expect(resolve(`part${i}.xhtml#s`)).toBe(`e978/xhtml/part${i}.xhtml#s`);
+    }
+    expect(hrefReads).toBe(readsAfterBuild);
   });
 });
 
