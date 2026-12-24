@@ -427,6 +427,40 @@ public sealed class McpHttpTests : IAsyncLifetime
         uncertainCitation.GetProperty("link").GetString().Should().NotContain("p=");
     }
 
+    [Fact]
+    public async Task Find_quote_offers_both_copies_of_a_passage_printed_twice_and_a_chapter_picks_one()
+    {
+        var bookId = await CreateBookAsync("Twilight of the Idols", "Friedrich Nietzsche", "1889", "ebook");
+        const string intro = "The hammer falls where the idol stands hollow, and the sound is its answer.";
+        const string maxim = "Here again the hammer falls where the idol stands hollow, and the sound is its answer.";
+        await SeedIndexedTextAsync(bookId, "twilight.epub", BookTextSourceFormat.Epub,
+        [
+            (intro, ["Introduction"], [EpubSegment(intro, "intro.xhtml", 0)]),
+            ("Bread, weather and the price of salt.", ["Preface"], [EpubSegment("Bread, weather and the price of salt.", "preface.xhtml", 1)]),
+            (maxim, ["Maxims and Arrows"], [EpubSegment(maxim, "maxims.xhtml", 2)]),
+        ]);
+        var words = new Dictionary<string, object?>
+        {
+            ["bookId"] = bookId,
+            ["startsWith"] = "the hammer falls where the idol",
+            ["endsWith"] = "the sound is its answer.",
+        };
+
+        var both = await CallAsync("find_quote", new(words));
+        both.GetProperty("status").GetString().Should().Be("choose");
+        both.GetProperty("totalMatches").GetInt32().Should().Be(2);
+        both.GetProperty("candidates").EnumerateArray()
+            .Select(candidate => candidate.GetProperty("chapter").GetString())
+            .Should().Equal("Introduction", "Maxims and Arrows");
+
+        var hinted = await CallAsync("find_quote", new(words) { ["chapter"] = "Maxims and Arrows" });
+        hinted.GetProperty("status").GetString().Should().Be("found");
+        hinted.GetProperty("totalMatches").GetInt32().Should().Be(1);
+        var candidate = hinted.GetProperty("candidates")[0];
+        candidate.GetProperty("chapter").GetString().Should().Be("Maxims and Arrows");
+        candidate.GetProperty("citation").GetProperty("location").GetString().Should().Be("Maxims and Arrows");
+    }
+
     private static BookTextSourceSegment EpubSegment(string text, string href, int spineIndex = 0) =>
         new(0, text.Length, new EpubBookTextSourceLocator(spineIndex, href));
 

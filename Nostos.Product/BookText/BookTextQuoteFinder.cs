@@ -115,17 +115,23 @@ public sealed class BookTextQuoteFinder(
         }
 
         var matches = new List<Match>();
-        var seenText = new HashSet<string>(StringComparer.Ordinal);
+        var seenInEarlierSources = new HashSet<string>(StringComparer.Ordinal);
         foreach (var source in sources.Ready)
         {
-            foreach (var match in await FindInSourceAsync(source, request, startPhrase, endPhrase, ct))
+            var found = await FindInSourceAsync(source, request, startPhrase, endPhrase, ct);
+            foreach (var match in found)
             {
                 // Two editions of one work hold the same passage: that is one
                 // quote, not a choice. The first source (the open book, then
-                // EPUB before PDF) supplies it.
-                if (seenText.Add(match.Fingerprint))
+                // EPUB before PDF) supplies it. A repeat inside one source is a
+                // different place and stays: the caller's chapter or page, or
+                // the user, picks between the copies.
+                if (!seenInEarlierSources.Contains(match.Fingerprint))
                     matches.Add(match);
             }
+
+            foreach (var match in found)
+                seenInEarlierSources.Add(match.Fingerprint);
         }
 
         if (matches.Count == 0)
@@ -301,7 +307,7 @@ public sealed class BookTextQuoteFinder(
         }
 
         var state = source.State;
-        var matches = new Dictionary<(int, int), Match>();
+        var matches = new Dictionary<string, Match>(StringComparer.Ordinal);
         foreach (var hit in hits.Values.OrderBy(chunk => chunk.Ordinal))
         {
             var chunks = (await index.GetNeighborsAsync(
@@ -325,8 +331,10 @@ public sealed class BookTextQuoteFinder(
                     chunks[last].Ordinal,
                     span.Start - shift,
                     span.End - shift);
-                var key = (chunks[first].Ordinal, span.Start - shift);
-                if (matches.ContainsKey(key))
+
+                // One place, however many chunks the index found it through.
+                var startPlace = PlaceOf(window, chunks, span.Start);
+                if (matches.ContainsKey(startPlace))
                     continue;
 
                 var text = QuoteMatcher.Clean(window.Text[span.Start..span.End]);
@@ -334,7 +342,7 @@ public sealed class BookTextQuoteFinder(
                     ? (chunks[first].Ordinal + 0.5) / state.ChunkCount
                     : 0;
                 var pdf = window.PdfPlaceOf(chunks, span.Start, span.End);
-                matches[key] = new Match(
+                matches[startPlace] = new Match(
                     reference,
                     source.Book,
                     text,
@@ -343,7 +351,7 @@ public sealed class BookTextQuoteFinder(
                     span.Score,
                     pdf?.Page,
                     pdf?.Label,
-                    (chunks[last].Ordinal, span.End - window.Starts[last]));
+                    PlaceOf(window, chunks, span.End - 1));
             }
         }
 
@@ -359,6 +367,30 @@ public sealed class BookTextQuoteFinder(
             .OrderBy(match => match.Ref.StartOrdinal)
             .ThenBy(match => match.Ref.Start)
             .ToList();
+    }
+
+    /// <summary>
+    /// Where the character at <paramref name="offset"/> sits in its source, as
+    /// text that is the same whichever chunks the window was built from: the
+    /// EPUB resource or PDF page and the offset in it. Overlapping chunks repeat
+    /// the same source text, so a passage found through two of them gets one
+    /// place. Without source offsets it falls back to the chunk and the offset in it.
+    /// </summary>
+    private static string PlaceOf(QuoteWindow window, IReadOnlyList<BookTextIndexedChunk> chunks, int offset)
+    {
+        if (window.EndAt(chunks, offset) is { } end)
+        {
+            switch (end.Locator)
+            {
+                case EpubBookTextSourceLocator { StartTextOffset: not null } epub:
+                    return string.Create(CultureInfo.InvariantCulture, $"e{epub.SpineIndex}:{end.SourceOffset}");
+                case PdfBookTextSourceLocator { StartTextOffset: not null } pdf:
+                    return string.Create(CultureInfo.InvariantCulture, $"p{pdf.PageIndex}:{end.SourceOffset}");
+            }
+        }
+
+        var at = window.ChunkAt(offset);
+        return string.Create(CultureInfo.InvariantCulture, $"c{chunks[at].Ordinal}:{offset - window.Starts[at]}");
     }
 
     /// <summary>
@@ -406,7 +438,7 @@ public sealed class BookTextQuoteFinder(
         double Score,
         int? PdfPage,
         string? PdfPageLabel,
-        (int Ordinal, int Offset) EndKey)
+        string EndKey)
     {
         public string Fingerprint => string.Join(' ', QuoteMatcher.Tokenize(Text).Select(token => token.Value));
 
