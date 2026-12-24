@@ -461,6 +461,71 @@ public sealed class McpHttpTests : IAsyncLifetime
         candidate.GetProperty("citation").GetProperty("location").GetString().Should().Be("Maxims and Arrows");
     }
 
+    [Fact]
+    public async Task A_passage_in_a_file_with_no_heading_is_cited_and_picked_by_its_contents_chapter()
+    {
+        var bookId = await CreateBookAsync("Twilight of the Idols", "Friedrich Nietzsche", "1889", "ebook");
+        const string intro = "The hammer falls where the idol stands hollow, and the sound is its answer.";
+        const string maxim = "Here again the hammer falls where the idol stands hollow, and the sound is its answer.";
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var storage = scope.ServiceProvider.GetRequiredService<IBookAssetStorage>();
+            using var epub = new MemoryStream(TestEpub.Build(
+                [("intro.xhtml", $"<p class=\"title\">Introduction</p><p>{intro}</p>"), ("maxims.xhtml", $"<p>{maxim}</p>")],
+                "<li><a href=\"intro.xhtml\">Introduction</a></li><li><a href=\"maxims.xhtml\">Maxims and Arrows</a></li>"));
+            await storage.SaveBookFileAsync(bookId, epub, "book.epub");
+        }
+
+        // As the extractor leaves them: no h1-h6, so no heading path.
+        await SeedIndexedTextAsync(bookId, "book.epub", BookTextSourceFormat.Epub,
+        [
+            (intro, [], [EpubSegment(intro, "intro.xhtml", 0)]),
+            (maxim, [], [EpubSegment(maxim, "maxims.xhtml", 1)]),
+        ]);
+        var words = new Dictionary<string, object?>
+        {
+            ["bookId"] = bookId,
+            ["startsWith"] = "the hammer falls where the idol",
+            ["endsWith"] = "the sound is its answer.",
+        };
+
+        var both = await CallAsync("find_quote", new(words));
+        both.GetProperty("candidates").EnumerateArray()
+            .Select(candidate => candidate.GetProperty("citation").GetProperty("location").GetString())
+            .Should().Equal("Introduction", "Maxims and Arrows");
+
+        var hinted = await CallAsync("find_quote", new(words) { ["chapter"] = "Maxims and Arrows" });
+        hinted.GetProperty("status").GetString().Should().Be("found");
+        hinted.GetProperty("candidates")[0].GetProperty("chapter").GetString().Should().Be("Maxims and Arrows");
+
+        var searched = await CallAsync("search", new() { ["query"] = "Here again hammer", ["kind"] = "book_text" });
+        searched.GetProperty("results")[0].GetProperty("citation").GetProperty("location").GetString()
+            .Should().Be("Maxims and Arrows");
+    }
+
+    [Fact]
+    public async Task Find_quote_asks_before_accepting_a_passage_that_ends_on_another_word()
+    {
+        var bookId = await CreateBookAsync("Twilight of the Idols", "Friedrich Nietzsche", "1889", "ebook");
+        const string text = "The hammer falls where the idol stands hollow, and the sound is its answer. It is the whole argument.";
+        await SeedIndexedTextAsync(bookId, "twilight.epub", BookTextSourceFormat.Epub,
+            [(text, ["Maxims"], [EpubSegment(text, "maxims.xhtml")])]);
+        var words = new Dictionary<string, object?>
+        {
+            ["bookId"] = bookId,
+            ["startsWith"] = "the hammer falls where the idol",
+            ["endsWith"] = "and the sound is its answer forever",
+        };
+
+        var found = await CallAsync("find_quote", new(words));
+        found.GetProperty("status").GetString().Should().Be("confirm");
+        found.GetProperty("message").GetString().Should().Contain("does not end with the last word");
+        found.GetProperty("candidates")[0].GetProperty("text").GetString().Should().EndWith("its answer.");
+
+        var confirmed = await CallAsync("find_quote", new(words) { ["choice"] = 1 });
+        confirmed.GetProperty("status").GetString().Should().Be("found");
+    }
+
     private static BookTextSourceSegment EpubSegment(string text, string href, int spineIndex = 0) =>
         new(0, text.Length, new EpubBookTextSourceLocator(spineIndex, href));
 
