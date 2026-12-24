@@ -36,20 +36,47 @@ public static class AssistantEndpoints
         var changesets = group.MapGroup("/changesets/{changesetId}");
         changesets.MapPost("/preview", (string changesetId, AssistantChangesetPreviewRequest request,
             AssistantChangesetCoordinator coordinator, CancellationToken ct) =>
-            ActionResultAsync(coordinator.PreviewAsync(changesetId, request, ct)));
+            PreviewChangesetAsync(changesetId, request, coordinator, ct));
         changesets.MapPost("/apply", (string changesetId, AssistantChangesetApplyRequest request,
             AssistantChangesetCoordinator coordinator, CancellationToken ct) =>
-            ActionResultAsync(coordinator.ApplyAsync(changesetId, request, ct)));
+            ApplyChangesetAsync(changesetId, request, coordinator, ct));
         changesets.MapPost("/discard", (string changesetId, AssistantChangesetTokenRequest request,
             AssistantChangesetCoordinator coordinator) =>
-            ActionResult(coordinator.Discard(changesetId, request)));
+            DiscardChangeset(changesetId, request, coordinator));
         changesets.MapPost("/undo", (string changesetId, AssistantChangesetTokenRequest request,
             AssistantChangesetCoordinator coordinator, CancellationToken ct) =>
-            ActionResultAsync(coordinator.UndoAsync(changesetId, request, ct)));
+            UndoChangesetAsync(changesetId, request, coordinator, ct));
         return routes;
     }
 
-    private static async Task<IResult> StatusAsync(
+    internal static Task<IResult> PreviewChangesetAsync(
+        string changesetId,
+        AssistantChangesetPreviewRequest request,
+        AssistantChangesetCoordinator coordinator,
+        CancellationToken ct) =>
+        ActionResultAsync(coordinator.PreviewAsync(changesetId, request, ct));
+
+    internal static Task<IResult> ApplyChangesetAsync(
+        string changesetId,
+        AssistantChangesetApplyRequest request,
+        AssistantChangesetCoordinator coordinator,
+        CancellationToken ct) =>
+        ActionResultAsync(coordinator.ApplyAsync(changesetId, request, ct));
+
+    internal static IResult DiscardChangeset(
+        string changesetId,
+        AssistantChangesetTokenRequest request,
+        AssistantChangesetCoordinator coordinator) =>
+        ActionResult(coordinator.Discard(changesetId, request));
+
+    internal static Task<IResult> UndoChangesetAsync(
+        string changesetId,
+        AssistantChangesetTokenRequest request,
+        AssistantChangesetCoordinator coordinator,
+        CancellationToken ct) =>
+        ActionResultAsync(coordinator.UndoAsync(changesetId, request, ct));
+
+    internal static async Task<IResult> StatusAsync(
         IAiProviderConfigResolver config,
         IAiAccessPolicy access,
         CancellationToken ct)
@@ -61,7 +88,7 @@ public static class AssistantEndpoints
         return Results.Ok(new AssistantStatusResponse(effective.IsAvailable));
     }
 
-    private static async Task<IResult> TurnAsync(
+    internal static async Task<IResult> TurnAsync(
         HttpContext http,
         AssistantTurnRequest request,
         AssistantOrchestrator orchestrator,
@@ -100,7 +127,7 @@ public static class AssistantEndpoints
         }
     }
 
-    private static async Task StreamTurnAsync(
+    internal static async Task StreamTurnAsync(
         HttpContext http,
         AssistantTurnRequest request,
         AssistantOrchestrator orchestrator,
@@ -232,7 +259,7 @@ public static class AssistantEndpoints
         }
     }
 
-    private static IResult CancelTurn(
+    internal static IResult CancelTurn(
         AssistantTurnCancelRequest request,
         AssistantTurnExecutionRegistry executions,
         IAssistantOwner owner)
