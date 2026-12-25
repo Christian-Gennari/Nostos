@@ -102,6 +102,10 @@ public sealed class NoteService : INoteService
     public Task<NoteSummaryDto> GetSummaryAsync(CancellationToken ct = default) =>
         _reads.GetSummaryAsync(ct);
 
+    public Task<NoteDto?> GetResurfacedAsync(
+        DateTime beforeUtc, string day, CancellationToken ct = default) =>
+        _reads.GetResurfacedAsync(beforeUtc, day, ct);
+
     public Task<PassageDto?> GetPassageAsync(Guid noteId, CancellationToken ct = default) =>
         _reads.GetPassageAsync(noteId, ct);
 
