@@ -40,6 +40,16 @@ describe('EPUB normalized resource search text (#761)', () => {
     expect(range!.toString()).toBe('Transylvania');
   });
 
+  it('maps every word exactly when a paragraph opens on its own source line', () => {
+    const doc = bookDocument('<p>\n      At one time she would\n      come on board.\n    </p>');
+    const text = normalizedEpubResourceProse(doc);
+
+    for (const word of ['At', 'one', 'would', 'come', 'board.']) {
+      const range = rangeForNormalizedResourceSpan(doc, text.indexOf(word), word.length);
+      expect(range!.toString()).toBe(word);
+    }
+  });
+
   it('turns the file’s own line wraps into spaces for prose, keeping every offset', () => {
     const doc = bookDocument('<h1>Chapter I</h1><p>It is a truth universally\nacknowledged, that a single man.</p>');
 

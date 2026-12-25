@@ -222,7 +222,10 @@ export function rangeAtNormalizedElementOffset(
         continue;
       }
 
-      if (pendingSpace && normalizedOffset > 0) {
+      // Leading white space of a block is trimmed from the normalized text.
+      if (normalizedOffset === 0) pendingSpace = false;
+
+      if (pendingSpace) {
         if (normalizedOffset >= targetOffset) {
           const range = document.createRange();
           range.setStart(node, rawOffset);
