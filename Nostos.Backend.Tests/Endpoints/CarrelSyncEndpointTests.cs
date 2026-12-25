@@ -718,6 +718,39 @@ public sealed class CarrelSyncEndpointTests : IClassFixture<LibraryEndpointFacto
         books[0].GetProperty("author").GetString().Should().Be("Marilynne Robinson");
     }
 
+    [Theory]
+    [InlineData("physical_page", "98", false, "Page 98 (as noted)", ", p. 98")]
+    [InlineData("pdf_page", "98", true, "Page 98", ", p. 98")]
+    [InlineData("audio_timestamp", "3723", true, "At 1:02:03", ", at 1:02:03")]
+    [InlineData("external_audio_timestamp", "3723", false, "At 1:02:03 (as noted)", "")]
+    [InlineData("epub_cfi", "epubcfi(/6/8!/4/2,/1:0,/1:5)", true, "Section 4 of the book", "")]
+    [InlineData("kindle_location", "120-122", false, "Location 120–122 on Kindle", "")]
+    [InlineData("koreader_page", "12", false, "Page 12 in KOReader", "")]
+    public async Task A_footnote_names_a_place_in_the_book_and_the_quote_list_keeps_the_rest(
+        string anchorKind, string anchorValue, bool verified, string location, string cited)
+    {
+        var token = await PairedTokenAsync();
+        var client = AuthedClient(token);
+        var title = $"Walden from {anchorKind.Replace('_', ' ')}";
+        var book = await CreateBookAsync(title, "Henry David Thoreau");
+        var highlight = await CreateNoteAsync(book.Id, new
+        {
+            content = "",
+            selectedText = $"I went to the woods. {anchorKind}",
+            sourceAnchorKind = anchorKind,
+            sourceAnchorValue = anchorValue,
+            anchorVerified = verified,
+        });
+
+        var page = await client.GetFromJsonAsync<JsonElement>("/carrel/v1/library?since=0");
+        var item = page.GetProperty("items").EnumerateArray()
+            .Single(i => i.GetProperty("id").GetGuid() == highlight.Id);
+
+        item.GetProperty("location").GetString().Should().Be(location);
+        item.GetProperty("citation").GetProperty("markdown").GetString()
+            .Should().Be($"Henry David Thoreau, *{title}*{cited}");
+    }
+
     [Fact]
     public async Task The_library_renders_a_topic_reference_in_prose_as_its_words()
     {
