@@ -9,7 +9,7 @@
  *
  *   npm run build
  *   npm run preview -- serve [--cloud] [--port 4310] [--host 127.0.0.1]
- *   npm run preview -- shots --out <dir> --paths /settings,/library [--cloud]
+ *   npm run preview -- shots --out <dir> --paths /settings,/home [--cloud]
  *                            [--widths 1280,390] [--themes light,dark]
  *
  * It cannot change data. Every non-GET request is refused with 405. GET /api/**
@@ -234,7 +234,7 @@ function list(value, fallback) {
 
 async function shots(options) {
   if (typeof options.out !== 'string') throw new Error('shots needs --out <dir>.');
-  const paths = list(options.paths, '/library');
+  const paths = list(options.paths, '/home');
   const widths = list(options.widths, '1280,390').map(Number);
   const themes = list(options.themes, 'light');
   const cloud = options.cloud === true;

@@ -558,6 +558,30 @@ describe('ReaderShell Studio return origin (#510/#511)', () => {
     fixture.destroy();
   });
 
+  it('returns to Home when Home opened the reader', async () => {
+    window.history.replaceState(
+      {
+        navigationId: 18,
+        nostosReaderReturnOrigin: { version: 1, kind: 'home' },
+      },
+      '',
+      window.location.href,
+    );
+
+    const fixture = await configureReaderShell();
+    const router = TestBed.inject(Router);
+    const location = TestBed.inject(Location);
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    const back = vi.spyOn(location, 'back');
+
+    fixture.detectChanges();
+    fixture.componentInstance.goBack();
+
+    expect(back).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith(['/home'], { replaceUrl: true });
+    fixture.destroy();
+  });
+
   it('uses history back only for the explicit namespaced Studio origin', async () => {
     window.history.replaceState(
       {

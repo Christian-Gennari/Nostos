@@ -73,6 +73,7 @@ import noteLight from '@phosphor-icons/core/light/note-light.svg';
 import scrollLight from '@phosphor-icons/core/light/scroll-light.svg';
 import graphLight from '@phosphor-icons/core/light/graph-light.svg';
 import headphonesLight from '@phosphor-icons/core/light/headphones-light.svg';
+import houseLight from '@phosphor-icons/core/light/house-light.svg';
 import heartLight from '@phosphor-icons/core/light/heart-light.svg';
 import listBulletsLight from '@phosphor-icons/core/light/list-bullets-light.svg';
 import mapTrifoldLight from '@phosphor-icons/core/light/map-trifold-light.svg';
@@ -141,6 +142,8 @@ import gitMerge from '@phosphor-icons/core/regular/git-merge.svg';
 import globe from '@phosphor-icons/core/regular/globe.svg';
 import hash from '@phosphor-icons/core/regular/hash.svg';
 import headphones from '@phosphor-icons/core/regular/headphones.svg';
+import house from '@phosphor-icons/core/regular/house.svg';
+import houseFill from '@phosphor-icons/core/fill/house-fill.svg';
 import heart from '@phosphor-icons/core/regular/heart.svg';
 import highlighter from '@phosphor-icons/core/regular/highlighter.svg';
 import image from '@phosphor-icons/core/regular/image.svg';
@@ -279,6 +282,7 @@ export const NOSTOS_ICONS = {
   'globe': { regular: globe, },
   'hash': { regular: hash, light: hashLight, },
   'headphones': { regular: headphones, light: headphonesLight, },
+  'house': { regular: house, light: houseLight, fill: houseFill, },
   'heart': { regular: heart, light: heartLight, fill: heartFill, },
   'highlighter': { regular: highlighter, },
   'image': { regular: image, },

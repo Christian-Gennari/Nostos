@@ -54,6 +54,25 @@ const isNarrowViewport = isPhoneViewport;
       <div class="dock-bar" #dockBar [class.has-pending]="pendingDestination() !== null">
         <span class="dock-pill" aria-hidden="true"></span>
         <a
+          [routerLink]="getLink('/home')"
+          (click)="handleDockClick('/home', $event)"
+          routerLinkActive="active"
+          #homeRla="routerLinkActive"
+          [class.pending]="pendingDestination() === '/home'"
+          class="dock-item"
+          title="Home"
+        >
+          <span class="dock-icon">
+            <nostos-icon
+              name="house"
+              [size]="20"
+              [weight]="isSelected('/home', homeRla.isActive) ? 'fill' : 'regular'"
+            ></nostos-icon>
+          </span>
+          <span class="label">Home</span>
+        </a>
+
+        <a
           [routerLink]="getLink('/library')"
           (click)="handleDockClick('/library', $event)"
           routerLinkActive="active"
@@ -711,6 +730,10 @@ const isNarrowViewport = isPhoneViewport;
 
         .dock-icon {
           width: 52px;
+          /* Six items at 320px give each item less than 52px: shrink the icon
+             pill with its item instead of overlapping its neighbours. */
+          max-width: 100%;
+          min-width: 0;
           height: 28px;
           border-radius: 999px;
           transition:
@@ -747,9 +770,13 @@ const isNarrowViewport = isPhoneViewport;
         .label {
           /* 0.7rem is the floor: below ~11px the labels stop being readable at
              arm's length (mobile-dock.spec). */
+          max-width: 100%;
+          overflow: hidden;
           font-size: 0.7rem;
           font-weight: 500;
           letter-spacing: 0.01em;
+          text-overflow: ellipsis;
+          white-space: nowrap;
         }
 
         .dock-item.pending .label,

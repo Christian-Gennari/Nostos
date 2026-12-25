@@ -209,6 +209,22 @@ describe('NotesService', () => {
     request.flush({ total: 0, passages: 0 });
   });
 
+  it('reads the daily resurfaced highlight for the local month and day', () => {
+    let answer: unknown = undefined;
+    service
+      .resurfaced('2026-10-01T00:00:00.000Z', '2026-10-22')
+      .subscribe((note) => (answer = note));
+
+    const request = http.expectOne(
+      (candidate) => candidate.url === '/api/notes/resurfaced',
+    );
+    expect(request.request.method).toBe('GET');
+    expect(request.request.params.get('before')).toBe('2026-10-01T00:00:00.000Z');
+    expect(request.request.params.get('day')).toBe('2026-10-22');
+    request.flush(null, { status: 204, statusText: 'No Content' });
+    expect(answer).toBeNull();
+  });
+
   it('passes a refused write through to the caller', () => {
     let status: number | undefined;
     service.create('b1', { content: '' } as never).subscribe({

@@ -91,6 +91,7 @@ import { buildEditionSwitchOptions, editionRatingNoun } from './edition-switch-o
 import { coverImageUrl, editionCoverImageUrl } from '../core/cover-url';
 import { parsePaperPage, readPaperPage } from './paper-page-progress';
 import { UNKNOWN_AUTHOR, UNKNOWN_BOOK, formatOf, formatOfConcept, type BookFormat } from '../core/book-format';
+import { isDownloadOnlyBook } from '../core/book-readability';
 
 /** An edition as the notes filter and the switcher name it: "Ebook · 2nd edition". */
 function editionOptionName(option: { format: string; detail: string | null }): string {
@@ -1513,9 +1514,7 @@ export class BookDetail implements OnInit, OnDestroy {
    * cannot open them, so the page says so instead of offering "Read book".
    */
   isDownloadOnly(book: Book | null): boolean {
-    if (!book || book.type === 'audiobook') return false;
-    const extension = book.fileName?.split('.').pop()?.trim().toLowerCase();
-    return extension === 'txt' || extension === 'mobi' || extension === 'azw3';
+    return isDownloadOnlyBook(book);
   }
 
   isAudioBook(book: Book | null): boolean {
