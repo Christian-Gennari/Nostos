@@ -60,7 +60,7 @@ migration and MCP all depend on a policy or service the host supplies.
 | Imports | `/api/imports` | "Imports in progress" feed |
 | Calibre | `/api/calibre` | Read-only Calibre library import and its resumable upload |
 | Library changes | `/api/library/changes` | Change feed that lets every open screen update live |
-| Notes | `/api` | `books/{bookId}/notes` and `notes/{id}`, including passages |
+| Notes | `/api` | `books/{bookId}/notes` and `notes/{id}`, including passages and the daily `/notes/resurfaced` highlight |
 | Note processing | `/api/notes` | Reprocess a note from its raw capture, and restore that capture |
 | Collections | `/api/collections` | Flat list plus rename/move/delete |
 | Reading list | `/api/reading-list` | "Next up" shelf for books not owned yet |
@@ -185,6 +185,7 @@ the response fields and retention semantics.
 | Method   | Route                   | Description                           | Dependencies                                                 |
 | -------- | ----------------------- | ------------------------------------- | ------------------------------------------------------------ |
 | `GET`    | `/books/{bookId}/notes` | List notes for a book                 | `INoteRepository`                                            |
+| `GET`    | `/notes/resurfaced`     | One earlier highlight chosen by day   | `INoteService`                                               |
 | `POST`   | `/books/{bookId}/notes` | Create note (+ topic processing)      | `IBookRepository`, `INoteRepository`, `NoteProcessorService` |
 | `PUT`    | `/notes/{id}`           | Update note (+ topic re-processing)   | `INoteRepository`, `NoteProcessorService`                    |
 | `DELETE` | `/notes/{id}`           | Delete note + topic links             | `INoteRepository`                                            |
