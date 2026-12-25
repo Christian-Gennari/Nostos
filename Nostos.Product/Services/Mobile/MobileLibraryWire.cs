@@ -85,7 +85,53 @@ public sealed record MobileLibraryBookDto(
     IReadOnlyList<MobileLibraryTrackDto>? Tracks = null,
     [property: JsonPropertyName("chapters")]
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<MobileLibraryChapterDto>? Chapters = null);
+    IReadOnlyList<MobileLibraryChapterDto>? Chapters = null,
+    // Additive book-edit fields. Optional values follow the feed's existing
+    // rule and are omitted when null; edition_rating is always present with
+    // 0 meaning none.
+    [property: JsonPropertyName("page_count")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    int? PageCount = null,
+    [property: JsonPropertyName("personal_review")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? PersonalReview = null,
+    [property: JsonPropertyName("edition_rating")] int EditionRating = 0,
+    [property: JsonPropertyName("edition_review")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? EditionReview = null,
+    [property: JsonPropertyName("publisher")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? Publisher = null,
+    [property: JsonPropertyName("place_of_publication")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? PlaceOfPublication = null,
+    [property: JsonPropertyName("isbn")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? Isbn = null,
+    [property: JsonPropertyName("asin")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? Asin = null,
+    [property: JsonPropertyName("edition")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? Edition = null,
+    [property: JsonPropertyName("editor")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? Editor = null,
+    [property: JsonPropertyName("translator")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? Translator = null,
+    [property: JsonPropertyName("categories")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? Categories = null,
+    [property: JsonPropertyName("first_published")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? FirstPublished = null,
+    [property: JsonPropertyName("edition_description")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? EditionDescription = null,
+    [property: JsonPropertyName("edition_subtitle")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? EditionSubtitle = null);
 
 public sealed record MobileLibraryTrackDto(
     [property: JsonPropertyName("index")] int Index,

@@ -1199,7 +1199,7 @@ public sealed class RuelleSyncService(
         return note.AddedAt is { } addedAt && addedAt > version ? addedAt : version;
     }
 
-    private static string FormatUtc(DateTime dt)
+    internal static string FormatUtc(DateTime dt)
     {
         var utc = DateTime.SpecifyKind(dt, DateTimeKind.Utc);
         return utc.Ticks % TimeSpan.TicksPerSecond == 0
