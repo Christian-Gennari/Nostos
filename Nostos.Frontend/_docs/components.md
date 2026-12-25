@@ -11,11 +11,10 @@ App (app-root)
 ├── ToastContainerComponent (app-toast-container)
 └── <router-outlet>
     │
-    ├── Home (app-home)                          [route: /]
-    │
     ├── WorkspaceLayout (app-workspace-layout)   [route: / with children]
     │   ├── AppDockComponent (app-app-dock)
     │   └── <router-outlet>
+    │       ├── Home (app-home)                  [route: /home]
     │       ├── Library (app-library)            [route: /library]
     │       │   └── SidebarCollections           [route: /library]
     │       │       └── FlatTreeComponent
@@ -46,9 +45,9 @@ App (app-root)
 
 ## Page Components
 
-### Home (`/`)
+### Home (`/home`)
 
-Landing page with navigation links. Simple component with title signal.
+The reading room: the local weekday/day-part heading, the current book with Continue, up to four other open books, and one highlight kept before this month.
 
 ### Library (`/library`)
 

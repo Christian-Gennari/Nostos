@@ -99,18 +99,33 @@ describe('AppDockComponent', () => {
     return fixture;
   }
 
-  it('keeps the three primary destinations in both layouts', () => {
+  it('puts Home first, then the other primary destinations in both layouts', () => {
     const labels = (fixture: ComponentFixture<AppDockComponent>) =>
       Array.from<Element>(
         fixture.nativeElement.querySelectorAll('.dock-item .label'),
       ).map((label) => label.textContent?.trim());
 
-    expect(labels(render(1280))).toEqual(
-      expect.arrayContaining(['Library', 'Brain', 'Studio']),
-    );
-    expect(labels(render(390))).toEqual(
-      expect.arrayContaining(['Library', 'Brain', 'Studio']),
-    );
+    const wide = labels(render(1280));
+    expect(wide.slice(0, 4)).toEqual(['Home', 'Library', 'Brain', 'Studio']);
+    const narrow = labels(render(390));
+    expect(narrow).toEqual(['Home', 'Library', 'Brain', 'Studio', 'You']);
+  });
+
+  it('marks only Home active on /home, never Library', async () => {
+    await TestBed.inject(Router).navigateByUrl('/home');
+    const fixture = render(1280);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const active = Array.from<HTMLElement>(
+      fixture.nativeElement.querySelectorAll('.dock-item.active'),
+    ).map((item) => item.getAttribute('title'));
+    expect(active).toEqual(['Home']);
+    const library = fixture.nativeElement.querySelector(
+      'a.dock-item[title="Library"]',
+    ) as HTMLElement;
+    expect(library.classList).not.toContain('active');
+    expect(library.getAttribute('href')).toBe('/library');
   });
 
   it('replaces Feedback and Settings with one account avatar on a wide Cloud shell', async () => {
@@ -290,7 +305,7 @@ describe('AppDockComponent', () => {
     const labels = Array.from<Element>(
       fixture.nativeElement.querySelectorAll('.dock-item .label'),
     ).map((label) => label.textContent?.trim());
-    expect(labels).toEqual(['Library', 'Brain', 'Studio', 'Settings']);
+    expect(labels).toEqual(['Home', 'Library', 'Brain', 'Studio', 'Settings']);
     const utilities = fixture.nativeElement.querySelectorAll('.dock-item-utility');
     expect(utilities.length).toBe(1);
     expect(utilities[0].getAttribute('title')).toBe('Settings');
@@ -335,7 +350,7 @@ describe('AppDockComponent', () => {
                 ? 'Account'
                 : el.querySelector('.label')?.textContent?.trim(),
         );
-      expect(order).toEqual(['Library', 'Brain', 'Studio', '|', 'Ask', '|', 'Account']);
+      expect(order).toEqual(['Home', 'Library', 'Brain', 'Studio', '|', 'Ask', '|', 'Account']);
     });
 
     it('takes the centre slot of the phone rail', () => {
@@ -345,7 +360,7 @@ describe('AppDockComponent', () => {
         fixture.nativeElement.querySelectorAll('.dock-item .label'),
       ).map((label) => label.textContent?.trim());
 
-      expect(labels).toEqual(['Library', 'Brain', 'Ask', 'Studio', 'You']);
+      expect(labels).toEqual(['Home', 'Library', 'Brain', 'Ask', 'Studio', 'You']);
       const ask = fixture.nativeElement.querySelector(
         '[data-testid="assistant-trigger"]',
       ) as HTMLButtonElement;
@@ -399,7 +414,7 @@ describe('AppDockComponent', () => {
     expect(iconOf('Library')).toContain(firstPath(NOSTOS_ICONS.books.regular));
   });
 
-  it('puts You, with the avatar, in the fifth slot of a narrow Cloud shell', () => {
+  it('puts You, with the avatar, in the sixth slot of a narrow Cloud shell with Ask off', () => {
     const fixture = render(390);
 
     expect(fixture.nativeElement.querySelector('[data-testid="dock-more"]')).toBeNull();
@@ -407,7 +422,7 @@ describe('AppDockComponent', () => {
     const labels = Array.from<Element>(
       fixture.nativeElement.querySelectorAll('.dock-item .label'),
     ).map((label) => label.textContent?.trim());
-    expect(labels).toEqual(['Library', 'Brain', 'Studio', 'You']);
+    expect(labels).toEqual(['Home', 'Library', 'Brain', 'Studio', 'You']);
     const you = fixture.nativeElement.querySelector('[data-testid="dock-account"]') as HTMLButtonElement;
     expect(you.tagName).toBe('BUTTON');
     expect(you.classList).toContain('dock-item');
@@ -444,7 +459,7 @@ describe('AppDockComponent', () => {
     const labels = Array.from<Element>(
       fixture.nativeElement.querySelectorAll('.dock-item .label'),
     ).map((label) => label.textContent?.trim());
-    expect(labels).toEqual(['Library', 'Brain', 'Studio', 'More']);
+    expect(labels).toEqual(['Home', 'Library', 'Brain', 'Studio', 'More']);
   });
 
   it('opens and closes the More menu from the dock trigger', () => {
@@ -484,12 +499,12 @@ describe('AppDockComponent', () => {
       Array.from<Element>(fixture.nativeElement.querySelectorAll('.dock-item .label')).map(
         (label) => label.textContent?.trim(),
       );
-    expect(labels()).toEqual(['Library', 'Brain', 'Studio', 'More']);
+    expect(labels()).toEqual(['Home', 'Library', 'Brain', 'Studio', 'More']);
 
     pending.next(selfHostedCapabilities);
     fixture.detectChanges();
 
-    expect(labels()).toEqual(['Library', 'Brain', 'Studio', 'More']);
+    expect(labels()).toEqual(['Home', 'Library', 'Brain', 'Studio', 'More']);
     expect(fixture.nativeElement.querySelector('[data-testid="dock-more"]')).toBeTruthy();
   });
 
@@ -507,7 +522,7 @@ describe('AppDockComponent', () => {
     pending.next(cloudCapabilities);
     fixture.detectChanges();
 
-    expect(labels()).toEqual(['Library', 'Brain', 'Studio', 'You']);
+    expect(labels()).toEqual(['Home', 'Library', 'Brain', 'Studio', 'You']);
   });
 
   it('closes the More menu when the viewport crosses to the wide shell', () => {

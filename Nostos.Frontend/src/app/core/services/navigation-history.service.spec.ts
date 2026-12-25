@@ -22,6 +22,7 @@ describe('NavigationHistoryService', () => {
   });
 
   it('reopens each app on its own entry point before it has been visited', () => {
+    expect(service.getLastUrl('/home')).toBe('/home');
     expect(service.getLastUrl('/library')).toBe('/library');
     expect(service.getLastUrl('/brain')).toBe('/brain');
     expect(service.getLastUrl('/studio')).toBe('/studio');
@@ -30,10 +31,12 @@ describe('NavigationHistoryService', () => {
   });
 
   it('remembers the last page of each app separately', () => {
+    visit('/home');
     visit('/library/books/42');
     visit('/brain/topics/virtue');
     visit('/studio/writings/7');
 
+    expect(service.getLastUrl('/home')).toBe('/home');
     expect(service.getLastUrl('/library')).toBe('/library/books/42');
     expect(service.getLastUrl('/brain')).toBe('/brain/topics/virtue');
     expect(service.getLastUrl('/studio')).toBe('/studio/writings/7');

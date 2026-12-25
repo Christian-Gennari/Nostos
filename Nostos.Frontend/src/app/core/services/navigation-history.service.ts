@@ -10,6 +10,7 @@ export class NavigationHistoryService {
 
   // Default entry points for each app
   private history: Record<string, string> = {
+    '/home': '/home',
     '/library': '/library',
     '/brain': '/brain',
     '/studio': '/studio',
@@ -22,7 +23,9 @@ export class NavigationHistoryService {
         const url = e.urlAfterRedirects;
 
         // Remember the specific path for each "App"
-        if (url.startsWith('/library')) {
+        if (url === '/home' || url.startsWith('/home?') || url.startsWith('/home#')) {
+          this.history['/home'] = url;
+        } else if (url.startsWith('/library')) {
           this.history['/library'] = url;
         } else if (url === '/brain' || url.startsWith('/brain/') || url.startsWith('/brain?')) {
           // The sorter is a screen of its own; the Brain reopens on the list it sorts.

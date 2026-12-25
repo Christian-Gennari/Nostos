@@ -7,7 +7,7 @@ import { Router } from '@angular/router';
  * The root Cloud gate owns authentication/onboarding. This component is only
  * instantiated once that gate has admitted the user to the product, at which
  * point the acquisition URL (including its offer query) is replaced by the
- * normal Library route.
+ * normal Home route.
  */
 @Component({
   selector: 'app-cloud-start',
@@ -19,6 +19,6 @@ export class CloudStartComponent implements OnInit {
   private readonly router = inject(Router);
 
   ngOnInit(): void {
-    void this.router.navigateByUrl('/library', { replaceUrl: true });
+    void this.router.navigateByUrl('/home', { replaceUrl: true });
   }
 }

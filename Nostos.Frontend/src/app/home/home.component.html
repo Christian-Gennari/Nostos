@@ -1,0 +1,173 @@
+<div class="home">
+  <header class="home__header">
+    <h1 class="home__title">{{ greeting() }}</h1>
+    <a
+      appButton
+      variant="ghost"
+      size="sm"
+      class="home__to-read"
+      routerLink="/library/to-read"
+    >
+      {{ toReadLabel }}
+    </a>
+  </header>
+
+  @if (loadFailed()) {
+    <div class="home-notice" appNotice role="alert">
+      <p class="home-notice__text">Your desk could not be loaded.</p>
+      <button
+        appButton
+        type="button"
+        variant="secondary"
+        size="sm"
+        class="home-notice__retry"
+        (click)="load()"
+      >
+        Try again
+      </button>
+    </div>
+  } @else if (!loaded()) {
+    <div class="home-loading" role="status" aria-live="polite">
+      @if (showLoading()) {
+        <!-- design-allow hand-built-loading: Home mirrors Android's delayed quiet loading text after 300 ms -->
+        <p class="home-loading__text">Loading your desk…</p>
+      }
+    </div>
+  } @else if (current(); as book) {
+    <section class="home-current" aria-labelledby="home-current-title">
+      <a
+        class="home-current__cover"
+        [routerLink]="['/library', book.id]"
+        [attr.aria-label]="'Open ' + book.title"
+      >
+        <nostos-book-cover
+          size="fill"
+          [src]="book.coverSrc"
+          [bookTitle]="book.title"
+          [format]="book.format.concept"
+          decorative
+        />
+      </a>
+
+      <div class="home-current__info">
+        <h2 id="home-current-title" class="home-current__title">
+          <a [routerLink]="['/library', book.id]">{{ book.title }}</a>
+        </h2>
+        @if (book.author) {
+          <p class="home-current__author">{{ book.author }}</p>
+        }
+        <p class="home-current__progress">{{ progressLabel(book) }}</p>
+        <button
+          appButton
+          type="button"
+          variant="primary"
+          size="lg"
+          class="home-current__continue"
+          (click)="continueReading()"
+        >
+          Continue
+        </button>
+      </div>
+    </section>
+
+    @if (openBooks().length > 0) {
+      <ul class="home-open" aria-label="Open books">
+        @for (book of openBooks(); track book.id) {
+          <li class="home-open__item">
+            <a class="home-open__row" [routerLink]="['/library', book.id]">
+              <span class="home-open__cover">
+                <nostos-book-cover
+                  size="fill"
+                  [src]="book.coverSrc"
+                  [bookTitle]="book.title"
+                  [format]="book.format.concept"
+                  decorative
+                />
+              </span>
+              <span class="home-open__text">
+                <span class="home-open__title">{{ book.title }}</span>
+                <span class="home-open__meta">{{ openLabel(book) }}</span>
+              </span>
+              <nostos-icon
+                class="home-open__format"
+                [concept]="book.format.concept"
+                [size]="18"
+              />
+            </a>
+          </li>
+        }
+      </ul>
+    }
+
+    <a
+      appButton
+      variant="link"
+      size="sm"
+      class="home__open-library"
+      routerLink="/library"
+    >
+      Open library
+    </a>
+  } @else if (hasAnyBooks()) {
+    <nostos-empty-state
+      class="home-empty"
+      concept="readingRoom"
+      message="Nothing open right now"
+      detail="Choose a book from your library and start reading. It will wait here."
+    >
+      <a
+        appButton
+        variant="primary"
+        size="md"
+        class="home-empty__action"
+        routerLink="/library"
+      >
+        Open library
+      </a>
+      <a
+        appButton
+        variant="secondary"
+        size="md"
+        class="home-empty__action"
+        routerLink="/library/to-read"
+      >
+        {{ toReadLabel }}
+      </a>
+    </nostos-empty-state>
+  } @else {
+    <nostos-empty-state
+      class="home-empty"
+      concept="readingRoom"
+      message="Your desk is waiting"
+      detail="Add a book to your library and begin reading."
+    >
+      <a
+        appButton
+        variant="primary"
+        size="md"
+        class="home-empty__action"
+        routerLink="/library"
+        [queryParams]="{ add: 'book' }"
+      >
+        Add a book
+      </a>
+    </nostos-empty-state>
+  }
+
+  @if (loaded()) {
+    @if (highlightView(); as kept) {
+      <section class="home-highlight" aria-labelledby="home-highlight-heading">
+        <h2 id="home-highlight-heading" class="home-highlight__heading">{{ kept.heading }}</h2>
+        <a
+          class="home-highlight__link"
+          [routerLink]="kept.commands"
+          [queryParams]="kept.queryParams"
+          [state]="kept.state"
+        >
+          <blockquote appQuote [pen]="kept.pen" class="home-highlight__quote">{{ kept.quote }}</blockquote>
+          <span class="home-highlight__meta">{{ kept.meta }}</span>
+        </a>
+      </section>
+    }
+  }
+</div>

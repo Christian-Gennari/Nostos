@@ -10,7 +10,7 @@ export const routes: Routes = [
   {
     path: '',
     pathMatch: 'full',
-    redirectTo: 'library',
+    redirectTo: 'home',
   },
 
   // Lightweight in-app reference fixture for Nostos UI v1. Intentionally not
@@ -56,6 +56,10 @@ export const routes: Routes = [
         (m) => m.WorkspaceLayout,
       ),
     children: [
+      {
+        path: 'home',
+        loadComponent: () => import('./home/home.component').then((m) => m.Home),
+      },
       {
         path: 'library',
         loadComponent: () => import('./library/library.component').then((m) => m.Library),
