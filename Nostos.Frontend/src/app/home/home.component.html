@@ -74,7 +74,11 @@
       <ul class="home-open" aria-label="Open books">
         @for (book of openBooks(); track book.id) {
           <li class="home-open__item">
-            <a class="home-open__row" [routerLink]="['/library', book.id]">
+            <a
+              class="home-open__row"
+              [routerLink]="['/library', book.id]"
+              [attr.aria-label]="book.title + ', ' + openLabel(book)"
+            >
               <span class="home-open__cover">
                 <nostos-book-cover
                   size="fill"

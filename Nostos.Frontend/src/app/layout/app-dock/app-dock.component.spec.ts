@@ -414,7 +414,7 @@ describe('AppDockComponent', () => {
     expect(iconOf('Library')).toContain(firstPath(NOSTOS_ICONS.books.regular));
   });
 
-  it('puts You, with the avatar, in the sixth slot of a narrow Cloud shell with Ask off', () => {
+  it('puts You, with the avatar, in the fifth slot of a narrow Cloud shell with Ask off', () => {
     const fixture = render(390);
 
     expect(fixture.nativeElement.querySelector('[data-testid="dock-more"]')).toBeNull();

@@ -498,6 +498,20 @@ describe('Home', () => {
     expect(link.getAttribute('href')).toBe('/library/b1');
   });
 
+  it('reads the latest progress again when Home is opened again after reading', () => {
+    render();
+    expect(host().querySelector('.home-current__progress')?.textContent?.trim()).toBe('8% read');
+
+    fixture!.destroy();
+    fixture = null;
+    const fresh = page([makeBook({ id: 'b1', title: 'Moby-Dick', progressPercent: 42 })]);
+    books.list.mockReturnValueOnce(of(fresh));
+    render();
+
+    expect(books.list).toHaveBeenCalledTimes(2);
+    expect(host().querySelector('.home-current__progress')?.textContent?.trim()).toBe('42% read');
+  });
+
   it('refreshes the heading and highlight when the tab returns on a new day part or day', () => {
     render();
     expect(host().querySelector('h1')?.textContent?.trim()).toBe('Tuesday evening');
