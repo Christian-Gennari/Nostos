@@ -2644,11 +2644,18 @@ export class ReaderShell implements OnInit, OnDestroy {
   }
 
   goBack() {
+    const origin = readReaderReturnOrigin(window.history.state);
     // Studio is the one explicit origin that owns a previous-entry return
     // contract. The Reader intentionally knows nothing about editor/caret state:
     // it only goes back to the history entry Studio prepared before leaving.
-    if (readReaderReturnOrigin(window.history.state)?.kind === 'studio') {
+    if (origin?.kind === 'studio') {
       this.location.back();
+      return;
+    }
+    // Home's Continue and highlight open the reader with the same explicit
+    // marker, so closing it returns to the reading room.
+    if (origin?.kind === 'home') {
+      void this.router.navigate(['/home'], { replaceUrl: true });
       return;
     }
 

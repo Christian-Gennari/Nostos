@@ -423,6 +423,36 @@ public class NoteRepository : INoteRepository
     public Task<int> CountAsync(CancellationToken cancellationToken = default) =>
         _db.Notes.CountAsync(cancellationToken);
 
+    public Task<int> CountResurfacedAsync(
+        DateTime beforeUtc,
+        CancellationToken cancellationToken = default) =>
+        ResurfacedCandidates(beforeUtc).CountAsync(cancellationToken);
+
+    public async Task<NoteModel?> GetResurfacedAsync(
+        DateTime beforeUtc,
+        int index,
+        CancellationToken cancellationToken = default)
+    {
+        var notes = await ResurfacedCandidates(beforeUtc)
+            .OrderBy(n => n.Id)
+            .Skip(Math.Max(index, 0))
+            .Take(1)
+            .ToListWithBookHeadlineAsync(cancellationToken);
+        return notes.FirstOrDefault();
+    }
+
+    /// <summary>
+    /// The notes a daily highlight may pick from: a normal note with a quote,
+    /// on an existing book, made strictly before the instant.
+    /// </summary>
+    private IQueryable<NoteModel> ResurfacedCandidates(DateTime beforeUtc) =>
+        _db.Notes.AsNoTracking().Where(n =>
+            n.Kind != NoteKinds.Passage
+            && n.SelectedText != null
+            && n.SelectedText.Trim() != ""
+            && n.Book != null
+            && n.CreatedAt < beforeUtc);
+
     public async Task<IReadOnlyList<NoteBookCount>> GetBookCountsAsync(
         int limit,
         CancellationToken cancellationToken = default)

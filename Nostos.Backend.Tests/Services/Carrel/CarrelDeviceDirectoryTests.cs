@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Nostos.Backend.Data;
 using Nostos.Backend.Data.Models;
 using Nostos.Backend.Services.Carrel;
+using Nostos.Backend.Services.Mobile;
 using Xunit;
 
 namespace Nostos.Backend.Tests.Services.Carrel;
@@ -51,6 +52,24 @@ public sealed class CarrelDeviceDirectoryTests : IDisposable
         using var provider = Services(register: custom);
 
         provider.GetRequiredService<ICarrelDeviceDirectory>().Should().BeSameAs(custom);
+    }
+
+    [Fact]
+    public void Registration_defaults_to_the_single_scope_mobile_owner_runner()
+    {
+        using var provider = Services(register: null);
+
+        provider.GetRequiredService<IMobileOwnerScopeRunner>()
+            .Should().BeOfType<DefaultMobileOwnerScopeRunner>();
+    }
+
+    [Fact]
+    public void A_host_mobile_owner_runner_registered_first_is_kept()
+    {
+        var custom = new StubOwnerScopeRunner();
+        using var provider = Services(register: null, mobileRunner: custom);
+
+        provider.GetRequiredService<IMobileOwnerScopeRunner>().Should().BeSameAs(custom);
     }
 
     // ------------------------------------------------------------------
@@ -232,7 +251,9 @@ public sealed class CarrelDeviceDirectoryTests : IDisposable
     // Helpers
     // ------------------------------------------------------------------
 
-    private ServiceProvider Services(ICarrelDeviceDirectory? register)
+    private ServiceProvider Services(
+        ICarrelDeviceDirectory? register,
+        IMobileOwnerScopeRunner? mobileRunner = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -244,8 +265,25 @@ public sealed class CarrelDeviceDirectoryTests : IDisposable
             new SqliteFactory(Path.Combine(_directory, "single.db")));
         if (register is not null)
             services.AddSingleton(register);
+        if (mobileRunner is not null)
+            services.AddSingleton(mobileRunner);
         services.AddNostosCarrelSync();
         return services.BuildServiceProvider();
+    }
+
+    private sealed class StubOwnerScopeRunner : IMobileOwnerScopeRunner
+    {
+        public Task<T> RunAsync<T>(
+            string ownerKey,
+            Func<IServiceProvider, CancellationToken, Task<T>> action,
+            CancellationToken ct) =>
+            throw new NotSupportedException();
+
+        public Task RunAsync(
+            string ownerKey,
+            Func<IServiceProvider, CancellationToken, Task> action,
+            CancellationToken ct) =>
+            throw new NotSupportedException();
     }
 
     private static async Task EnsureDatabaseAsync(IServiceProvider provider)

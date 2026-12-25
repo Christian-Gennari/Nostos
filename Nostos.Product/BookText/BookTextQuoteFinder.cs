@@ -31,7 +31,10 @@ public enum BookTextQuoteFindStatus
 {
     /// <summary>One passage, ready to save.</summary>
     Found,
-    /// <summary>One passage, but long enough that the user should confirm it first.</summary>
+    /// <summary>
+    /// One passage, but the user should confirm it first: it is long, or its
+    /// last word is not the one they said.
+    /// </summary>
     Confirm,
     /// <summary>More than one passage matches; the user picks one.</summary>
     Choose,
@@ -54,7 +57,8 @@ public sealed record BookTextQuoteCandidate(
     string? Chapter,
     int PositionPercent,
     int? PdfPage = null,
-    string? PdfPageLabel = null);
+    string? PdfPageLabel = null,
+    bool EndIsGuess = false);
 
 public sealed record BookTextQuoteFindResult(
     BookTextQuoteFindStatus Status,
@@ -83,7 +87,8 @@ public sealed record BookTextQuoteEnd(BookTextSourceLocator Locator, int SourceO
 
 public sealed class BookTextQuoteFinder(
     IBookTextIndex index,
-    ILibraryService library) : IBookTextQuoteFinder
+    ILibraryService library,
+    BookTextChapters? chapterTitles = null) : IBookTextQuoteFinder
 {
     /// <summary>Above this length a single match is shown for confirmation before it is saved.</summary>
     public const int ConfirmAboveChars = 2500;
@@ -115,17 +120,23 @@ public sealed class BookTextQuoteFinder(
         }
 
         var matches = new List<Match>();
-        var seenText = new HashSet<string>(StringComparer.Ordinal);
+        var seenInEarlierSources = new HashSet<string>(StringComparer.Ordinal);
         foreach (var source in sources.Ready)
         {
-            foreach (var match in await FindInSourceAsync(source, request, startPhrase, endPhrase, ct))
+            var found = await FindInSourceAsync(source, request, startPhrase, endPhrase, ct);
+            foreach (var match in found)
             {
                 // Two editions of one work hold the same passage: that is one
                 // quote, not a choice. The first source (the open book, then
-                // EPUB before PDF) supplies it.
-                if (seenText.Add(match.Fingerprint))
+                // EPUB before PDF) supplies it. A repeat inside one source is a
+                // different place and stays: the caller's chapter or page, or
+                // the user, picks between the copies.
+                if (!seenInEarlierSources.Contains(match.Fingerprint))
                     matches.Add(match);
             }
+
+            foreach (var match in found)
+                seenInEarlierSources.Add(match.Fingerprint);
         }
 
         if (matches.Count == 0)
@@ -148,7 +159,9 @@ public sealed class BookTextQuoteFinder(
 
         var only = candidates[0];
         return new BookTextQuoteFindResult(
-            only.Text.Length > ConfirmAboveChars ? BookTextQuoteFindStatus.Confirm : BookTextQuoteFindStatus.Found,
+            only.Text.Length > ConfirmAboveChars || only.EndIsGuess
+                ? BookTextQuoteFindStatus.Confirm
+                : BookTextQuoteFindStatus.Found,
             candidates,
             1);
     }
@@ -232,7 +245,7 @@ public sealed class BookTextQuoteFinder(
         var editions = new List<BookDto> { book };
         foreach (var edition in (book.OtherEditions ?? [])
             .Where(edition => edition.HasFile)
-            .OrderBy(edition => FormatRank(edition.Type))
+            .OrderBy(edition => FormatRank(edition.FileName))
             .ThenBy(edition => edition.Id))
         {
             if ((await library.GetBookAsync(edition.Id, ct)).Data is BookDto other)
@@ -255,10 +268,11 @@ public sealed class BookTextQuoteFinder(
         return (ready, anyPending);
     }
 
-    private static int FormatRank(string? type) => type?.ToLowerInvariant() switch
+    // By file name: an edition's type says "ebook" for EPUB and PDF alike.
+    private static int FormatRank(string? fileName) => Path.GetExtension(fileName)?.ToLowerInvariant() switch
     {
-        "epub" => 0,
-        "pdf" => 1,
+        ".epub" => 0,
+        ".pdf" => 1,
         _ => 2,
     };
 
@@ -301,7 +315,7 @@ public sealed class BookTextQuoteFinder(
         }
 
         var state = source.State;
-        var matches = new Dictionary<(int, int), Match>();
+        var matches = new Dictionary<string, Match>(StringComparer.Ordinal);
         foreach (var hit in hits.Values.OrderBy(chunk => chunk.Ordinal))
         {
             var chunks = (await index.GetNeighborsAsync(
@@ -325,25 +339,34 @@ public sealed class BookTextQuoteFinder(
                     chunks[last].Ordinal,
                     span.Start - shift,
                     span.End - shift);
-                var key = (chunks[first].Ordinal, span.Start - shift);
-                if (matches.ContainsKey(key))
+
+                // One place, however many chunks the index found it through.
+                var startPlace = PlaceOf(window, chunks, span.Start);
+                if (matches.ContainsKey(startPlace))
                     continue;
 
                 var text = QuoteMatcher.Clean(window.Text[span.Start..span.End]);
                 var position = state.ChunkCount > 0
                     ? (chunks[first].Ordinal + 0.5) / state.ChunkCount
                     : 0;
+                // By where the quote starts, not where its chunk does: a
+                // chunk with no heading can run across files.
+                var headings = chapterTitles is null
+                    ? chunks[first].HeadingPath
+                    : await chapterTitles.HeadingsAsync(
+                        source.Book.Id, chunks[first].HeadingPath, window.EndAt(chunks, span.Start)?.Locator, ct);
                 var pdf = window.PdfPlaceOf(chunks, span.Start, span.End);
-                matches[key] = new Match(
+                matches[startPlace] = new Match(
                     reference,
                     source.Book,
                     text,
-                    chunks[first].HeadingPath,
+                    headings,
                     Math.Clamp(position, 0, 1),
                     span.Score,
                     pdf?.Page,
                     pdf?.Label,
-                    (chunks[last].Ordinal, span.End - window.Starts[last]));
+                    PlaceOf(window, chunks, span.End - 1),
+                    span.EndMatches);
             }
         }
 
@@ -359,6 +382,30 @@ public sealed class BookTextQuoteFinder(
             .OrderBy(match => match.Ref.StartOrdinal)
             .ThenBy(match => match.Ref.Start)
             .ToList();
+    }
+
+    /// <summary>
+    /// Where the character at <paramref name="offset"/> sits in its source, as
+    /// text that is the same whichever chunks the window was built from: the
+    /// EPUB resource or PDF page and the offset in it. Overlapping chunks repeat
+    /// the same source text, so a passage found through two of them gets one
+    /// place. Without source offsets it falls back to the chunk and the offset in it.
+    /// </summary>
+    private static string PlaceOf(QuoteWindow window, IReadOnlyList<BookTextIndexedChunk> chunks, int offset)
+    {
+        if (window.EndAt(chunks, offset) is { } end)
+        {
+            switch (end.Locator)
+            {
+                case EpubBookTextSourceLocator { StartTextOffset: not null } epub:
+                    return string.Create(CultureInfo.InvariantCulture, $"e{epub.SpineIndex}:{end.SourceOffset}");
+                case PdfBookTextSourceLocator { StartTextOffset: not null } pdf:
+                    return string.Create(CultureInfo.InvariantCulture, $"p{pdf.PageIndex}:{end.SourceOffset}");
+            }
+        }
+
+        var at = window.ChunkAt(offset);
+        return string.Create(CultureInfo.InvariantCulture, $"c{chunks[at].Ordinal}:{offset - window.Starts[at]}");
     }
 
     /// <summary>
@@ -406,7 +453,8 @@ public sealed class BookTextQuoteFinder(
         double Score,
         int? PdfPage,
         string? PdfPageLabel,
-        (int Ordinal, int Offset) EndKey)
+        string EndKey,
+        bool EndMatches)
     {
         public string Fingerprint => string.Join(' ', QuoteMatcher.Tokenize(Text).Select(token => token.Value));
 
@@ -421,7 +469,8 @@ public sealed class BookTextQuoteFinder(
             Headings.FirstOrDefault(heading => !string.IsNullOrWhiteSpace(heading))?.Trim(),
             (int)Math.Round(Position * 100),
             PdfPage,
-            PdfPageLabel);
+            PdfPageLabel,
+            !EndMatches);
     }
 }
 
@@ -607,7 +656,8 @@ internal sealed record QuoteWindow(string Text, IReadOnlyList<int> Starts, IRead
 
 public readonly record struct QuoteToken(string Value, int Start, int End);
 
-public readonly record struct QuoteSpan(int Start, int End, double Score);
+/// <param name="EndMatches">The passage's last word is the end phrase's last word.</param>
+public readonly record struct QuoteSpan(int Start, int End, double Score, bool EndMatches = true);
 
 /// <summary>
 /// Word-level matching that tolerates what dictation gets wrong: case,
@@ -618,6 +668,7 @@ public static class QuoteMatcher
 {
     private const string OpeningMarks = "\"'“‘«„(";
     private const string ClosingMarks = ".,;:!?…\"'”’»)]—–";
+    private const string SentenceEnds = ".!?…";
 
     public static IReadOnlyList<QuoteToken> Tokenize(string? text)
     {
@@ -730,10 +781,22 @@ public static class QuoteMatcher
                 if (MatchForward(tokens, j, endPhrase) is not { } end)
                     continue;
 
-                if (j + end.Length < i + start.Length)
+                // A wrong last word must not pull in the first word of the
+                // next sentence: the longer reading of the phrase scores the
+                // same as the right one.
+                var length = end.Length;
+                while (length > 1
+                    && !SameWord(tokens[j + length - 1].Value, endPhrase[^1].Value)
+                    && text.AsSpan(tokens[j + length - 2].End, tokens[j + length - 1].Start - tokens[j + length - 2].End)
+                        .IndexOfAny(SentenceEnds) >= 0)
+                {
+                    length--;
+                }
+
+                if (j + length < i + start.Length)
                     continue;
 
-                var lastToken = tokens[j + end.Length - 1];
+                var lastToken = tokens[j + length - 1];
 
                 var from = tokens[i].Start;
                 while (from > 0 && OpeningMarks.Contains(text[from - 1]))
@@ -743,7 +806,7 @@ public static class QuoteMatcher
                     to++;
 
                 if (to - from <= maxChars)
-                    spans.Add(new QuoteSpan(from, to, (start.Score + end.Score) / 2));
+                    spans.Add(new QuoteSpan(from, to, (start.Score + end.Score) / 2, SameWord(lastToken.Value, endPhrase[^1].Value)));
                 break;
             }
         }

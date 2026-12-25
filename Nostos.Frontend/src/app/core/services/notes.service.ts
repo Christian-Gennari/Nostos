@@ -136,6 +136,16 @@ export class NotesService {
   }
 
   /**
+   * One highlight kept before the current month, chosen by the server for the
+   * local day. A 204 answer arrives as null.
+   */
+  resurfaced(before: string, day: string): Observable<Note | null> {
+    return this.http.get<Note | null>('/api/notes/resurfaced', {
+      params: { before, day },
+    });
+  }
+
+  /**
    * Assistant capture (issue #261 §4): the single call site that persists a
    * typed capture with its source anchor. It is deliberately separate from
    * `create` so 261-S2 can swap the implementation for the canonical

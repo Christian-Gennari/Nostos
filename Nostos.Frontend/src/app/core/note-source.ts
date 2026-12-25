@@ -2,9 +2,13 @@ import {
   importedNoteLocation,
   isImportedAnchor,
   noteNeedsRepin,
+  type Note,
   type NoteSearchHit,
 } from './dtos/note.dtos';
 import type { NoteContextDto } from './services/topics.service';
+
+/** The note shapes whose source location can be opened. */
+export type NoteSourceNote = NoteSearchHit | NoteContextDto | Note;
 
 /** The reader query params that open a note's source passage. */
 export type NoteSourceParams =
@@ -14,7 +18,7 @@ export type NoteSourceParams =
   | { sourceNote: string };
 
 /** Where in its book a note points, or null when it has no usable location. */
-export function noteSourceParams(note: NoteSearchHit | NoteContextDto): NoteSourceParams | null {
+export function noteSourceParams(note: NoteSourceNote): NoteSourceParams | null {
   if (noteNeedsRepin(note)) return null;
   const anchor = note.anchorVerified ? note.sourceAnchorValue?.trim() : null;
   const kind = note.sourceAnchorKind?.toLowerCase();
@@ -47,7 +51,7 @@ export interface NoteSourceLink {
   label: 'Return to passage' | 'Open book';
 }
 
-export function noteSourceLink(note: NoteSearchHit | NoteContextDto): NoteSourceLink {
+export function noteSourceLink(note: NoteSourceNote): NoteSourceLink {
   const queryParams = noteSourceParams(note);
   return {
     commands: [queryParams ? '/read' : '/library', note.bookId],
