@@ -82,10 +82,11 @@ public static class AssistantEndpoints
         CancellationToken ct)
     {
         if (!await access.IsAllowedAsync(ct))
-            return Results.Ok(new AssistantStatusResponse(false));
+            return Results.Ok(new AssistantStatusResponse(false, false));
 
         var effective = await config.GetEffectiveLlmAsync(ct);
-        return Results.Ok(new AssistantStatusResponse(effective.IsAvailable));
+        var voice = await config.GetEffectiveSttAsync(ct);
+        return Results.Ok(new AssistantStatusResponse(effective.IsAvailable, voice.IsAvailable));
     }
 
     internal static async Task<IResult> TurnAsync(
@@ -466,4 +467,4 @@ public static class AssistantEndpoints
     }
 }
 
-public sealed record AssistantStatusResponse(bool Available);
+public sealed record AssistantStatusResponse(bool Available, bool VoiceAvailable);

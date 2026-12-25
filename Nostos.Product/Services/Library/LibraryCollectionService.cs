@@ -131,6 +131,17 @@ public sealed class LibraryCollectionService(LibraryMutationExecutor mutations)
             return LibraryCommandResults.NoChange(LibraryCommandResults.Failure("invalid_collection_name",
                 "Collection name is required.", state.StateVersion));
 
+        if (request.Id is { } requestedId && requestedId != Guid.Empty)
+        {
+            var existingById = await db.Collections.AsNoTracking()
+                .SingleOrDefaultAsync(c => c.Id == requestedId, ct);
+            if (existingById is not null)
+                return LibraryCommandResults.NoChange(LibraryCommandResults.Result(
+                    LibraryReplyFormatter.CollectionExists(existingById.Name),
+                    new CollectionDto(existingById.Id, existingById.Name, existingById.ParentId),
+                    state.StateVersion));
+        }
+
         if (request.ParentId.HasValue)
         {
             var parentExists = await db.Collections.AsNoTracking()
@@ -153,7 +164,12 @@ public sealed class LibraryCollectionService(LibraryMutationExecutor mutations)
                 new CollectionDto(duplicate.Id, duplicate.Name, duplicate.ParentId),
                 state.StateVersion));
 
-        var model = new CollectionModel { Name = request.Name.Trim(), ParentId = request.ParentId };
+        var model = new CollectionModel
+        {
+            Id = request.Id is { } id && id != Guid.Empty ? id : Guid.NewGuid(),
+            Name = request.Name.Trim(),
+            ParentId = request.ParentId,
+        };
         db.Collections.Add(model);
         await db.SaveChangesAsync(ct);
 

@@ -74,7 +74,7 @@ migration and MCP all depend on a policy or service the host supplies.
 | MCP connected apps | `/api/mcp/apps` | Settings → Connected apps |
 | Carrel | `/carrel/v1`, `/api/carrel` | Device sync protocol and its pairing/management routes |
 | Ruelle | `/ruelle/v1` | E-reader sync protocol: pairing, library, files, topics, annotations and progress |
-| Mobile | `/mobile/v1` | Paired phone sync protocol: capabilities, pairing, account id, library feed (ETag/304, `added_at`, audiobook tracks/chapters/duration), collections, files and audiobook track ranges, covers, topics, annotations (audio clips and paper-page quotes), progress (audiobook position in seconds), book creation, resumable book-file uploads and the To read list (ETag/304) |
+| Mobile | `/mobile/v1` | Paired phone sync protocol: capabilities, pairing, account id, library feed (ETag/304, `added_at`, book-edit fields, audiobook tracks/chapters/duration), collections (read and write), files and audiobook track ranges, covers (read and write), topics and topic kinds (sync and write), annotations (audio clips and paper-page quotes), progress (audiobook position in seconds), book creation, edit and delete, resumable book-file uploads, edition linking, the To read list (ETag/304, link and acquired) and Ask Nostos (turn, changesets, voice transcription) |
 | Managed backups | `/api/managed-backups` | Read-only hosted backup history; `501` without a provider |
 | Portability | `/api/portability` | Portable export, Markdown export and import |
 | Migration | `/api/portability/migration` | Preflight, jobs, resumable transfer, activation and recovery |

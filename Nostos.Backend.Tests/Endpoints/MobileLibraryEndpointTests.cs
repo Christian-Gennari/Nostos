@@ -260,7 +260,7 @@ public sealed class MobileLibraryEndpointTests : IClassFixture<LibraryEndpointFa
             "volume", "language", "published", "description", "format", "has_file",
             "cover_version", "collection_ids", "rating", "favourite",
             "reading_status", "progress_percent", "location", "last_read_at",
-            "added_at");
+            "added_at", "edition_rating", "edition_description", "edition_subtitle");
 
         var audioEntry = books.Single(b => b.GetProperty("id").GetString() == audio.Id.ToString("D"));
         audioEntry.GetProperty("type").GetString().Should().Be("audiobook");
@@ -278,7 +278,7 @@ public sealed class MobileLibraryEndpointTests : IClassFixture<LibraryEndpointFa
             "id", "work_id", "type", "title", "author", "has_file",
             "collection_ids", "rating", "favourite", "reading_status",
             "progress_percent", "duration", "narrator", "added_at",
-            "media_type", "duration_seconds");
+            "media_type", "duration_seconds", "edition_rating");
 
         var physicalEntry = books.Single(b => b.GetProperty("id").GetString() == physical.Id.ToString("D"));
         physicalEntry.GetProperty("type").GetString().Should().Be("physical");

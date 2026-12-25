@@ -110,7 +110,9 @@ public sealed class MobileSyncEndpointTests : IClassFixture<LibraryEndpointFacto
             .Should().Equal(
                 "pairing", "topics", "annotations", "progress", "files", "thumbnails",
                 "library", "collections", "account", "audiobooks", "capture", "reading_list",
-                "assistant");
+                "assistant", "book_edit", "book_delete", "cover_write", "collections_write",
+                "editions_write", "topics_write", "topic_kinds_write", "reading_list_link",
+                "assistant_voice");
     }
 
     [Fact]

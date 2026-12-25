@@ -132,12 +132,12 @@ public sealed class MobileLibraryService(ICarrelDeviceDirectory directory)
             Type: isAudio ? "audiobook" : row.IsPhysical ? "physical" : "ebook",
             Title: row.Title,
             Author: row.Author,
-            Subtitle: row.Subtitle,
-            Series: row.Series,
-            Volume: row.Volume,
+            Subtitle: WorkValue(row.WorkSubtitle, row.Subtitle),
+            Series: WorkValue(row.WorkSeries, row.Series),
+            Volume: WorkValue(row.WorkVolume, row.Volume),
             Language: row.Language,
             Published: row.Published,
-            Description: row.Description,
+            Description: WorkValue(row.WorkDescription, row.Description),
             Format: format,
             HasFile: row.HasFile,
             CoverVersion: row.CoverFileName is null ? null : row.CoverVersion,
@@ -158,8 +158,26 @@ public sealed class MobileLibraryService(ICarrelDeviceDirectory directory)
             MediaType: isAudio ? "audiobook" : null,
             DurationSeconds: durationSeconds,
             Tracks: tracks,
-            Chapters: chapters);
+            Chapters: chapters,
+            PageCount: row.PageCount,
+            PersonalReview: row.PersonalReview,
+            EditionRating: row.EditionRating,
+            EditionReview: row.EditionReview,
+            Publisher: row.Publisher,
+            PlaceOfPublication: row.PlaceOfPublication,
+            Isbn: row.Isbn,
+            Asin: row.Asin,
+            Edition: row.Edition,
+            Editor: row.Editor,
+            Translator: row.Translator,
+            Categories: WorkValue(row.WorkCategories, row.Categories),
+            FirstPublished: row.FirstPublished,
+            EditionDescription: row.Description,
+            EditionSubtitle: row.Subtitle);
     }
+
+    private static string? WorkValue(string? workValue, string? editionValue) =>
+        !string.IsNullOrWhiteSpace(workValue) ? workValue : editionValue;
 
     private static double? DurationSeconds(IReadOnlyList<BookTrack> tracks, string? storedDuration)
     {
@@ -318,7 +336,29 @@ public sealed class MobileLibraryService(ICarrelDeviceDirectory directory)
                 book.Progress.FinishedAt,
                 book is AudioBookModel ? ((AudioBookModel)book).Duration : null,
                 book is AudioBookModel ? ((AudioBookModel)book).Narrator : null,
-                book.CreatedAt));
+                book.CreatedAt,
+                book.Metadata.Publisher,
+                book.Metadata.PlaceOfPublication,
+                book.Metadata.Edition,
+                book.Metadata.Editor,
+                book.Metadata.Translator,
+                book.Metadata.Categories,
+                book.Work!.Subtitle,
+                book.Work!.Description,
+                book.Work!.Categories,
+                book.Work!.Series,
+                book.Work!.VolumeNumber,
+                book.Work!.FirstPublished,
+                book.Work!.PersonalReview,
+                book is EBookModel
+                    ? ((EBookModel)book).PageCount
+                    : book is PhysicalBookModel ? ((PhysicalBookModel)book).PageCount : null,
+                book is EBookModel
+                    ? ((EBookModel)book).Isbn
+                    : book is PhysicalBookModel ? ((PhysicalBookModel)book).Isbn : null,
+                book is AudioBookModel ? ((AudioBookModel)book).Asin : null,
+                book.Progress.Rating,
+                book.Progress.PersonalReview));
     }
 
     internal static IQueryable<MobileCollectionRow> CollectionsQuery(NostosDbContext db) =>
@@ -401,7 +441,25 @@ internal sealed record MobileLibraryBookRow(
     DateTime? FinishedAt,
     string? Duration,
     string? Narrator,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    string? Publisher,
+    string? PlaceOfPublication,
+    string? Edition,
+    string? Editor,
+    string? Translator,
+    string? Categories,
+    string? WorkSubtitle,
+    string? WorkDescription,
+    string? WorkCategories,
+    string? WorkSeries,
+    string? WorkVolume,
+    string? FirstPublished,
+    string? PersonalReview,
+    int? PageCount,
+    string? Isbn,
+    string? Asin,
+    int EditionRating,
+    string? EditionReview);
 
 internal sealed record AudioFileExtras(
     string? TracksJson,

@@ -44,6 +44,15 @@ public static class MobileProtocolEndpoints
         "capture",
         "reading_list",
         "assistant",
+        "book_edit",
+        "book_delete",
+        "cover_write",
+        "collections_write",
+        "editions_write",
+        "topics_write",
+        "topic_kinds_write",
+        "reading_list_link",
+        "assistant_voice",
     ];
 
     public static bool MapMobileProtocolEndpoints(
@@ -92,6 +101,10 @@ public static class MobileProtocolEndpoints
         MapMobileBookRoutes(authed);
         MapMobileReadingListRoutes(authed);
         MapMobileAssistantRoutes(authed);
+        authed.MapMobileLibraryWriteRoutes();
+        authed.MapMobileReadingListWriteRoutes();
+        authed.MapMobileTopicWriteRoutes();
+        authed.MapMobileAssistantVoiceRoutes();
 
         return true;
     }
@@ -729,7 +742,7 @@ public static class MobileProtocolEndpoints
         });
     }
 
-    private static MobileReadingListEntryDto ToMobileReadingListEntry(ReadingListEntryDto entry) =>
+    internal static MobileReadingListEntryDto ToMobileReadingListEntry(ReadingListEntryDto entry) =>
         new(
             Id: entry.Id.ToString("D"),
             Title: entry.Title,
@@ -756,7 +769,7 @@ public static class MobileProtocolEndpoints
                     suggestion.CoverVersion))
                 .ToList());
 
-    private static IResult ReadingListError<T>(ReadingListResult<T> result)
+    internal static IResult ReadingListError<T>(ReadingListResult<T> result)
     {
         var status = result.ErrorCode switch
         {
