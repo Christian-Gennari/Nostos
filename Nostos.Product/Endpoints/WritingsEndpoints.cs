@@ -11,10 +11,6 @@ namespace Nostos.Backend.Endpoints;
 
 public static class WritingsEndpoints
 {
-    private static bool SameInstantToMillisecond(DateTime a, DateTime b) =>
-        a.ToUniversalTime().Ticks / TimeSpan.TicksPerMillisecond
-        == b.ToUniversalTime().Ticks / TimeSpan.TicksPerMillisecond;
-
     public static IEndpointRouteBuilder MapWritingsEndpoints(this IEndpointRouteBuilder routes)
     {
         var group = routes.MapGroup("/api/writings");
@@ -46,20 +42,17 @@ public static class WritingsEndpoints
             "/",
             async (CreateWritingDto dto, IWritingRepository repo, CancellationToken ct) =>
             {
-                if (!Enum.TryParse<WritingType>(dto.Type, true, out var type))
-                {
-                    return ApiErrors.Message("Invalid type. Must be 'Folder' or 'Document'.");
-                }
+                var outcome = await WritingOperations.CreateAsync(
+                    repo,
+                    clientId: null,
+                    dto.Name,
+                    dto.Type,
+                    dto.ParentId,
+                    ct);
+                if (outcome.Status != WritingCreateStatus.Created)
+                    return ApiErrors.Message(outcome.ErrorMessage);
 
-                var model = new WritingModel
-                {
-                    Name = dto.Name,
-                    Type = type,
-                    ParentId = dto.ParentId,
-                };
-
-                await repo.AddAsync(model, ct);
-
+                var model = outcome.Writing!;
                 return Results.Created($"/api/writings/{model.Id}", model.ToDto());
             }
         );
@@ -88,28 +81,23 @@ public static class WritingsEndpoints
                 if (dto is null || body.ValueKind != JsonValueKind.Object)
                     return ApiErrors.EmptyBadRequest();
 
-                var item = await repo.GetByIdAsync(id, ct);
-                if (item is null)
-                    return Results.NotFound();
-
-                // Optimistic concurrency (issue #1363): a save made from a copy
-                // older than the stored one is refused, not written over it.
-                // Compared to the millisecond: PostgreSQL keeps microseconds,
-                // SQLite 100 ns, and the client echoes back what it was given.
-                if (dto.BaseUpdatedAt is { } baseUpdatedAt
-                    && !SameInstantToMillisecond(baseUpdatedAt, item.UpdatedAt))
+                var outcome = await WritingOperations.UpdateAsync(
+                    repo,
+                    id,
+                    changeName: true,
+                    name: dto.Name,
+                    changeContent: HasPropertyIgnoreCase(body, "content"),
+                    content: dto.Content,
+                    baseUpdatedAt: dto.BaseUpdatedAt,
+                    ct);
+                return outcome.Status switch
                 {
-                    return Results.Json(item.ToContentDto(), statusCode: StatusCodes.Status409Conflict);
-                }
-
-                item.Name = dto.Name;
-                if (HasPropertyIgnoreCase(body, "content"))
-                    item.Content = dto.Content;
-                item.UpdatedAt = DateTime.UtcNow;
-
-                await repo.SaveContentAsync(item, ct);
-
-                return Results.Ok(item.ToContentDto());
+                    WritingUpdateStatus.NotFound => Results.NotFound(),
+                    WritingUpdateStatus.Conflict => Results.Json(
+                        outcome.Writing!.ToContentDto(),
+                        statusCode: StatusCodes.Status409Conflict),
+                    _ => Results.Ok(outcome.Writing!.ToContentDto()),
+                };
             }
         )
         .Accepts<UpdateWritingDto>("application/json");
@@ -124,33 +112,13 @@ public static class WritingsEndpoints
                 WritingTreeService tree,
                 CancellationToken ct) =>
             {
-                var item = await repo.GetByIdAsync(id, ct);
-                if (item is null)
-                    return Results.NotFound();
-
-                // The tree check is one read for the whole move (WritingTreeService,
-                // issue #1715); the messages below are the bodies clients already see.
-                var outcome = await tree.CheckMoveAsync(id, dto.NewParentId, ct);
-                if (outcome != WritingMoveOutcome.Allowed)
+                var result = await WritingOperations.MoveAsync(repo, tree, id, dto.NewParentId, ct);
+                return result.Status switch
                 {
-                    return outcome switch
-                    {
-                        WritingMoveOutcome.IntoItself =>
-                            ApiErrors.Message("Cannot move a folder into itself."),
-                        WritingMoveOutcome.IntoDescendant =>
-                            ApiErrors.Message("Cannot move a folder into its own descendant."),
-                        WritingMoveOutcome.CircularHierarchy =>
-                            ApiErrors.Message("Circular reference detected in folder hierarchy."),
-                        _ => Results.NotFound(),
-                    };
-                }
-
-                item.ParentId = dto.NewParentId;
-                item.UpdatedAt = DateTime.UtcNow;
-
-                await repo.UpdateAsync(item, ct);
-
-                return Results.Ok(item.ToDto());
+                    WritingMoveStatus.Moved => Results.Ok(result.Writing!.ToDto()),
+                    WritingMoveStatus.NotFound or WritingMoveStatus.UnknownParent => Results.NotFound(),
+                    _ => ApiErrors.Message(result.ErrorMessage),
+                };
             }
         );
 
@@ -159,13 +127,8 @@ public static class WritingsEndpoints
             "/{id}",
             async (Guid id, IWritingRepository repo, CancellationToken ct) =>
             {
-                var item = await repo.GetByIdAsync(id, ct);
-                if (item is null)
-                    return Results.NotFound();
-
-                await repo.DeleteAsync(item, ct);
-
-                return Results.NoContent();
+                var deleted = await WritingOperations.DeleteAsync(repo, id, ct);
+                return deleted ? Results.NoContent() : Results.NotFound();
             }
         );
 
