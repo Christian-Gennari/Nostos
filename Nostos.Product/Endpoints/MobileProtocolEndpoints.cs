@@ -11,6 +11,7 @@ using Nostos.Backend.Services.Carrel;
 using Nostos.Backend.Services.Mobile;
 using Nostos.Backend.Services.ReadingList;
 using Nostos.Backend.Services.Ruelle;
+using Nostos.Product.Alignment;
 using Nostos.Product.Services.Ai;
 using Nostos.Shared.Dtos;
 
@@ -29,39 +30,54 @@ public static class MobileProtocolEndpoints
 
     public const string RevisionHeaderName = "X-Nostos-Revision";
 
-    private static readonly string[] Features =
-    [
-        "pairing",
-        "topics",
-        "annotations",
-        "progress",
-        "files",
-        "thumbnails",
-        "library",
-        "collections",
-        "account",
-        "audiobooks",
-        "capture",
-        "reading_list",
-        "assistant",
-        "book_edit",
-        "book_delete",
-        "cover_write",
-        "collections_write",
-        "editions_write",
-        "topics_write",
-        "topic_kinds_write",
-        "reading_list_link",
-        "assistant_voice",
-    ];
+    private static IReadOnlyList<string> BuildFeatures(bool readAlong)
+    {
+        var features = new List<string>
+        {
+            "pairing",
+            "topics",
+            "annotations",
+            "progress",
+            "files",
+            "thumbnails",
+            "library",
+            "collections",
+            "account",
+            "audiobooks",
+            "capture",
+            "reading_list",
+            "assistant",
+            "book_edit",
+            "book_delete",
+            "cover_write",
+            "collections_write",
+            "editions_write",
+            "topics_write",
+            "topic_kinds_write",
+            "reading_list_link",
+            "assistant_voice",
+            "read_aloud",
+        };
+        // The read-along routes exist only on a host that registered the
+        // dense-sync services, exactly like the web BookSync routes.
+        if (readAlong)
+            features.Add("read_along");
+        features.Add("writings");
+        features.Add("isbn_lookup");
+        return features;
+    }
 
     public static bool MapMobileProtocolEndpoints(
         this IEndpointRouteBuilder routes,
-        string? rateLimitPolicy = null)
+        string? rateLimitPolicy = null,
+        string? expensiveMutationRateLimitPolicy = null)
     {
         if (routes.ServiceProvider.GetService<RuelleSyncService>() is null
             || routes.ServiceProvider.GetService<MobileLibraryService>() is null)
             return false;
+
+        var hasReadAlong = routes.ServiceProvider.GetService<IBookSyncAvailability>() is not null;
+        var features = BuildFeatures(hasReadAlong);
 
         var anon = routes.MapGroup(Route);
         if (!string.IsNullOrEmpty(rateLimitPolicy))
@@ -72,7 +88,7 @@ public static class MobileProtocolEndpoints
             Results.Ok(new MobileCapabilitiesResponse(
                 ProtocolVersion,
                 ResolveServerVersion(),
-                Features))).AllowAnonymous();
+                features))).AllowAnonymous();
 
         anon.MapPairingRoutes(CarrelCompanionKind.Mobile, rejectColonInPublicKey: true);
 
@@ -105,6 +121,11 @@ public static class MobileProtocolEndpoints
         authed.MapMobileReadingListWriteRoutes();
         authed.MapMobileTopicWriteRoutes();
         authed.MapMobileAssistantVoiceRoutes();
+        authed.MapMobileReadAloudRoutes();
+        if (hasReadAlong)
+            authed.MapMobileReadAlongRoutes(expensiveMutationRateLimitPolicy);
+        authed.MapMobileWritingsRoutes();
+        authed.MapMobileBookLookupRoute();
 
         return true;
     }

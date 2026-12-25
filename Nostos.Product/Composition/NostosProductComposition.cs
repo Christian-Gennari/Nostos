@@ -223,7 +223,9 @@ public static class NostosProductComposition
         // registered the feature.
         routes.MapCarrelProtocolEndpoints(policies.CarrelProtocolRateLimitPolicy);
         routes.MapRuelleProtocolEndpoints(policies.CarrelProtocolRateLimitPolicy);
-        routes.MapMobileProtocolEndpoints(policies.CarrelProtocolRateLimitPolicy);
+        routes.MapMobileProtocolEndpoints(
+            policies.CarrelProtocolRateLimitPolicy,
+            policies.ExpensiveMutationRateLimitPolicy);
         api.MapCarrelManagementEndpoints(
             policies.CarrelManagementAuthorizationPolicy,
             policies.CarrelManagementRateLimitPolicy);
