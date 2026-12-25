@@ -16,6 +16,8 @@ import {
   markFloatedIllustrations,
   markGlyphElements,
   progressLabel,
+  createEpubTocHrefResolver,
+  resolveEpubTocHref,
   resolveGroundedEpubResourceHref,
   spinePercentFrom,
   typographyCss,
@@ -1644,6 +1646,103 @@ describe('findTocItemForHref', () => {
   });
 });
 
+describe('resolveEpubTocHref', () => {
+  // Root OPF, content and nav in a subfolder: nav hrefs are relative to the nav.
+  const spine = [
+    { href: 'e978/xhtml/intro.xhtml', index: 0 },
+    { href: 'e978/xhtml/chapter01.xhtml', index: 1 },
+  ];
+
+  it('resolves an href relative to a nav document in another folder than the OPF', () => {
+    expect(resolveEpubTocHref('intro.xhtml', 'e978/xhtml/nav.xhtml', spine)).toBe(
+      'e978/xhtml/intro.xhtml',
+    );
+    expect(resolveEpubTocHref('chapter01.xhtml#sec2', 'e978/xhtml/nav.xhtml', spine)).toBe(
+      'e978/xhtml/chapter01.xhtml#sec2',
+    );
+  });
+
+  it('resolves NCX hrefs and dot segments the same way', () => {
+    expect(resolveEpubTocHref('../xhtml/intro.xhtml', 'e978/toc/toc.ncx', spine)).toBe(
+      'e978/xhtml/intro.xhtml',
+    );
+    expect(resolveEpubTocHref('e978/xhtml/intro.xhtml', 'toc.ncx', spine)).toBe(
+      'e978/xhtml/intro.xhtml',
+    );
+  });
+
+  it('keeps an href that already names a spine item', () => {
+    expect(resolveEpubTocHref('e978/xhtml/intro.xhtml#a', 'e978/xhtml/nav.xhtml', spine)).toBe(
+      'e978/xhtml/intro.xhtml#a',
+    );
+  });
+
+  it('returns the href unchanged when no spine item matches', () => {
+    expect(resolveEpubTocHref('missing.xhtml#x', 'e978/xhtml/nav.xhtml', spine)).toBe(
+      'missing.xhtml#x',
+    );
+    expect(resolveEpubTocHref('#local', 'e978/xhtml/nav.xhtml', spine)).toBe('#local');
+    expect(resolveEpubTocHref('intro.xhtml', undefined, [])).toBe('intro.xhtml');
+  });
+
+  it('prefers the file beside the nav over a same-named one beside the OPF', () => {
+    const twins = [
+      { href: 'intro.xhtml', index: 0 },
+      { href: 'text/intro.xhtml', index: 1 },
+    ];
+    for (const items of [twins, [...twins].reverse()]) {
+      expect(resolveEpubTocHref('intro.xhtml#a', 'text/nav.xhtml', items)).toBe(
+        'text/intro.xhtml#a',
+      );
+      expect(resolveEpubTocHref('../intro.xhtml#a', 'text/nav.xhtml', items)).toBe('intro.xhtml#a');
+    }
+  });
+
+  it('keeps a parent-folder spine item apart from a same-named one in the OPF folder', () => {
+    // OPF and nav in EPUB/: ../chapter.xhtml and chapter.xhtml are different files.
+    const parentFirst = [
+      { href: '../chapter.xhtml', index: 0 },
+      { href: 'chapter.xhtml', index: 1 },
+    ];
+    const parentLast = [parentFirst[1], parentFirst[0]];
+    const sub = { href: 'sub.xhtml', index: 2 };
+    for (const items of [parentFirst, parentLast]) {
+      expect(resolveEpubTocHref('chapter.xhtml#sec2', 'nav.xhtml', items)).toBe(
+        'chapter.xhtml#sec2',
+      );
+      expect(resolveEpubTocHref('../chapter.xhtml#sec2', 'nav.xhtml', items)).toBe(
+        '../chapter.xhtml#sec2',
+      );
+      expect(resolveEpubTocHref('../sub.xhtml', 'toc/nav.xhtml', [...items, sub])).toBe(
+        'sub.xhtml',
+      );
+      expect(resolveEpubTocHref('../../chapter.xhtml#a', 'toc/nav.xhtml', items)).toBe(
+        '../chapter.xhtml#a',
+      );
+    }
+  });
+
+  it('indexes the spine once for a whole TOC', () => {
+    const big = Array.from({ length: 3000 }, (_, i) => ({
+      href: `e978/xhtml/part${i}.xhtml`,
+      index: i,
+    }));
+    let hrefReads = 0;
+    const counted = big.map((item) => ({
+      get href() {
+        hrefReads++;
+        return item.href;
+      },
+      index: item.index,
+    }));
+    const resolve = createEpubTocHrefResolver('e978/xhtml/nav.xhtml', counted);
+    const readsAfterBuild = hrefReads;
+    for (let i = 0; i < 3000; i++) {
+      expect(resolve(`part${i}.xhtml#s`)).toBe(`e978/xhtml/part${i}.xhtml#s`);
+    }
+    expect(hrefReads).toBe(readsAfterBuild);
+  });
+});
 
 describe('resolveGroundedEpubResourceHref', () => {
   const nestedSpine = [
