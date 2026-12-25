@@ -109,10 +109,14 @@ export function normalizeEpubTocPath(value: string): string {
  * Nav and NCX hrefs are relative to the navigation document, but epub.js looks
  * a section up by its OPF-relative manifest href. When the navigation document
  * is in another folder than the OPF (a root OPF with `book/xhtml/nav.xhtml`),
- * the raw href matches no section and display() does nothing. An href that
- * already names a spine item is kept as is, the fragment is kept, and an href
- * that matches no spine item is returned unchanged. The spine is indexed once,
- * so a large TOC resolves in linear time.
+ * the raw href matches no section and display() does nothing.
+ *
+ * The navigation-relative reading wins, as the EPUB spec defines it, even when
+ * the raw href also names a spine item: `text/nav.xhtml` linking `intro.xhtml`
+ * means `text/intro.xhtml`, not an `intro.xhtml` beside the OPF. The raw href
+ * is the fallback for books that wrote OPF-relative hrefs. The fragment is
+ * kept, and an href that matches no spine item is returned unchanged. The spine
+ * is indexed once, so a large TOC resolves in linear time.
  */
 export function createEpubTocHrefResolver(
   navigationPath: string | null | undefined,
@@ -130,11 +134,11 @@ export function createEpubTocHrefResolver(
   return (href: string) => {
     const hashAt = href.indexOf('#');
     const path = hashAt >= 0 ? href.slice(0, hashAt) : href;
-    if (!path || exact.has(path)) return href;
+    if (!path) return href;
 
     const spineHref =
       (navigationDir ? byPath.get(normalizeEpubTocPath(`${navigationDir}/${path}`)) : undefined) ??
-      byPath.get(normalizeEpubTocPath(path));
+      (exact.has(path) ? path : byPath.get(normalizeEpubTocPath(path)));
     return spineHref ? spineHref + href.slice(path.length) : href;
   };
 }

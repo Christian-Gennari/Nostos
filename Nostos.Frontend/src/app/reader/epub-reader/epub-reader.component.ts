@@ -1455,7 +1455,8 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
   private mapTocItems(items: any[], resolveHref: (href: string) => string): TocItem[] {
     return items.map((item) => ({
       label: item.label.trim(),
-      target: resolveHref(item.href),
+      // epub.js reports null for an NCX entry whose <content> has no src.
+      target: resolveHref(item.href ?? ''),
       children: item.subitems ? this.mapTocItems(item.subitems, resolveHref) : [],
     }));
   }

@@ -1684,6 +1684,20 @@ describe('resolveEpubTocHref', () => {
     expect(resolveEpubTocHref('#local', 'e978/xhtml/nav.xhtml', spine)).toBe('#local');
     expect(resolveEpubTocHref('intro.xhtml', undefined, [])).toBe('intro.xhtml');
   });
+
+  it('prefers the file beside the nav over a same-named one beside the OPF', () => {
+    const twins = [
+      { href: 'intro.xhtml', index: 0 },
+      { href: 'text/intro.xhtml', index: 1 },
+    ];
+    for (const items of [twins, [...twins].reverse()]) {
+      expect(resolveEpubTocHref('intro.xhtml#a', 'text/nav.xhtml', items)).toBe(
+        'text/intro.xhtml#a',
+      );
+      expect(resolveEpubTocHref('../intro.xhtml#a', 'text/nav.xhtml', items)).toBe('intro.xhtml#a');
+    }
+  });
+
   it('keeps a parent-folder spine item apart from a same-named one in the OPF folder', () => {
     // OPF and nav in EPUB/: ../chapter.xhtml and chapter.xhtml are different files.
     const parentFirst = [
