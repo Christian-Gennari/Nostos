@@ -364,6 +364,23 @@ non-GUID or an id that names no note in this library is left out, never an error
 
 **Response:** `NoteSearchHitDto[]`.
 
+### `GET /api/notes/resurfaced`
+
+One earlier highlight for the Home page, stable for a client's local calendar
+day. Only a normal note with a quote, on an existing book, made before `before`
+qualifies.
+
+**Query:**
+
+| Query Param | Type | Description |
+| ----------- | ---- | ----------- |
+| `before` | ISO 8601 instant | Only notes with `createdAt` strictly earlier; the start of the client's local month |
+| `day` | `yyyy-MM-dd` | The client's local calendar day; the only seed of the choice |
+
+**Response:** `NoteDto` (with `bookTitle` and `bookAuthor`), or `204` when no
+note qualifies. A missing or invalid parameter is a `400` with
+`{ "error": "message" }`.
+
 ### `GET /api/notes/{id}`
 
 Get one canonical note for exact note/evidence deep-links.
