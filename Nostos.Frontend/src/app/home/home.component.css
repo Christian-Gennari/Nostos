@@ -16,7 +16,7 @@
   max-width: 704px;
   margin: 0 auto;
   /* Reserve the floating dock at the bottom on wide layouts. */
-  padding: 2.25rem 1.5rem calc(var(--dock-bar-h) + var(--dock-float-bottom) + 2.5rem);
+  padding: 2.25rem 1.5rem calc(var(--dock-bar-h) + var(--dock-float-bottom) + 1.5rem);
 }
 
 .home__header {
@@ -142,6 +142,7 @@
 
 .home-current__continue {
   margin-top: 0.75rem;
+  min-width: 120px;
   min-height: 44px;
   padding: 0 18px;
 }
@@ -286,12 +287,12 @@
 
 @media (min-width: 769px) {
   .home {
-    gap: 1.5rem;
-    padding-top: 3rem;
+    gap: 1.25rem;
+    padding-top: 2rem;
   }
 
   .home-current {
-    grid-template-columns: 160px minmax(0, 1fr);
+    grid-template-columns: 140px minmax(0, 1fr);
     column-gap: 2rem;
     align-items: center;
   }
@@ -301,7 +302,12 @@
   }
 
   .home-open__row {
-    padding: 0.7rem 0.5rem;
+    padding: 0.5rem 0.5rem;
+  }
+
+  .home-highlight {
+    margin-top: 0;
+    padding-top: 1rem;
   }
 }
 
