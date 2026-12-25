@@ -232,7 +232,10 @@ describe('Home', () => {
       { title: 'Walden', meta: 'Ebook · 12%', href: '/library/b5' },
     ]);
     expect(host().querySelectorAll('nostos-icon.home-open__format svg').length).toBe(4);
-    expect(anchorWithText('Open library').getAttribute('href')).toBe('/library');
+    const openLibrary = anchorWithText('Open library');
+    expect(openLibrary.getAttribute('href')).toBe('/library');
+    expect(openLibrary.querySelector('nostos-icon svg')).toBeTruthy();
+    expect(anchorWithText('To read').querySelector('nostos-icon')).toBeNull();
   });
 
   it('opens the reader for a readable edition with Home as the return origin', () => {

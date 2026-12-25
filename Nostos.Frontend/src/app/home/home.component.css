@@ -40,6 +40,10 @@
 
 .home__to-read {
   flex: none;
+  /* Cancel the small ghost button's 10px inline padding and 1px transparent
+     border so the label ends on the column edge; hover and focus still wrap
+     the whole button box. */
+  margin-inline-end: -11px;
 }
 
 .home-loading {
@@ -166,6 +170,9 @@
   gap: 1rem;
   min-height: 60px;
   padding: 0.55rem 0.25rem;
+  /* Pull the row's inline padding outside the divider edges so the cover and
+     format icon align with the column while hover/focus keep their cushion. */
+  margin-inline: -0.25rem;
   border-radius: var(--radius-sm);
   color: inherit;
   text-decoration: none;
@@ -222,6 +229,8 @@
 
 .home__open-library {
   align-self: flex-start;
+  /* The small link button's padding sits outside the text edge. */
+  margin-inline-start: -10px;
 }
 
 /* ---------------------------------------------------------------- kept highlight */
@@ -303,6 +312,7 @@
 
   .home-open__row {
     padding: 0.5rem 0.5rem;
+    margin-inline: -0.5rem;
   }
 
   .home-highlight {
@@ -317,14 +327,14 @@
     padding: 1.5rem 1.5rem 2rem;
   }
 
-  .home__to-read,
-  .home-notice__retry,
-  .home-empty__action,
-  .home__open-library {
+  .home .home__to-read,
+  .home .home-notice__retry,
+  .home .home-empty__action,
+  .home a.home__open-library {
     min-height: var(--control-h-touch);
   }
 
-  .home-current__continue {
+  .home .home-current__continue {
     min-height: var(--control-h-touch);
   }
 

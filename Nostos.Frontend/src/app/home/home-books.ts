@@ -110,6 +110,8 @@ function resolveEdition(item: Book): EditionCandidate | null {
     (candidate) => !(candidate.isRepresentative && isImportingStatus(item.status)),
   );
 
+  // EditionSummaryDto has no status field, so a sibling's import state is not
+  // known here; only the representative's status can be checked.
   const open = editions.filter(openCandidate);
   if (open.length === 0) return null;
 
