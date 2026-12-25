@@ -231,7 +231,7 @@ describe('Home', () => {
       { title: 'The Odyssey', meta: 'Audiobook · 55%', href: '/library/b4' },
       { title: 'Walden', meta: 'Ebook · 12%', href: '/library/b5' },
     ]);
-    expect(host().querySelectorAll('.home-open__format nostos-icon svg').length).toBe(4);
+    expect(host().querySelectorAll('nostos-icon.home-open__format svg').length).toBe(4);
     expect(anchorWithText('Open library').getAttribute('href')).toBe('/library');
   });
 
