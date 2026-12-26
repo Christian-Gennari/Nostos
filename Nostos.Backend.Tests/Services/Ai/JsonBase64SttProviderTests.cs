@@ -141,7 +141,7 @@ public sealed class JsonBase64SttProviderTests
     }
 
     [Fact]
-    public async Task Missing_key_prevents_outbound_request()
+    public async Task Missing_key_prevents_outbound_request_even_when_the_host_allows_keyless_servers()
     {
         var handler = new StubHttpMessageHandler();
         var provider = CreateProvider(handler);
@@ -151,7 +151,7 @@ public sealed class JsonBase64SttProviderTests
             "clip.wav",
             "audio/wav",
             null,
-            Config() with { ApiKey = null });
+            Config() with { ApiKey = null, KeyRequired = false });
 
         var exception =
             (await act.Should().ThrowAsync<SttException>()).Which;

@@ -241,19 +241,51 @@ public sealed class OpenAiCompatibleSttProviderTests
     }
 
     [Fact]
-    public async Task Fails_fast_with_a_typed_error_when_the_key_is_absent()
+    public async Task A_keyless_local_server_sends_no_authorization_header()
     {
         var handler = new StubHttpMessageHandler();
+        AuthenticationHeaderValue? authorization = null;
+        handler.Register("/v1/audio/transcriptions", request =>
+        {
+            authorization = request.Headers.Authorization;
+            return Json("{\"text\":\" local transcript\"}");
+        });
         var provider = CreateProvider(handler, apiKey: null);
 
         Environment.SetEnvironmentVariable(TokenVariable, null);
+        try
+        {
+            var result = await provider.TranscribeAsync(
+                new MemoryStream([1, 2, 3]), "clip.webm", "audio/webm", null);
+
+            result.Text.Should().Be("local transcript");
+            authorization.Should().BeNull("a keyless local server needs no Authorization header");
+            handler.RecordedRequests.Should().HaveCount(1);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(TokenVariable, null);
+        }
+    }
+
+    [Theory]
+    [InlineData("", Model)]
+    [InlineData("http://omenhub:20128", " ")]
+    public async Task Missing_base_url_or_model_is_not_configured_and_sends_nothing(
+        string baseUrl, string model)
+    {
+        var handler = new StubHttpMessageHandler();
+        var provider = CreateProvider(handler, config: TestConfig(TokenValue) with
+        {
+            BaseUrl = baseUrl,
+            Model = model,
+        });
+
         var act = () => provider.TranscribeAsync(
             new MemoryStream([1, 2, 3]), "clip.webm", "audio/webm", null);
 
         var exception = (await act.Should().ThrowAsync<SttException>()).Which;
         exception.Code.Should().Be(SttErrorCodes.NotConfigured);
-
-        // No credential means no outbound request at all.
         handler.RecordedRequests.Should().BeEmpty();
     }
 
@@ -367,15 +399,17 @@ public sealed class OpenAiCompatibleSttProviderTests
         Model: Model,
         ApiKeyEnvironmentVariable: TokenVariable,
         ApiKey: apiKey,
-        KeyFromServerEnv: apiKey is not null);
+        KeyFromServerEnv: apiKey is not null,
+        KeyRequired: false);
 
     private static OpenAiCompatibleSttProvider CreateProvider(
         StubHttpMessageHandler handler,
-        string? apiKey = TokenValue) =>
+        string? apiKey = TokenValue,
+        EffectiveAiProviderConfig? config = null) =>
         new(
             new StubHttpClientFactory(handler, new Uri("http://omenhub:20128")),
             TestOptions(),
-            new StubAiProviderConfigResolver { Stt = TestConfig(apiKey) },
+            new StubAiProviderConfigResolver { Stt = config ?? TestConfig(apiKey) },
             NullLogger<OpenAiCompatibleSttProvider>.Instance);
 
     /// <summary>A handler that parks until the caller's token is cancelled.</summary>

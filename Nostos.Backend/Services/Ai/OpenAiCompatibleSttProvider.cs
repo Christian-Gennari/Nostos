@@ -14,10 +14,12 @@ namespace Nostos.Backend.Services.Ai;
 /// One provider, one call. The credential and endpoint are read at call time
 /// from the EFFECTIVE configuration — the stored override when set, otherwise
 /// the appsettings/environment fallback (see <see cref="IAiProviderConfigResolver"/>)
-/// — and the key is attached only to the outbound request: it is never logged,
-/// returned, or handed to the client. The model id is sent exactly as
-/// configured: the <c>groq/</c> prefix is load-bearing, and a bare
-/// <c>whisper-1</c> would route to an uncredentialed provider instead.
+/// — and the key, when present, is attached only to the outbound request: it
+/// is never logged, returned, or handed to the client. A blank key omits the
+/// Authorization header for a keyless local server on the owner's network.
+/// The model id is sent exactly as configured: the <c>groq/</c> prefix is
+/// load-bearing, and a bare <c>whisper-1</c> would route to an uncredentialed
+/// provider instead.
 ///
 /// Failures are translated into <see cref="SttException"/> with a stable code.
 /// There is no retry loop anywhere here; a failed call is a failed call.
@@ -103,11 +105,6 @@ public sealed class OpenAiCompatibleSttProvider(
             throw SttException.Disabled();
         }
 
-        if (string.IsNullOrWhiteSpace(effective.ApiKey))
-        {
-            throw SttException.NotConfigured(effective.ApiKeyEnvironmentVariable);
-        }
-
         if (string.IsNullOrWhiteSpace(effective.BaseUrl) || string.IsNullOrWhiteSpace(effective.Model))
         {
             throw SttException.NotConfigured(
@@ -161,7 +158,11 @@ public sealed class OpenAiCompatibleSttProvider(
         {
             Content = form,
         };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", effective.ApiKey.Trim());
+        if (!string.IsNullOrWhiteSpace(effective.ApiKey))
+        {
+            request.Headers.Authorization =
+                new AuthenticationHeaderValue("Bearer", effective.ApiKey.Trim());
+        }
 
         var client = httpClientFactory.CreateClient(HttpClientName);
 

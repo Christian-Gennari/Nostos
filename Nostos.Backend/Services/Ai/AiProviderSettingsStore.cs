@@ -422,7 +422,10 @@ internal sealed class AiProviderSettingsStore : IAiProviderConfigResolver
                 descriptor.FallbackModel),
             descriptor.ApiKeyEnvironmentVariable,
             key,
-            fromEnv);
+            fromEnv,
+            // SelfHosted allows keyless local servers (Ollama, llama.cpp,
+            // Speaches, Kokoro). The URL and model still have to be set.
+            KeyRequired: false);
     }
 
     private EffectiveAlignmentSttConfig ResolveAlignmentStt(
