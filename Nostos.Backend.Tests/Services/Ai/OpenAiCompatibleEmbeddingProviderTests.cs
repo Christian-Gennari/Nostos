@@ -54,7 +54,29 @@ public sealed class OpenAiCompatibleEmbeddingProviderTests
     }
 
     [Fact]
-    public async Task Active_model_is_null_until_the_surface_is_enabled_addressed_and_credentialed()
+    public async Task A_keyless_local_embedding_server_is_active_and_sends_no_authorization_header()
+    {
+        var handler = new StubHttpMessageHandler();
+        System.Net.Http.Headers.AuthenticationHeaderValue? authorization = null;
+        handler.Register("/v1/embeddings", request =>
+        {
+            authorization = request.Headers.Authorization;
+            return Json("""
+                {"data":[{"index":0,"embedding":[0.25,0.75]}]}
+                """);
+        });
+        var provider = CreateProvider(handler, Configured() with { ApiKey = null, KeyRequired = false });
+
+        (await provider.GetActiveModelAsync()).Should().Be("alibaba/qwen3-embedding-0-6b");
+
+        var batch = await provider.EmbedAsync(["local passage"]);
+
+        batch.Vectors.Should().ContainSingle().Which.Should().Equal(0.25f, 0.75f);
+        authorization.Should().BeNull("a keyless local server needs no Authorization header");
+    }
+
+    [Fact]
+    public async Task Active_model_is_null_until_the_surface_is_enabled_addressed_and_modelled()
     {
         var handler = new StubHttpMessageHandler();
 
@@ -64,17 +86,29 @@ public sealed class OpenAiCompatibleEmbeddingProviderTests
             .Should().BeNull();
         (await CreateProvider(handler, Configured() with { BaseUrl = "" }).GetActiveModelAsync())
             .Should().BeNull();
-        (await CreateProvider(handler, Configured() with { ApiKey = null }).GetActiveModelAsync())
-            .Should().BeNull();
         (await CreateProvider(handler, Configured() with { Model = " " }).GetActiveModelAsync())
             .Should().BeNull();
     }
 
     [Fact]
-    public async Task Embed_without_configuration_fails_typed_and_never_calls_the_endpoint()
+    public async Task A_host_that_requires_a_key_reports_no_active_model_without_one()
     {
         var handler = new StubHttpMessageHandler();
-        var provider = CreateProvider(handler, Configured() with { ApiKey = null });
+
+        (await CreateProvider(handler, Configured() with { ApiKey = null, KeyRequired = true })
+                .GetActiveModelAsync())
+            .Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("", "alibaba/qwen3-embedding-0-6b")]
+    [InlineData("https://ai-gateway.vercel.sh/v1", " ")]
+    public async Task Embed_without_an_address_or_model_fails_typed_and_never_calls_the_endpoint(
+        string baseUrl, string model)
+    {
+        var handler = new StubHttpMessageHandler();
+        var provider = CreateProvider(
+            handler, Configured() with { BaseUrl = baseUrl, Model = model });
 
         var act = () => provider.EmbedAsync(["text"]);
 
@@ -141,7 +175,8 @@ public sealed class OpenAiCompatibleEmbeddingProviderTests
         Model: "alibaba/qwen3-embedding-0-6b",
         ApiKeyEnvironmentVariable: "NOSTOS_TEST_TOKEN",
         ApiKey: Key,
-        KeyFromServerEnv: false);
+        KeyFromServerEnv: false,
+        KeyRequired: false);
 
     private static OpenAiCompatibleEmbeddingProvider CreateProvider(
         StubHttpMessageHandler handler,

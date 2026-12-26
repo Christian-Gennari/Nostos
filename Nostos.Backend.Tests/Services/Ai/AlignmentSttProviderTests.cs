@@ -145,7 +145,7 @@ public sealed class AlignmentSttProviderTests
     }
 
     [Fact]
-    public async Task Missing_alignment_key_does_not_call_either_transport()
+    public async Task Missing_key_for_json_base64_does_not_call_either_transport()
     {
         var handler = CreateHandler();
         var resolver = new TestResolver
@@ -169,6 +169,37 @@ public sealed class AlignmentSttProviderTests
 
         exception.Code.Should().Be(SttErrorCodes.NotConfigured);
         handler.RecordedRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Keyless_multipart_alignment_uses_the_local_server_without_an_authorization_header()
+    {
+        var handler = CreateHandler();
+        System.Net.Http.Headers.AuthenticationHeaderValue? authorization = null;
+        handler.Register("/v1/audio/transcriptions", request =>
+        {
+            authorization = request.Headers.Authorization;
+            return Json("""{"text":" A passage","language":"en","duration":2}""");
+        });
+        var resolver = new TestResolver
+        {
+            Alignment = new EffectiveAlignmentSttConfig(
+                AlignmentConfig() with { ApiKey = null },
+                AlignmentTranscriptionApiStyles.OpenAiMultipart,
+                UseVoiceTranscription: false),
+        };
+
+        var provider = CreateProvider(handler, resolver);
+
+        var result = await provider.TranscribeAsync(
+            new MemoryStream([1, 2, 3]),
+            "clip.wav",
+            "audio/wav",
+            "en");
+
+        result.Text.Should().Be("A passage");
+        authorization.Should().BeNull("a keyless local server needs no Authorization header");
+        handler.RecordedRequestPaths.Should().Equal("/v1/audio/transcriptions");
     }
 
     [Fact]
@@ -263,7 +294,8 @@ public sealed class AlignmentSttProviderTests
         Model: "voice-test-model",
         ApiKeyEnvironmentVariable: "TEST_VOICE_TOKEN",
         ApiKey: VoiceKey,
-        KeyFromServerEnv: false);
+        KeyFromServerEnv: false,
+        KeyRequired: false);
 
     private static EffectiveAiProviderConfig AlignmentConfig() => new(
         Enabled: true,
@@ -271,7 +303,8 @@ public sealed class AlignmentSttProviderTests
         Model: "alignment-test-model",
         ApiKeyEnvironmentVariable: "TEST_ALIGNMENT_TOKEN",
         ApiKey: AlignmentKey,
-        KeyFromServerEnv: false);
+        KeyFromServerEnv: false,
+        KeyRequired: false);
 
     private sealed class TestResolver : IAiProviderConfigResolver
     {

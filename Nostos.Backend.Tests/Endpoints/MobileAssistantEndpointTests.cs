@@ -349,6 +349,7 @@ public sealed class MobileAssistantEndpointTests
 
             builder.UseSetting("Assistant:Enabled", "true");
             builder.UseSetting("Assistant:BaseUrl", "http://assistant.invalid/v1");
+            builder.UseSetting("Assistant:Model", "test-llm-model");
             builder.UseSetting("Assistant:ApiKeyEnvironmentVariable", TokenVariable);
             builder.UseSetting("Assistant:MaxToolIterations", "6");
 

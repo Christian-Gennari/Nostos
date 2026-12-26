@@ -60,9 +60,15 @@ public sealed class MobileAssistantVoiceEndpointTests
         var webStatus = await Client.GetFromJsonAsync<JsonElement>("/api/assistant/status");
         webStatus.GetProperty("voiceAvailable").GetBoolean().Should().BeTrue();
 
+        _factory.Configure(provider, keyless: true);
+        (await mobile.GetFromJsonAsync<JsonElement>("/mobile/v1/assistant/status"))
+            .GetProperty("voiceAvailable").GetBoolean().Should().BeTrue(
+                "a keyless local server is available");
+
         _factory.Configure(provider, configured: false);
         (await mobile.GetFromJsonAsync<JsonElement>("/mobile/v1/assistant/status"))
-            .GetProperty("voiceAvailable").GetBoolean().Should().BeFalse("an unconfigured key is unavailable");
+            .GetProperty("voiceAvailable").GetBoolean().Should().BeFalse(
+                "an unconfigured surface is unavailable");
 
         _factory.Configure(provider, enabled: false);
         (await mobile.GetFromJsonAsync<JsonElement>("/mobile/v1/assistant/status"))
@@ -247,17 +253,19 @@ public sealed class MobileAssistantVoiceEndpointTests
             FakeSttProvider provider,
             bool enabled = true,
             bool configured = true,
+            bool keyless = false,
             bool entitled = true)
         {
             _provider = provider;
             _entitled = entitled;
             _resolver.Stt = new EffectiveAiProviderConfig(
                 Enabled: enabled,
-                BaseUrl: "http://stt.invalid",
-                Model: "groq/whisper-large-v3-turbo",
+                BaseUrl: configured ? "http://stt.invalid" : string.Empty,
+                Model: configured ? "groq/whisper-large-v3-turbo" : string.Empty,
                 ApiKeyEnvironmentVariable: "NOSTOS_STT_MOBILE_TEST_TOKEN",
-                ApiKey: configured ? "sentinel-stt-key-value" : null,
-                KeyFromServerEnv: configured);
+                ApiKey: configured && !keyless ? "sentinel-stt-key-value" : null,
+                KeyFromServerEnv: configured && !keyless,
+                KeyRequired: false);
         }
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)

@@ -14,7 +14,7 @@ public static class SttErrorCodes
     /// <summary>The integration is switched off (<c>Speech:Enabled=false</c>).</summary>
     public const string Disabled = "stt_disabled";
 
-    /// <summary>Enabled, but the configured environment variable holds no key.</summary>
+    /// <summary>Enabled, but the provider URL/model is missing, or a required key is absent.</summary>
     public const string NotConfigured = "stt_not_configured";
 
     /// <summary>The host policy does not allow transcription access.</summary>
@@ -62,11 +62,11 @@ public sealed class SttException(string code, string message) : Exception(messag
 
     public static SttException Disabled() => new(
         SttErrorCodes.Disabled,
-        "Speech-to-text is disabled. Set Speech:Enabled=true and configure a provider key to use voice capture.");
+        "Speech-to-text is disabled. Set Speech:Enabled=true and configure a provider to use voice capture.");
 
     public static SttException NotConfigured(string environmentVariable) => new(
         SttErrorCodes.NotConfigured,
-        $"Speech-to-text is enabled but environment variable '{environmentVariable}' is not set or empty.");
+        $"Speech-to-text is enabled but its provider is not configured. Set Speech:BaseUrl and Speech:Model; set environment variable '{environmentVariable}' too when the provider needs an API key.");
 
     public static SttException TooLarge(long maxBytes) => new(
         SttErrorCodes.TooLarge,
