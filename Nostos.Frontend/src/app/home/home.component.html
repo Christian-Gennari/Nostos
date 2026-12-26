@@ -1,14 +1,30 @@
 <div class="home">
   <header class="home__header">
-    <h1 class="home__title">{{ greeting() }}</h1>
-    <a
+    <!-- Phone only: opens the shared Books drawer (Home, All books, filters, collections). -->
+    <button
+      type="button"
       appButton
       variant="ghost"
+      class="floating-toggle home__drawer-toggle"
+      [class.hidden]="sidebarExpanded()"
+      (click)="$event.stopPropagation(); toggleSidebar()"
+      [attr.aria-expanded]="sidebarExpanded()"
+      aria-controls="library-collections-sidebar"
+      [attr.aria-label]="sidebarExpanded() ? 'Close books sidebar' : 'Open books sidebar'"
+      title="Books"
+    >
+      <nostos-icon name="list" [size]="20" aria-hidden="true" />
+    </button>
+    <h1 class="page-title home__title">{{ greeting() }}</h1>
+    <a
+      appButton
+      variant="secondary"
       size="sm"
       class="home__to-read"
       routerLink="/library/to-read"
     >
-      {{ toReadLabel }}
+      <nostos-icon name="bookmark-simple" [size]="15" aria-hidden="true" />
+      <span>{{ toReadLabel }}</span>
     </a>
   </header>
 
@@ -27,10 +43,9 @@
       </button>
     </div>
   } @else if (!loaded()) {
-    <div class="home-loading" role="status" aria-live="polite">
+    <div class="home-loading">
       @if (showLoading()) {
-        <!-- design-allow hand-built-loading: Home mirrors Android's delayed quiet loading text after 300 ms -->
-        <p class="home-loading__text">Loading your desk…</p>
+        <nostos-loading-indicator label="Loading your desk…" />
       }
     </div>
   } @else if (current(); as book) {
@@ -50,69 +65,121 @@
       </a>
 
       <div class="home-current__info">
+        <span class="home-current__eyebrow">{{ currentEyebrow(book) }}</span>
         <h2 id="home-current-title" class="home-current__title">
           <a [routerLink]="['/library', book.id]">{{ book.title }}</a>
         </h2>
         @if (book.author) {
           <p class="home-current__author">{{ book.author }}</p>
         }
-        <p class="home-current__progress">{{ progressLabel(book) }}</p>
+        <div class="home-current__progress-row">
+          @if (book.progressPercent > 0) {
+            <nostos-progress
+              class="home-current__bar"
+              [value]="book.progressPercent"
+              decorative
+            />
+          }
+          <p class="home-current__progress">{{ progressLabel(book) }}</p>
+        </div>
+      </div>
+
+      <div class="home-current__actions">
         <button
           appButton
           type="button"
           variant="primary"
-          size="lg"
+          size="md"
           class="home-current__continue"
           (click)="continueReading()"
         >
-          Continue
+          <nostos-icon [name]="continueIcon(book)" [size]="16" aria-hidden="true" />
+          <span>{{ continueLabel(book) }}</span>
         </button>
+        <a
+          appButton
+          variant="secondary"
+          size="md"
+          class="home-current__details"
+          [routerLink]="['/library', book.id]"
+        >
+          Book details
+        </a>
       </div>
     </section>
 
     @if (openBooks().length > 0) {
-      <ul class="home-open" aria-label="Open books">
-        @for (book of openBooks(); track book.id) {
-          <li class="home-open__item">
-            <a
-              class="home-open__row"
-              [routerLink]="['/library', book.id]"
-              [attr.aria-label]="book.title + ', ' + openLabel(book)"
-            >
-              <span class="home-open__cover">
-                <nostos-book-cover
-                  size="fill"
-                  [src]="book.coverSrc"
-                  [bookTitle]="book.title"
-                  [format]="book.format.concept"
-                  decorative
+      <section class="home-open-section" aria-labelledby="home-open-heading">
+        <div class="home-section-head">
+          <h2 id="home-open-heading" class="home-section-head__title">Also reading</h2>
+          <a
+            appButton
+            variant="ghost"
+            size="sm"
+            class="home__open-library"
+            routerLink="/library"
+          >
+            <span>Open library</span>
+            <nostos-icon name="arrow-right" [size]="14" aria-hidden="true" />
+          </a>
+        </div>
+        <ul class="home-open" aria-label="Open books">
+          @for (book of openBooks(); track book.id) {
+            <li class="home-open__item">
+              <a
+                class="home-open__row"
+                [routerLink]="['/library', book.id]"
+                [attr.aria-label]="book.title + ', ' + openLabel(book)"
+              >
+                <span class="home-open__cover">
+                  <nostos-book-cover
+                    size="fill"
+                    [src]="book.coverSrc"
+                    [bookTitle]="book.title"
+                    [format]="book.format.concept"
+                    decorative
+                  />
+                </span>
+                <span class="home-open__text">
+                  <span class="home-open__title">{{ book.title }}</span>
+                  @if (book.author) {
+                    <span class="home-open__author">{{ book.author }}</span>
+                  }
+                  <span class="home-open__progress-row">
+                    @if (book.progressPercent > 0) {
+                      <nostos-progress
+                        class="home-open__bar"
+                        [value]="book.progressPercent"
+                        decorative
+                      />
+                    }
+                    <span class="home-open__meta">{{ openLabel(book) }}</span>
+                  </span>
+                </span>
+                <nostos-icon
+                  class="home-open__format"
+                  [concept]="book.format.concept"
+                  [size]="16"
                 />
-              </span>
-              <span class="home-open__text">
-                <span class="home-open__title">{{ book.title }}</span>
-                <span class="home-open__meta">{{ openLabel(book) }}</span>
-              </span>
-              <nostos-icon
-                class="home-open__format"
-                [concept]="book.format.concept"
-                [size]="18"
-              />
-            </a>
-          </li>
-        }
-      </ul>
+              </a>
+            </li>
+          }
+        </ul>
+      </section>
+    } @else {
+      <div class="home__library-bar">
+        <a
+          appButton
+          variant="ghost"
+          size="sm"
+          class="home__open-library"
+          routerLink="/library"
+        >
+          <span>Open library</span>
+          <nostos-icon name="arrow-right" [size]="14" aria-hidden="true" />
+        </a>
+      </div>
     }
-
-    <a
-      appButton
-      variant="link"
-      size="sm"
-      class="home__open-library"
-      routerLink="/library"
-    >
-      Open library
-      <nostos-icon name="arrow-right" [size]="14" />
-    </a>
   } @else if (hasAnyBooks()) {
     <nostos-empty-state
       class="home-empty"

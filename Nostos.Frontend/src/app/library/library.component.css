@@ -1,72 +1,17 @@
 /* --- LAYOUT STRUCTURE --- */
 
-/* 1. Ensure the component itself fills the parent (workspace-content) */
 :host {
-  display: block;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  /* Rail geometry. The panel inside is always laid out 248px wide; this column
-     is the only thing that changes, and it clips the panel. */
-  --sidebar-width: 248px;
-}
-
-/* 2. Collapse State Class */
-.layout-wrapper.sidebar-collapsed {
-  --sidebar-width: 72px;
-}
-
-/* 3. Flex container for Sidebar + Content */
-.layout-wrapper {
   display: flex;
+  flex-direction: column;
+  flex: 1;
   width: 100%;
   height: 100%;
-  /* The page ground, as on the book page: the shelf and the sidebar sit on
-     one paper, and the toolbar's glass (the same colour) merges into it. */
+  min-width: 0;
+  overflow: hidden;
   background-color: var(--bg-body);
-  position: relative; /* Needed for absolute positioning context on mobile */
 }
 
-/* 4. Sidebar Panel Component */
-app-sidebar-collections {
-  /* Desktop: Participate in Flex layout */
-  width: var(--sidebar-width);
-  flex-basis: var(--sidebar-width);
-  flex-shrink: 0;
-
-  /* The single owner of the collapse motion: the column narrows, the panel
-     inside keeps its full 248px geometry and is revealed/hidden by the clip. */
-  &:not(.no-transition) {
-    transition:
-      width var(--motion-slow) var(--ease-standard),
-      flex-basis var(--motion-slow) var(--ease-standard);
-  }
-
-  /* Must match the panel inside (`--bg-pane-nav`), or the
-     collapsed rail shows a different band behind the panel. */
-  background-color: var(--bg-pane-nav);
-  /* clip (not hidden/auto): no scroll container is created, so the rail can
-     never be scrolled sideways to reveal the collapsed labels. */
-  overflow: clip;
-  height: 100%;
-  display: block;
-  z-index: 20; /* Ensure sidebar sits above content */
-  border-right: 1px solid var(--border-color);
-}
-
-app-sidebar-collections.no-transition {
-  transition: none !important;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  /* The rail itself is the one transition the panel cannot disable from the
-     inside; without this the collapse would still animate. */
-  app-sidebar-collections {
-    transition: none !important;
-  }
-}
-
-/* 5. Right Side Content */
+/* Right Side Content */
 .library-right-side {
   flex: 1;
   display: flex;
@@ -168,57 +113,19 @@ app-sidebar-collections.no-transition {
   }
 }
 
-/* --- MOBILE BACKDROP --- */
-/* This is controlled by the library HTML based on sidebar state */
-.mobile-backdrop {
-  display: none;
-}
-
 @media (max-width: 768px) {
-  /* --- MOBILE RESPONSIVE --- */
   :host {
     height: auto;
     min-height: 100%;
     overflow: visible;
   }
 
-  /* 1. Reset wrapper to block */
-  .layout-wrapper {
-    display: block;
-    height: auto;
-    min-height: 100%;
-    overflow: visible;
-  }
-
-  /* 2. IMPORTANT FIX: Take sidebar out of flow so it doesn't push content */
-  app-sidebar-collections {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 0; /* Effectively hide the container's footprint */
-    height: 100%;
-    z-index: var(--layer-drawer);
-    /* The drawer slides as a fixed panel: no clipping, no border, no width
-       motion here — the internal .sidebar owns all of it on mobile. */
-    overflow: visible;
-    border-right: 0;
-    flex-basis: auto;
-    transition: none;
-  }
-
-  /* 3. Content area takes full width */
   .library-right-side {
     width: 100%;
     height: auto;
     min-height: 100%;
     margin-left: 0;
     overflow: visible;
-  }
-
-  /* 4. Mobile Backdrop */
-  /* The shared `.drawer-scrim` (styles.css), shown only at drawer widths. */
-  .mobile-backdrop {
-    display: block;
   }
 
   /* The phone gutter is the toolbar's, so the shelf lines up with the search

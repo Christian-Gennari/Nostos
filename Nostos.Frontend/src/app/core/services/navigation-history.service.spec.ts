@@ -22,6 +22,7 @@ describe('NavigationHistoryService', () => {
   });
 
   it('reopens each app on its own entry point before it has been visited', () => {
+    expect(service.getLastUrl('/books')).toBe('/home');
     expect(service.getLastUrl('/home')).toBe('/home');
     expect(service.getLastUrl('/library')).toBe('/library');
     expect(service.getLastUrl('/brain')).toBe('/brain');
@@ -30,16 +31,22 @@ describe('NavigationHistoryService', () => {
     expect(service.getLastUrl('/settings')).toBe('/settings');
   });
 
-  it('remembers the last page of each app separately', () => {
+  it('remembers the last page of each app separately and tracks the unified Books room', () => {
     visit('/home');
+    expect(service.getLastUrl('/books')).toBe('/home');
+
     visit('/library/books/42');
     visit('/brain/topics/virtue');
     visit('/studio/writings/7');
 
+    expect(service.getLastUrl('/books')).toBe('/library/books/42');
     expect(service.getLastUrl('/home')).toBe('/home');
     expect(service.getLastUrl('/library')).toBe('/library/books/42');
     expect(service.getLastUrl('/brain')).toBe('/brain/topics/virtue');
     expect(service.getLastUrl('/studio')).toBe('/studio/writings/7');
+
+    visit('/home');
+    expect(service.getLastUrl('/books')).toBe('/home');
   });
 
   it('keeps the query a page was opened with', () => {

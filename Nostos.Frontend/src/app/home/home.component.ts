@@ -16,6 +16,7 @@ import { BookFilter, BookSort } from '../core/dtos/book.enums';
 import type { Note } from '../core/dtos/note.dtos';
 import { NotesService } from '../core/services/notes.service';
 import { BooksService } from '../core/services/books.service';
+import { LibraryPreferencesService } from '../core/services/library-preferences.service';
 import {
   homeReaderReturnOriginState,
   type ReaderReturnOriginV1,
@@ -30,7 +31,10 @@ import { BookCoverComponent } from '../ui/book-cover/book-cover.component';
 import { ButtonComponent } from '../ui/button/button.component';
 import { EmptyStateComponent } from '../ui/empty-state/empty-state.component';
 import { NostosIconComponent } from '../ui/icon/nostos-icon.component';
+import type { NostosIconName } from '../ui/icon/nostos-icons';
+import { LoadingIndicatorComponent } from '../ui/loading-indicator/loading-indicator.component';
 import { NoticeComponent } from '../ui/notice/notice.component';
+import { ProgressComponent } from '../ui/progress/progress.component';
 import { QuoteBlockComponent } from '../ui/quote-block/quote-block.component';
 import {
   HOME_BOOK_PAGE_SIZE,
@@ -72,8 +76,10 @@ interface HomeHighlightView {
     BookCoverComponent,
     ButtonComponent,
     EmptyStateComponent,
+    LoadingIndicatorComponent,
     NostosIconComponent,
     NoticeComponent,
+    ProgressComponent,
     QuoteBlockComponent,
   ],
   templateUrl: './home.component.html',
@@ -83,6 +89,7 @@ interface HomeHighlightView {
 export class Home {
   private readonly books = inject(BooksService);
   private readonly notes = inject(NotesService);
+  private readonly preferences = inject(LibraryPreferencesService);
   private readonly router = inject(Router);
   private readonly document = inject(DOCUMENT);
   private readonly clock = inject(CLOCK);
@@ -94,6 +101,7 @@ export class Home {
   private highlightSeq = 0;
   private loadingTimer: ReturnType<typeof setTimeout> | null = null;
 
+  readonly sidebarExpanded = this.preferences.sidebarExpanded;
   readonly toReadLabel = TO_READ_LABEL;
   readonly greeting = computed(() => greetingFor(this.now()));
   readonly loaded = signal(false);
@@ -198,6 +206,26 @@ export class Home {
 
   openLabel(book: HomeBook): string {
     return openBookProgressLabel(book);
+  }
+
+  currentEyebrow(book: HomeBook): string {
+    return book.format.concept === 'audiobook' ? 'Currently listening' : 'Currently reading';
+  }
+
+  continueIcon(book: HomeBook): NostosIconName {
+    return book.format.concept === 'audiobook' ? 'headphones' : 'book-open';
+  }
+
+  continueLabel(book: HomeBook): string {
+    if (!book.readable) return 'Open book';
+    if (book.format.concept === 'audiobook') {
+      return book.progressPercent > 0 ? 'Continue listening' : 'Start listening';
+    }
+    return book.progressPercent > 0 ? 'Continue reading' : 'Start reading';
+  }
+
+  toggleSidebar(): void {
+    this.preferences.setSidebarExpanded(!this.sidebarExpanded());
   }
 
   continueReading(): void {

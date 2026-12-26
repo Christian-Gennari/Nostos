@@ -211,12 +211,19 @@ describe('Home', () => {
     expect(current.textContent).toContain('Moby-Dick');
     expect(current.textContent).toContain('Herman Melville');
     expect(current.textContent).toContain('8% read');
-    expect(current.querySelector('button')?.textContent?.trim()).toBe('Continue');
+    expect(current.querySelector('.home-current__continue')?.textContent?.trim()).toBe('Continue reading');
+    expect(current.querySelector('.home-current__details')?.getAttribute('href')).toBe('/library/b1');
+    expect(current.querySelector('nostos-progress')).toBeTruthy();
     expect(
       Array.from(current.querySelectorAll('a')).every(
         (anchor) => anchor.getAttribute('href') === '/library/b1',
       ),
     ).toBe(true);
+
+    const drawerToggle = host().querySelector('.home__drawer-toggle') as HTMLButtonElement;
+    expect(drawerToggle).toBeTruthy();
+    expect(drawerToggle.getAttribute('aria-controls')).toBe('library-collections-sidebar');
+    expect(host().querySelector('app-books-view-switch')).toBeNull();
 
     const rows = Array.from(host().querySelectorAll('.home-open__row'));
     expect(
@@ -235,7 +242,7 @@ describe('Home', () => {
     const openLibrary = anchorWithText('Open library');
     expect(openLibrary.getAttribute('href')).toBe('/library');
     expect(openLibrary.querySelector('nostos-icon svg')).toBeTruthy();
-    expect(anchorWithText('To read').querySelector('nostos-icon')).toBeNull();
+    expect(anchorWithText('To read').querySelector('nostos-icon svg')).toBeTruthy();
   });
 
   it('opens the reader for a readable edition with Home as the return origin', () => {
@@ -536,5 +543,17 @@ describe('Home', () => {
     expect(host().querySelector('h1')?.textContent?.trim()).toBe('Wednesday morning');
     expect(notes.resurfaced).toHaveBeenCalledTimes(3);
     expect(notes.resurfaced.mock.calls[2][1]).toBe('2026-12-23');
+  });
+
+  it('toggles the shared Books drawer when the phone menu trigger is clicked', () => {
+    render();
+    const toggle = host().querySelector('.home__drawer-toggle') as HTMLButtonElement;
+    const before = fixture!.componentInstance.sidebarExpanded();
+
+    toggle.click();
+    fixture!.detectChanges();
+
+    expect(fixture!.componentInstance.sidebarExpanded()).toBe(!before);
+    expect(toggle.getAttribute('aria-expanded')).toBe(String(!before));
   });
 });
