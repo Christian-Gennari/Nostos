@@ -51,6 +51,8 @@ const AI_PROVIDER_COPY = {
   alignmentApiStyleMultipart: 'OpenAI-compatible (multipart upload)',
   alignmentApiStyleJson: 'JSON (base64 audio)',
   alignmentApiStyleHelp: 'Most transcription providers use the multipart upload format.',
+  alignmentApiStyleJsonHelp:
+    'JSON (base64 audio) returns plain text without word or segment timestamps. Dense Read-Along Sync requires the OpenAI-compatible multipart upload format.',
   readAloud: 'Read aloud voice',
   readAloudDescription:
     'Read books aloud with a natural voice from a speech server, on every device. Without one, each device reads with its own voice.',
