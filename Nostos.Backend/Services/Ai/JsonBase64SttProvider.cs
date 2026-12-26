@@ -11,6 +11,12 @@ namespace Nostos.Backend.Services.Ai;
 /// Transcription transport for a specific JSON/base64 wire protocol.
 ///
 /// <para>
+/// This transport requires a bearer API key: it is a specific gateway protocol,
+/// not the keyless local OpenAI-compatible multipart route. A missing key is
+/// rejected before any outbound request.
+/// </para>
+///
+/// <para>
 /// Sends POST {BaseUrl}/v4/ai/transcription-model, unless BaseUrl already
 /// ends in that path, with Bearer authentication and these headers:
 /// ai-gateway-protocol-version: 0.0.1,

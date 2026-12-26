@@ -25,7 +25,8 @@ public enum AiProviderKind
 /// <see cref="JsonBase64"/> implements one specific JSON transcription
 /// protocol, not a generic JSON transcription API. It sends
 /// POST {BaseUrl}/v4/ai/transcription-model, unless BaseUrl already ends
-/// in that path. Authentication is HTTP Bearer. Required headers are
+/// in that path. Authentication is HTTP Bearer and an API key is required;
+/// keyless local servers use <see cref="OpenAiMultipart"/>. Required headers are
 /// ai-gateway-protocol-version: 0.0.1,
 /// ai-transcription-model-specification-version: 4 and
 /// ai-model-id: {Model}.
@@ -56,26 +57,37 @@ public static class AlignmentTranscriptionApiStyles
 /// The effective configuration for one provider surface: the stored override
 /// when set, otherwise the host's existing configuration fallback.
 /// </summary>
+/// <param name="KeyRequired">
+/// Whether <see cref="IsAvailable"/> also requires <see cref="HasKey"/>. True
+/// by default for hosts whose managed providers always authenticate with a
+/// key (Nostos Cloud). SelfHosted sets it false so Ollama, llama.cpp, Speaches
+/// and other local servers on the owner's network can run without a login.
+/// </param>
 public sealed record EffectiveAiProviderConfig(
     bool Enabled,
     string BaseUrl,
     string Model,
     string ApiKeyEnvironmentVariable,
     string? ApiKey,
-    bool KeyFromServerEnv)
+    bool KeyFromServerEnv,
+    bool KeyRequired = true)
 {
-    /// <summary>A usable credential is present (stored or from the env var).</summary>
+    /// <summary>
+    /// A credential is present (stored or from the environment variable). When
+    /// <see cref="KeyRequired"/> is false, a key is optional.
+    /// </summary>
     public bool HasKey => !string.IsNullOrWhiteSpace(ApiKey);
 
     /// <summary>
     /// The single derived answer to "can this surface run": enabled, addressed,
-    /// and credentialed. Enabling a surface without a key must never throw at
-    /// startup.
+    /// and given a model, with a key when the host requires one. Enabling a
+    /// surface without a key must never throw at startup.
     /// </summary>
     public bool IsAvailable =>
         Enabled
         && !string.IsNullOrWhiteSpace(BaseUrl)
-        && HasKey;
+        && !string.IsNullOrWhiteSpace(Model)
+        && (!KeyRequired || HasKey);
 }
 
 /// <summary>
@@ -88,7 +100,15 @@ public sealed record EffectiveAlignmentSttConfig(
     bool UseVoiceTranscription)
 {
     public bool Enabled => Provider.Enabled;
-    public bool IsAvailable => Provider.IsAvailable;
+
+    /// <summary>
+    /// The JSON/base64 transport is a bearer-authenticated gateway protocol,
+    /// so it always requires a key. The OpenAI-compatible multipart transport
+    /// accepts a keyless local server when the host allows one.
+    /// </summary>
+    public bool IsAvailable =>
+        Provider.IsAvailable
+        && (ApiStyle != AlignmentTranscriptionApiStyles.JsonBase64 || Provider.HasKey);
     public bool HasKey => Provider.HasKey;
     public string BaseUrl => Provider.BaseUrl;
     public string Model => Provider.Model;
