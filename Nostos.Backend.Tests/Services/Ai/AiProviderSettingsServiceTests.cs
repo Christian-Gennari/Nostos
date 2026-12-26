@@ -209,7 +209,9 @@ public sealed class AiProviderSettingsServiceTests : IDisposable
         var before = await service.GetAsync();
         before.Embedding!.Model.Should().Be("alibaba/qwen3-embedding-0-6b");
         before.Embedding.HasKey.Should().BeFalse();
-        (await service.GetEffectiveEmbeddingAsync()).IsAvailable.Should().BeFalse();
+        // The configured fallback is addressed, modelled and enabled, so a
+        // keyless local server is usable even before a key is saved.
+        (await service.GetEffectiveEmbeddingAsync()).IsAvailable.Should().BeTrue();
 
         var updated = await service.UpdateAsync(
             new AiProviderSettingsUpdateRequest(
@@ -968,9 +970,15 @@ public sealed class AiProviderSettingsServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Alignment_using_voice_refuses_missing_voice_key()
+    public async Task Alignment_using_voice_accepts_a_keyless_local_transcription_server()
     {
         var handler = new StubHttpMessageHandler();
+        System.Net.Http.Headers.AuthenticationHeaderValue? authorization = null;
+        handler.Register("/v1/audio/transcriptions", request =>
+        {
+            authorization = request.Headers.Authorization;
+            return Json("""{"text":"","language":"en","duration":1}""");
+        });
         var service = CreateService(handler);
 
         await service.UpdateAsync(new AiProviderSettingsUpdateRequest(
@@ -988,8 +996,94 @@ public sealed class AiProviderSettingsServiceTests : IDisposable
             new AiProviderTestRequest(
                 "alignment-transcription", null, null, null));
 
-        result.Ok.Should().BeFalse();
-        handler.RecordedRequests.Should().BeEmpty();
+        result.Ok.Should().BeTrue(result.Error);
+        authorization.Should().BeNull("a keyless local server needs no Authorization header");
+        handler.RecordedRequestPaths.Should().Equal("/v1/audio/transcriptions");
+    }
+
+    [Fact]
+    public async Task Keyless_local_surfaces_are_available_without_a_key()
+    {
+        const string localLlm = "http://ollama:11434/v1";
+        const string localStt = "http://speaches:8000/v1";
+        Environment.SetEnvironmentVariable(LlmEnvVariable, null);
+        Environment.SetEnvironmentVariable(SttEnvVariable, null);
+        Environment.SetEnvironmentVariable(EmbeddingEnvVariable, null);
+        var service = CreateService(new StubHttpMessageHandler());
+
+        await service.UpdateAsync(new AiProviderSettingsUpdateRequest(
+            Llm: new AiProviderSectionUpdate(true, localLlm, "qwen3:8b", ""),
+            Stt: new AiProviderSectionUpdate(true, localStt, "Systran/faster-whisper-small", ""),
+            Embedding: new AiProviderSectionUpdate(true, localLlm, "nomic-embed-text", ""),
+            AlignmentTranscription: new AlignmentTranscriptionSectionUpdate(
+                true,
+                localStt,
+                "Systran/faster-whisper-small",
+                "",
+                UseVoiceTranscription: false,
+                ApiStyle: AlignmentTranscriptionApiStyles.OpenAiMultipart)));
+
+        var llm = await service.GetEffectiveLlmAsync();
+        llm.IsAvailable.Should().BeTrue();
+        llm.HasKey.Should().BeFalse();
+        llm.KeyRequired.Should().BeFalse();
+
+        var stt = await service.GetEffectiveSttAsync();
+        stt.IsAvailable.Should().BeTrue();
+        stt.HasKey.Should().BeFalse();
+
+        var embedding = await service.GetEffectiveEmbeddingAsync();
+        embedding.IsAvailable.Should().BeTrue();
+        embedding.HasKey.Should().BeFalse();
+
+        var alignment = await service.GetEffectiveAlignmentSttAsync();
+        alignment.IsAvailable.Should().BeTrue();
+        alignment.HasKey.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Connection_probes_and_model_listing_omit_authorization_when_no_key_is_configured()
+    {
+        var handler = new StubHttpMessageHandler();
+        var authorizations = new List<string?>();
+        handler.Register("/v1/chat/completions", request =>
+        {
+            authorizations.Add(request.Headers.Authorization?.ToString());
+            return Json(
+                """{"choices":[{"message":{"content":"pong"},"finish_reason":"stop"}]}""");
+        });
+        handler.Register("/v1/embeddings", request =>
+        {
+            authorizations.Add(request.Headers.Authorization?.ToString());
+            return Json("""{"data":[{"index":0,"embedding":[0.1,0.2]}]}""");
+        });
+        handler.Register("/v1/audio/transcriptions", request =>
+        {
+            authorizations.Add(request.Headers.Authorization?.ToString());
+            return Json("""{"text":"","language":"en","duration":1}""");
+        });
+        handler.Register("/v1/models", request =>
+        {
+            authorizations.Add(request.Headers.Authorization?.ToString());
+            return Json("""{"data":[{"id":"local-model"}]}""");
+        });
+
+        Environment.SetEnvironmentVariable(LlmEnvVariable, null);
+        Environment.SetEnvironmentVariable(SttEnvVariable, null);
+        Environment.SetEnvironmentVariable(EmbeddingEnvVariable, null);
+        var service = CreateService(handler);
+
+        (await service.TestAsync(new AiProviderTestRequest("llm", null, null, null)))
+            .Ok.Should().BeTrue();
+        (await service.TestAsync(new AiProviderTestRequest("embedding", null, null, null)))
+            .Ok.Should().BeTrue();
+        (await service.TestAsync(new AiProviderTestRequest("stt", null, null, null)))
+            .Ok.Should().BeTrue();
+        (await service.ListModelsAsync(new AiProviderModelsRequest("llm", null, null)))
+            .Models.Should().Equal("local-model");
+
+        authorizations.Should().HaveCount(4);
+        authorizations.Should().OnlyContain(auth => auth == null);
     }
 
     [Fact]

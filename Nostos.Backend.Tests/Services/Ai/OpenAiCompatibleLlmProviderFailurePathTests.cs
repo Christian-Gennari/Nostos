@@ -37,16 +37,27 @@ public sealed class OpenAiCompatibleLlmProviderFailurePathTests
         server.LastRequest.Body.Should().Contain("\"model\":\"test-model\"");
     }
 
+    [Fact]
+    public async Task A_keyless_local_server_succeeds_without_an_authorization_header()
+    {
+        await using var server = LoopbackHttpServer.Responding(200, Ok);
+
+        var completion = await Provider(server.BaseUrl, key: null).CompleteAsync(Request());
+
+        completion.Content.Should().Be("Hello.");
+        server.LastRequest!.Authorization.Should().BeNull(
+            "a keyless local server needs no Authorization header");
+    }
+
     [Theory]
-    [InlineData(null, "http://127.0.0.1:1/v1", "test-model")]
-    [InlineData(Key, "", "test-model")]
-    [InlineData(Key, "http://127.0.0.1:1/v1", " ")]
-    public async Task Missing_key_address_or_model_is_not_configured_and_sends_nothing(
-        string? key, string baseUrl, string model)
+    [InlineData("", "test-model")]
+    [InlineData("http://127.0.0.1:1/v1", " ")]
+    public async Task Missing_address_or_model_is_not_configured_and_sends_nothing(
+        string baseUrl, string model)
     {
         await using var server = LoopbackHttpServer.Responding(200, Ok);
         var provider = Provider(
-            string.IsNullOrEmpty(baseUrl) ? baseUrl : server.BaseUrl, key: key, model: model);
+            string.IsNullOrEmpty(baseUrl) ? baseUrl : server.BaseUrl, model: model);
 
         var failure = await FailureOf(provider);
 
@@ -167,7 +178,8 @@ public sealed class OpenAiCompatibleLlmProviderFailurePathTests
                     Model: model,
                     ApiKeyEnvironmentVariable: "NOSTOS_TEST_TOKEN",
                     ApiKey: key,
-                    KeyFromServerEnv: false),
+                    KeyFromServerEnv: false,
+                    KeyRequired: false),
             },
             NullLogger<OpenAiCompatibleLlmProvider>.Instance);
 

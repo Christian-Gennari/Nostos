@@ -47,7 +47,7 @@ public sealed record EmbeddingBatch(
 /// <summary>Stable codes for every way an embedding call can fail.</summary>
 public static class EmbeddingErrorCodes
 {
-    /// <summary>Disabled, or the endpoint/model/key is missing.</summary>
+    /// <summary>Disabled, or the endpoint/model is missing (the key is optional for a local server).</summary>
     public const string NotConfigured = "embedding_not_configured";
 
     /// <summary>The provider rejected the configured credential.</summary>
@@ -76,7 +76,7 @@ public sealed class EmbeddingException(string code, string message) : Exception(
 
     public static EmbeddingException NotConfigured() => new(
         EmbeddingErrorCodes.NotConfigured,
-        "Embeddings are disabled or not fully configured (endpoint, model and API key are all required).");
+        "Embeddings are disabled or not fully configured (an endpoint and a model are required).");
 
     public static EmbeddingException PermissionDenied() => new(
         EmbeddingErrorCodes.Permission,

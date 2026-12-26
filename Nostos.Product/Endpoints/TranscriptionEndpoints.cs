@@ -81,10 +81,11 @@ public static class TranscriptionEndpoints
                 "The host policy does not allow voice transcription for this request.");
         }
 
-        // Availability is derived (enabled && baseUrl && key), exactly like the
-        // assistant's gate: an enabled-but-unconfigured surface is a typed 503,
-        // never a startup failure or a 500. The credential itself is only tested
-        // for presence here.
+        // Availability is derived (enabled && baseUrl && model; a key is
+        // optional for a local server), exactly like the assistant's gate: an
+        // enabled-but-unconfigured surface is a typed 503, never a startup
+        // failure or a 500. A credential is only tested for presence when the
+        // host requires one.
         var effective = await config.GetEffectiveSttAsync(ct);
         if (!effective.Enabled)
         {

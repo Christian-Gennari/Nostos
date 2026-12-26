@@ -9,9 +9,11 @@ namespace Nostos.Backend.Services.Ai;
 /// <c>POST {BaseUrl}/chat/completions</c> route (OpenAI, Ollama, LM Studio,
 /// vLLM, or a gateway in front of several providers).
 ///
-/// SelfHosted keeps its existing BYOK configuration and error behavior. The
-/// wire-format work is shared with other OpenAI-compatible transports so tool
-/// serialization and usage parsing cannot drift between providers.
+/// SelfHosted keeps its existing BYOK configuration and error behavior. A
+/// blank API key is allowed for a local server on the owner's network and
+/// omits the Authorization header. The wire-format work is shared with other
+/// OpenAI-compatible transports so tool serialization and usage parsing cannot
+/// drift between providers.
 /// </summary>
 public sealed class OpenAiCompatibleLlmProvider(
     IHttpClientFactory httpClientFactory,
@@ -30,8 +32,6 @@ public sealed class OpenAiCompatibleLlmProvider(
 
         var effective = await config.GetEffectiveLlmAsync(ct);
 
-        if (string.IsNullOrWhiteSpace(effective.ApiKey))
-            throw LlmException.NotConfigured(effective.ApiKeyEnvironmentVariable);
         if (string.IsNullOrWhiteSpace(effective.BaseUrl))
             throw LlmException.NotConfiguredSetting("Assistant:BaseUrl");
         if (string.IsNullOrWhiteSpace(effective.Model))
@@ -48,8 +48,11 @@ public sealed class OpenAiCompatibleLlmProvider(
         {
             Content = new StringContent(body, Encoding.UTF8, "application/json"),
         };
-        httpRequest.Headers.Authorization =
-            new AuthenticationHeaderValue("Bearer", effective.ApiKey.Trim());
+        if (!string.IsNullOrWhiteSpace(effective.ApiKey))
+        {
+            httpRequest.Headers.Authorization =
+                new AuthenticationHeaderValue("Bearer", effective.ApiKey.Trim());
+        }
 
         var client = httpClientFactory.CreateClient(HttpClientName);
 

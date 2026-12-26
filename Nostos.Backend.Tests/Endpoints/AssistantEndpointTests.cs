@@ -141,11 +141,11 @@ public sealed class AssistantEndpointTests
     }
 
     [Fact]
-    public async Task An_unconfigured_key_is_a_typed_error_not_a_500()
+    public async Task An_unconfigured_provider_is_a_typed_error_not_a_500()
     {
-        // The REAL provider, enabled, with no credential configured: it must
-        // fail typed before any outbound request.
-        _factory.Configure(provider: null);
+        // The surface is enabled but has no address or model: it must fail
+        // typed before any outbound request.
+        _factory.Configure(provider: null, configured: false);
         using var client = _factory.CreateClient();
 
         Environment.SetEnvironmentVariable(TokenVariable, null);
@@ -369,7 +369,7 @@ public sealed class AssistantEndpointTests
     [Fact]
     public async Task Streamed_selfhosted_not_configured_is_a_terminal_product_failure()
     {
-        _factory.Configure(provider: null);
+        _factory.Configure(provider: null, configured: false);
         using var client = _factory.CreateClient();
 
         Environment.SetEnvironmentVariable(TokenVariable, null);
@@ -398,13 +398,13 @@ public sealed class AssistantEndpointTests
     // ------------------------------------------------------------------
 
     [Fact]
-    public async Task Status_is_unavailable_when_no_key_is_configured()
+    public async Task Status_is_unavailable_when_the_provider_is_unconfigured()
     {
         Environment.SetEnvironmentVariable(TokenVariable, null);
 
         var provider = new FakeLlmProvider();
 
-        _factory.Configure(provider);
+        _factory.Configure(provider, configured: false);
         using var client = _factory.CreateClient();
 
         var response = await client.GetAsync(AssistantEndpoints.StatusRoute);
@@ -418,6 +418,30 @@ public sealed class AssistantEndpointTests
         // appear in the body.
         body.Should().NotContain(TokenVariable);
         body.Should().NotContain(TokenValue);
+    }
+
+    [Fact]
+    public async Task Status_and_turns_are_available_for_a_keyless_local_provider()
+    {
+        var provider = new FakeLlmProvider().Returns("Hello, local.");
+        _factory.Configure(provider);
+        using var client = _factory.CreateClient();
+
+        Environment.SetEnvironmentVariable(TokenVariable, null);
+
+        var response = await client.GetAsync(AssistantEndpoints.StatusRoute);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadAsStringAsync();
+        var status = await response.Content.ReadFromJsonAsync<JsonElement>();
+        status.GetProperty("available").GetBoolean().Should().BeTrue();
+        body.Should().NotContain(TokenVariable);
+        body.Should().NotContain(TokenValue);
+
+        var turn = await client.PostAsJsonAsync(
+            AssistantEndpoints.TurnRoute,
+            new AssistantTurnRequest("client-local", "key-local", "Hello?", Context()));
+        turn.StatusCode.Should().Be(HttpStatusCode.OK);
+        provider.CallCount.Should().Be(1);
     }
 
     [Fact]
@@ -462,7 +486,7 @@ public sealed class AssistantEndpointTests
 
         var provider = new FakeLlmProvider();
 
-        _factory.Configure(provider);
+        _factory.Configure(provider, configured: false);
         using var client = _factory.CreateClient();
 
         var status = await client.GetFromJsonAsync<JsonElement>(AssistantEndpoints.StatusRoute);
@@ -657,7 +681,8 @@ public sealed class AssistantEndpointTests
             bool enabled = true,
             bool entitled = true,
             AiUsageBlockReason? usageBlockReason = null,
-            IAiAccessPolicy? accessPolicy = null)
+            IAiAccessPolicy? accessPolicy = null,
+            bool configured = true)
         {
             _provider = provider;
             _accessPolicy = accessPolicy
@@ -666,7 +691,10 @@ public sealed class AssistantEndpointTests
                 ? new BlockingUsageAccountingService(reason)
                 : NoOpAiUsageAccountingService.Instance;
 
-            Services.GetRequiredService<AssistantOptions>().Enabled = enabled;
+            var options = Services.GetRequiredService<AssistantOptions>();
+            options.Enabled = enabled;
+            options.BaseUrl = configured ? "http://assistant.invalid/v1" : string.Empty;
+            options.Model = configured ? "test-llm-model" : string.Empty;
         }
 
         private static readonly IAiAccessPolicy AllowAllPolicy = new AllowAllAiAccessPolicy();
@@ -680,6 +708,7 @@ public sealed class AssistantEndpointTests
             // read of builder.Configuration, exactly like the Speech tests.
             builder.UseSetting("Assistant:Enabled", "true");
             builder.UseSetting("Assistant:BaseUrl", "http://assistant.invalid/v1");
+            builder.UseSetting("Assistant:Model", "test-llm-model");
             builder.UseSetting("Assistant:ApiKeyEnvironmentVariable", TokenVariable);
             builder.UseSetting("Assistant:MaxToolIterations", "6");
 
