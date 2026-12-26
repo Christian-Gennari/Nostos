@@ -211,12 +211,24 @@ describe('Home', () => {
     expect(current.textContent).toContain('Moby-Dick');
     expect(current.textContent).toContain('Herman Melville');
     expect(current.textContent).toContain('8% read');
-    expect(current.querySelector('button')?.textContent?.trim()).toBe('Continue');
+    expect(current.querySelector('.home-current__continue')?.textContent?.trim()).toBe('Continue reading');
+    expect(current.querySelector('.home-current__details')?.getAttribute('href')).toBe('/library/b1');
+    expect(current.querySelector('nostos-progress')).toBeTruthy();
     expect(
       Array.from(current.querySelectorAll('a')).every(
         (anchor) => anchor.getAttribute('href') === '/library/b1',
       ),
     ).toBe(true);
+
+    const switchLinks = Array.from(
+      host().querySelectorAll('app-books-view-switch a'),
+    ) as HTMLAnchorElement[];
+    expect(switchLinks.map((a) => ({ label: a.textContent?.trim(), href: a.getAttribute('href') }))).toEqual([
+      { label: 'Home', href: '/home' },
+      { label: 'Library', href: '/library' },
+    ]);
+    expect(switchLinks[0].getAttribute('aria-current')).toBe('page');
+    expect(switchLinks[1].getAttribute('aria-current')).toBeNull();
 
     const rows = Array.from(host().querySelectorAll('.home-open__row'));
     expect(
@@ -235,7 +247,7 @@ describe('Home', () => {
     const openLibrary = anchorWithText('Open library');
     expect(openLibrary.getAttribute('href')).toBe('/library');
     expect(openLibrary.querySelector('nostos-icon svg')).toBeTruthy();
-    expect(anchorWithText('To read').querySelector('nostos-icon')).toBeNull();
+    expect(anchorWithText('To read').querySelector('nostos-icon svg')).toBeTruthy();
   });
 
   it('opens the reader for a readable edition with Home as the return origin', () => {

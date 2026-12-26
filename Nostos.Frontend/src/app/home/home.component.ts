@@ -30,8 +30,12 @@ import { BookCoverComponent } from '../ui/book-cover/book-cover.component';
 import { ButtonComponent } from '../ui/button/button.component';
 import { EmptyStateComponent } from '../ui/empty-state/empty-state.component';
 import { NostosIconComponent } from '../ui/icon/nostos-icon.component';
+import type { NostosIconName } from '../ui/icon/nostos-icons';
+import { LoadingIndicatorComponent } from '../ui/loading-indicator/loading-indicator.component';
 import { NoticeComponent } from '../ui/notice/notice.component';
+import { ProgressComponent } from '../ui/progress/progress.component';
 import { QuoteBlockComponent } from '../ui/quote-block/quote-block.component';
+import { BooksViewSwitchComponent } from '../layout/books-view-switch/books-view-switch.component';
 import {
   HOME_BOOK_PAGE_SIZE,
   currentProgressLabel,
@@ -70,10 +74,13 @@ interface HomeHighlightView {
   imports: [
     RouterLink,
     BookCoverComponent,
+    BooksViewSwitchComponent,
     ButtonComponent,
     EmptyStateComponent,
+    LoadingIndicatorComponent,
     NostosIconComponent,
     NoticeComponent,
+    ProgressComponent,
     QuoteBlockComponent,
   ],
   templateUrl: './home.component.html',
@@ -198,6 +205,22 @@ export class Home {
 
   openLabel(book: HomeBook): string {
     return openBookProgressLabel(book);
+  }
+
+  currentEyebrow(book: HomeBook): string {
+    return book.format.concept === 'audiobook' ? 'Currently listening' : 'Currently reading';
+  }
+
+  continueIcon(book: HomeBook): NostosIconName {
+    return book.format.concept === 'audiobook' ? 'headphones' : 'book-open';
+  }
+
+  continueLabel(book: HomeBook): string {
+    if (!book.readable) return 'Open book';
+    if (book.format.concept === 'audiobook') {
+      return book.progressPercent > 0 ? 'Continue listening' : 'Start listening';
+    }
+    return book.progressPercent > 0 ? 'Continue reading' : 'Start reading';
   }
 
   continueReading(): void {

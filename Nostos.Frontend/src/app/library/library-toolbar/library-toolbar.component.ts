@@ -20,6 +20,7 @@ import { InputDirective } from '../../ui/form-control/form-control.directive';
 import { SearchFieldComponent } from '../../ui/search-field/search-field.component';
 import { ViewToggleComponent, type ViewToggleOption } from '../../ui/view-toggle/view-toggle.component';
 import { NostosIconComponent } from '../../ui/icon/nostos-icon.component';
+import { BooksViewSwitchComponent } from '../../layout/books-view-switch/books-view-switch.component';
 
 /** One clearable active filter, as the chip row renders it. */
 export interface LibraryFilterChip {
@@ -55,6 +56,7 @@ export interface LibraryFilterChip {
     ChipComponent,
     ViewToggleComponent,
     NostosIconComponent,
+    BooksViewSwitchComponent,
   ],
   templateUrl: './library-toolbar.component.html',
   styleUrls: ['./library-toolbar.component.css'],
