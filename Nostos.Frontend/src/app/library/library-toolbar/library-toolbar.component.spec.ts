@@ -1,6 +1,5 @@
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
 
 import { LibraryToolbar } from './library-toolbar.component';
 import type { LibraryFilterChip } from './library-toolbar.component';
@@ -64,10 +63,7 @@ describe('LibraryToolbar', () => {
 
   beforeEach(async () => {
     localStorage.clear();
-    await TestBed.configureTestingModule({
-      imports: [ToolbarHost],
-      providers: [provideRouter([])],
-    }).compileComponents();
+    await TestBed.configureTestingModule({ imports: [ToolbarHost] }).compileComponents();
     fixture = TestBed.createComponent(ToolbarHost);
     host = fixture.componentInstance;
     fixture.detectChanges();
@@ -171,17 +167,5 @@ describe('LibraryToolbar', () => {
     expect(phone.querySelector('.nostos-dropdown__trigger')?.getAttribute('aria-label')).toBe(
       'Sort books',
     );
-  });
-
-  it('offers the Home / Library view switch with Library marked current', () => {
-    const links = Array.from(
-      fixture.nativeElement.querySelectorAll('app-books-view-switch a'),
-    ) as HTMLAnchorElement[];
-    expect(links.map((a) => ({ label: a.textContent?.trim(), href: a.getAttribute('href') }))).toEqual([
-      { label: 'Home', href: '/home' },
-      { label: 'Library', href: '/library' },
-    ]);
-    expect(links[0].getAttribute('aria-current')).toBeNull();
-    expect(links[1].getAttribute('aria-current')).toBe('page');
   });
 });

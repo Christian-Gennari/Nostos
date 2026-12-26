@@ -10,13 +10,22 @@ describe('the /books/:id address', () => {
 });
 
 describe('the root address', () => {
-  it('opens Home, inside the workspace layout with a lazy Home route', () => {
+  it('opens Home inside the shared BooksShell frame of the workspace layout', () => {
     const root = routes.find((route) => route.path === '' && route.pathMatch === 'full');
     expect(root?.redirectTo).toBe('home');
     expect(root?.loadComponent).toBeUndefined();
 
-    const layout = routes.find((route) => route.children?.some((child) => child.path === 'home'));
-    const home = layout?.children?.find((child) => child.path === 'home');
+    const layout = routes.find((route) =>
+      route.children?.some((child) => child.children?.some((nested) => nested.path === 'home')),
+    );
+    const booksShell = layout?.children?.find((child) =>
+      child.children?.some((nested) => nested.path === 'home'),
+    );
+    expect(booksShell?.loadComponent).toBeTypeOf('function');
+
+    const home = booksShell?.children?.find((child) => child.path === 'home');
+    const library = booksShell?.children?.find((child) => child.path === 'library');
     expect(home?.loadComponent).toBeTypeOf('function');
+    expect(library?.loadComponent).toBeTypeOf('function');
   });
 });

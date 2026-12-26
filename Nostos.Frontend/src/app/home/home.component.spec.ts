@@ -220,15 +220,10 @@ describe('Home', () => {
       ),
     ).toBe(true);
 
-    const switchLinks = Array.from(
-      host().querySelectorAll('app-books-view-switch a'),
-    ) as HTMLAnchorElement[];
-    expect(switchLinks.map((a) => ({ label: a.textContent?.trim(), href: a.getAttribute('href') }))).toEqual([
-      { label: 'Home', href: '/home' },
-      { label: 'Library', href: '/library' },
-    ]);
-    expect(switchLinks[0].getAttribute('aria-current')).toBe('page');
-    expect(switchLinks[1].getAttribute('aria-current')).toBeNull();
+    const drawerToggle = host().querySelector('.home__drawer-toggle') as HTMLButtonElement;
+    expect(drawerToggle).toBeTruthy();
+    expect(drawerToggle.getAttribute('aria-controls')).toBe('library-collections-sidebar');
+    expect(host().querySelector('app-books-view-switch')).toBeNull();
 
     const rows = Array.from(host().querySelectorAll('.home-open__row'));
     expect(
@@ -548,5 +543,17 @@ describe('Home', () => {
     expect(host().querySelector('h1')?.textContent?.trim()).toBe('Wednesday morning');
     expect(notes.resurfaced).toHaveBeenCalledTimes(3);
     expect(notes.resurfaced.mock.calls[2][1]).toBe('2026-12-23');
+  });
+
+  it('toggles the shared Books drawer when the phone menu trigger is clicked', () => {
+    render();
+    const toggle = host().querySelector('.home__drawer-toggle') as HTMLButtonElement;
+    const before = fixture!.componentInstance.sidebarExpanded();
+
+    toggle.click();
+    fixture!.detectChanges();
+
+    expect(fixture!.componentInstance.sidebarExpanded()).toBe(!before);
+    expect(toggle.getAttribute('aria-expanded')).toBe(String(!before));
   });
 });

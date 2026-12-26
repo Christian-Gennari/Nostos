@@ -1,13 +1,10 @@
 <header class="toolbar toolbar-edge" [class.is-scrolled]="scrolled()">
-  <div class="toolbar-left">
-    <!-- Static heading: the active-filter chips directly below (and the
-         sidebar highlight) already name the current scope, so the heading
-         never restates them. -->
-    <!-- On a phone the active Books view switch already names the section, so
-         the heading is screen-reader-only there. -->
-    <h1 id="library-title" class="page-title library-title visually-hidden-phone">Library</h1>
-    <app-books-view-switch class="books-switch" active="library" />
-  </div>
+  <!-- Static heading: the active-filter chips directly below (and the
+       sidebar highlight) already name the current scope, so the heading
+       never restates them. -->
+  <!-- On a phone the active bottom dock already names the section, so the
+       heading is screen-reader-only there. -->
+  <h1 id="library-title" class="page-title library-title visually-hidden-phone">Library</h1>
 
   <nostos-search-field class="search-bar-container">
     <input

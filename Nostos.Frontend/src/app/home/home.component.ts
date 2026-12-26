@@ -16,6 +16,7 @@ import { BookFilter, BookSort } from '../core/dtos/book.enums';
 import type { Note } from '../core/dtos/note.dtos';
 import { NotesService } from '../core/services/notes.service';
 import { BooksService } from '../core/services/books.service';
+import { LibraryPreferencesService } from '../core/services/library-preferences.service';
 import {
   homeReaderReturnOriginState,
   type ReaderReturnOriginV1,
@@ -35,7 +36,6 @@ import { LoadingIndicatorComponent } from '../ui/loading-indicator/loading-indic
 import { NoticeComponent } from '../ui/notice/notice.component';
 import { ProgressComponent } from '../ui/progress/progress.component';
 import { QuoteBlockComponent } from '../ui/quote-block/quote-block.component';
-import { BooksViewSwitchComponent } from '../layout/books-view-switch/books-view-switch.component';
 import {
   HOME_BOOK_PAGE_SIZE,
   currentProgressLabel,
@@ -74,7 +74,6 @@ interface HomeHighlightView {
   imports: [
     RouterLink,
     BookCoverComponent,
-    BooksViewSwitchComponent,
     ButtonComponent,
     EmptyStateComponent,
     LoadingIndicatorComponent,
@@ -90,6 +89,7 @@ interface HomeHighlightView {
 export class Home {
   private readonly books = inject(BooksService);
   private readonly notes = inject(NotesService);
+  private readonly preferences = inject(LibraryPreferencesService);
   private readonly router = inject(Router);
   private readonly document = inject(DOCUMENT);
   private readonly clock = inject(CLOCK);
@@ -101,6 +101,7 @@ export class Home {
   private highlightSeq = 0;
   private loadingTimer: ReturnType<typeof setTimeout> | null = null;
 
+  readonly sidebarExpanded = this.preferences.sidebarExpanded;
   readonly toReadLabel = TO_READ_LABEL;
   readonly greeting = computed(() => greetingFor(this.now()));
   readonly loaded = signal(false);
@@ -221,6 +222,10 @@ export class Home {
       return book.progressPercent > 0 ? 'Continue listening' : 'Start listening';
     }
     return book.progressPercent > 0 ? 'Continue reading' : 'Start reading';
+  }
+
+  toggleSidebar(): void {
+    this.preferences.setSidebarExpanded(!this.sidebarExpanded());
   }
 
   continueReading(): void {

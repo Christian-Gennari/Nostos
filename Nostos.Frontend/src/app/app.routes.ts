@@ -57,12 +57,21 @@ export const routes: Routes = [
       ),
     children: [
       {
-        path: 'home',
-        loadComponent: () => import('./home/home.component').then((m) => m.Home),
-      },
-      {
-        path: 'library',
-        loadComponent: () => import('./library/library.component').then((m) => m.Library),
+        path: '',
+        loadComponent: () =>
+          import('./layout/books-shell/books-shell.component').then((m) => m.BooksShell),
+        children: [
+          {
+            path: 'home',
+            pathMatch: 'full',
+            loadComponent: () => import('./home/home.component').then((m) => m.Home),
+          },
+          {
+            path: 'library',
+            pathMatch: 'full',
+            loadComponent: () => import('./library/library.component').then((m) => m.Library),
+          },
+        ],
       },
       // The Brain (docs/brain.md): places, topics and the map.
       {

@@ -1,7 +1,21 @@
 <div class="home">
   <header class="home__header">
+    <!-- Phone only: opens the shared Books drawer (Home, All books, filters, collections). -->
+    <button
+      type="button"
+      appButton
+      variant="ghost"
+      class="floating-toggle home__drawer-toggle"
+      [class.hidden]="sidebarExpanded()"
+      (click)="$event.stopPropagation(); toggleSidebar()"
+      [attr.aria-expanded]="sidebarExpanded()"
+      aria-controls="library-collections-sidebar"
+      [attr.aria-label]="sidebarExpanded() ? 'Close books sidebar' : 'Open books sidebar'"
+      title="Books"
+    >
+      <nostos-icon name="list" [size]="20" aria-hidden="true" />
+    </button>
     <h1 class="page-title home__title">{{ greeting() }}</h1>
-    <app-books-view-switch class="home__switch" active="home" />
     <a
       appButton
       variant="secondary"

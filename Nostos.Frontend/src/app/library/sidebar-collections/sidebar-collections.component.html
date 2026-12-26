@@ -17,10 +17,23 @@
 
   <div class="nav-scroll-area">
     <div class="nav-group">
+      <a
+        class="nav-item"
+        routerLink="/home"
+        routerLinkActive="active"
+        [routerLinkActiveOptions]="{ exact: true }"
+        ariaCurrentWhenActive="page"
+        (click)="onLinkSelected()"
+        title="Home"
+      >
+        <nostos-icon name="house" [size]="16" weight="light"></nostos-icon>
+        <span class="label">Home</span>
+      </a>
+
       <button
         class="nav-item"
         (click)="clearFilters()"
-        [class.active]="!hasSelection()"
+        [class.active]="!isHomeRoute() && !hasSelection()"
         data-filter-kind="status"
         title="All books"
       >
@@ -34,7 +47,7 @@
       <button
         class="nav-item"
         (click)="toggleStatus('notstarted')"
-        [class.active]="filters.status() === 'notstarted'"
+        [class.active]="!isHomeRoute() && filters.status() === 'notstarted'"
         data-filter-kind="status"
         [title]="statusLabel.notstarted"
       >
@@ -48,7 +61,7 @@
       <button
         class="nav-item"
         (click)="toggleStatus('reading')"
-        [class.active]="filters.status() === 'reading'"
+        [class.active]="!isHomeRoute() && filters.status() === 'reading'"
         data-filter-kind="status"
         [title]="statusLabel.reading"
       >
@@ -62,7 +75,7 @@
       <button
         class="nav-item"
         (click)="toggleStatus('favorites')"
-        [class.active]="filters.status() === 'favorites'"
+        [class.active]="!isHomeRoute() && filters.status() === 'favorites'"
         data-filter-kind="status"
         title="Favourites"
       >
@@ -76,7 +89,7 @@
       <button
         class="nav-item"
         (click)="toggleStatus('finished')"
-        [class.active]="filters.status() === 'finished'"
+        [class.active]="!isHomeRoute() && filters.status() === 'finished'"
         data-filter-kind="status"
         [title]="statusLabel.finished"
       >
@@ -92,7 +105,7 @@
     <!-- Not a filter: these are books the reader does not have yet, so the
          entry leaves the library for a page of its own. -->
     <div class="nav-group">
-      <a class="nav-item" routerLink="/library/to-read" [title]="toReadLabel">
+      <a class="nav-item" routerLink="/library/to-read" routerLinkActive="active" (click)="onLinkSelected()" [title]="toReadLabel">
         <nostos-icon name="bookmark-simple" [size]="16" weight="light"></nostos-icon>
         <span class="label">{{ toReadLabel }}</span>
         @if (readingList.loaded() && readingList.count()) {
@@ -109,7 +122,7 @@
       <button
         class="nav-item"
         (click)="toggleFormat('audiobook')"
-        [class.active]="filters.format() === 'audiobook'"
+        [class.active]="!isHomeRoute() && filters.format() === 'audiobook'"
         title="Audiobooks"
       >
         <nostos-icon concept="audiobook" [size]="16" weight="light"></nostos-icon>
@@ -122,7 +135,7 @@
       <button
         class="nav-item"
         (click)="toggleFormat('ebook')"
-        [class.active]="filters.format() === 'ebook'"
+        [class.active]="!isHomeRoute() && filters.format() === 'ebook'"
         title="Ebooks"
       >
         <nostos-icon concept="ebook" [size]="16" weight="light"></nostos-icon>
@@ -135,7 +148,7 @@
       <button
         class="nav-item"
         (click)="toggleFormat('pdf')"
-        [class.active]="filters.format() === 'pdf'"
+        [class.active]="!isHomeRoute() && filters.format() === 'pdf'"
         title="PDFs"
       >
         <nostos-icon concept="pdf" [size]="16" weight="light"></nostos-icon>
@@ -194,7 +207,7 @@
           <app-flat-tree
             #tree
             [items]="treeItems()"
-            [activeId]="filters.collectionId()"
+            [activeId]="isHomeRoute() ? null : filters.collectionId()"
             [editingId]="editingId()"
             [renameError]="renameError()"
             [renameBusy]="renameBusy()"
@@ -223,7 +236,7 @@
       <button
         class="nav-item"
         (click)="toggleStatus('unsorted')"
-        [class.active]="filters.status() === 'unsorted'"
+        [class.active]="!isHomeRoute() && filters.status() === 'unsorted'"
         data-filter-kind="status"
         title="Unsorted"
       >

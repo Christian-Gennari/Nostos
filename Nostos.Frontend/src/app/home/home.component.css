@@ -3,6 +3,7 @@
   height: 100%;
   overflow-y: auto;
   overflow-x: hidden;
+  scrollbar-gutter: stable;
   scroll-padding-bottom: calc(
     var(--dock-bar-h) + var(--dock-float-bottom) + env(safe-area-inset-bottom, 0px) + 1rem
   );
@@ -16,8 +17,8 @@
   max-width: 920px;
   margin: 0 auto;
   box-sizing: border-box;
-  /* Reserve the floating dock at the bottom on wide layouts. */
-  padding: 1.75rem 2.5rem calc(var(--dock-bar-h) + var(--dock-float-bottom) + 2rem);
+  /* Top padding matches Library's toolbar so the page title aligns when switching in the sidebar. */
+  padding: 1.5rem 3rem calc(var(--dock-bar-h) + var(--dock-float-bottom) + 2rem);
 }
 
 /* ---------------------------------------------------------------- header */
@@ -26,22 +27,20 @@
   display: flex;
   align-items: center;
   gap: 1rem;
-  min-height: 2.5rem;
+  min-height: 2.4rem;
+}
+
+.home__header > button.home__drawer-toggle {
+  display: none;
 }
 
 .home__title {
-  order: 0;
   min-width: 0;
   font-family: var(--font-reading);
   letter-spacing: -0.015em;
 }
 
-.home__switch {
-  order: 1;
-}
-
 .home__to-read {
-  order: 2;
   flex: none;
   margin-inline-start: auto;
 }
@@ -413,23 +412,49 @@
 /* ---------------------------------------------------------------- phone */
 
 @media (max-width: 768px) {
+  :host {
+    height: auto;
+    overflow: visible;
+  }
+
   .home {
     gap: 1.5rem;
-    padding: 10px 14px 2rem;
+    /* Top and side padding match Library's mobile toolbar so the drawer trigger never jumps. */
+    padding: 12px 14px 2rem;
   }
 
   .home__header {
     display: grid;
     grid-template-columns: auto 1fr auto;
     align-items: center;
-    row-gap: 1.125rem;
+    row-gap: 1rem;
     column-gap: 0.75rem;
     min-height: 0;
   }
 
-  .home__switch {
+  .home__header > button.home__drawer-toggle {
     grid-column: 1;
     grid-row: 1;
+    position: relative;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: var(--control-h-touch);
+    height: var(--control-h-touch);
+    padding: 0;
+    margin: 0 0 0 -6px;
+    border: 0;
+    background: none;
+    color: var(--color-text-main);
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  .home__header > button.home__drawer-toggle.hidden {
+    opacity: 0;
+    pointer-events: none;
   }
 
   .home__to-read {
