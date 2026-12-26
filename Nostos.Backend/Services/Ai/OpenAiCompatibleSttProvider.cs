@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Nostos.Backend.Configuration;
+using Nostos.Product.Services.Ai;
 
 namespace Nostos.Backend.Services.Ai;
 
@@ -140,9 +141,20 @@ public sealed class OpenAiCompatibleSttProvider(
             form.Add(new StringContent("word"), "timestamp_granularities[]");
             form.Add(new StringContent("segment"), "timestamp_granularities[]");
         }
-        if (!string.IsNullOrWhiteSpace(languageHint))
+        // Whisper accepts only a bare ISO-639-1 code and answers anything else
+        // (book metadata such as "en-GB", "eng" or "English") with HTTP 400.
+        // The language is a hint, so an unrecognised value is left out and
+        // Whisper detects it instead.
+        var language = WhisperLanguageHint.Normalize(languageHint);
+        if (language is not null)
         {
-            form.Add(new StringContent(languageHint), "language");
+            form.Add(new StringContent(language), "language");
+        }
+        else if (!string.IsNullOrWhiteSpace(languageHint))
+        {
+            logger.LogDebug(
+                "Transcription dropped unrecognised language hint {LanguageHint}; Whisper will detect the language.",
+                languageHint);
         }
 
         using var request = new HttpRequestMessage(HttpMethod.Post, BuildUri(effective.BaseUrl))
@@ -203,6 +215,19 @@ public sealed class OpenAiCompatibleSttProvider(
 
             if (!response.IsSuccessStatusCode)
             {
+                // Providers explain a rejection in the body ("language ... is
+                // not supported", "file is too short"...). Log a bounded reason
+                // so the failure is diagnosable; the body carries no transcript
+                // or credential.
+                var reason = await ReadErrorReasonAsync(response, ct);
+                logger.LogWarning(
+                    "Transcription failed with HTTP {StatusCode} (model {Model}, language {Language}, timestamps {Timestamps}): {Reason}",
+                    (int)response.StatusCode,
+                    effective.Model,
+                    language ?? "auto",
+                    includeTimestamps,
+                    reason);
+
                 var detail = await ProviderErrorDetail.ReadAsync(response, ct);
                 throw SttException.ProviderFailure(
                     $"HTTP {(int)response.StatusCode}{(detail is null ? string.Empty : $": {detail}")}");
@@ -220,6 +245,55 @@ public sealed class OpenAiCompatibleSttProvider(
 
             return result;
         }
+    }
+
+    internal const int MaxErrorReasonLength = 300;
+
+    private static async Task<string> ReadErrorReasonAsync(
+        HttpResponseMessage response,
+        CancellationToken ct)
+    {
+        string body;
+        try
+        {
+            body = await response.Content.ReadAsStringAsync(ct);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException)
+        {
+            return "(error body unreadable)";
+        }
+
+        if (string.IsNullOrWhiteSpace(body))
+            return "(empty error body)";
+
+        var reason = body;
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            if (document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("error", out var error))
+            {
+                if (error.ValueKind == JsonValueKind.Object
+                    && error.TryGetProperty("message", out var message)
+                    && message.ValueKind == JsonValueKind.String)
+                {
+                    reason = message.GetString() ?? body;
+                }
+                else if (error.ValueKind == JsonValueKind.String)
+                {
+                    reason = error.GetString() ?? body;
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // Not JSON (a proxy page, plain text): log the bounded raw text.
+        }
+
+        reason = reason.ReplaceLineEndings(" ").Trim();
+        return reason.Length <= MaxErrorReasonLength
+            ? reason
+            : string.Concat(reason.AsSpan(0, MaxErrorReasonLength), "…");
     }
 
     private static Uri BuildUri(string baseUrl) => new(TranscriptionUrl(baseUrl));

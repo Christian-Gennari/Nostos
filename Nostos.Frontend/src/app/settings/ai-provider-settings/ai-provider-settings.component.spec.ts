@@ -141,6 +141,38 @@ aiProviderServiceMock.get.mockClear();
     expect(fixture.nativeElement.querySelector('[data-testid="ai-provider-tts"]')).toBeNull();
   });
 
+  it('shows the JSON timestamp limitation note only when JSON is selected', async () => {
+    await configure();
+
+    const useVoice = fixture.nativeElement.querySelector(
+      '[data-testid="alignment-use-voice-toggle"]',
+    ) as HTMLInputElement;
+    useVoice.checked = false;
+    useVoice.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="alignment-api-style-json-note"]')).toBeNull();
+
+    component.setAiAlignmentApiStyle('json-base64');
+    fixture.detectChanges();
+
+    const note = fixture.nativeElement.querySelector(
+      '[data-testid="alignment-api-style-json-note"]',
+    ) as HTMLElement;
+    expect(note).not.toBeNull();
+    expect(note.textContent).toContain(
+      'JSON (base64 audio) returns plain text without word or segment timestamps.',
+    );
+    expect(note.textContent).toContain(
+      'Dense Read-Along Sync requires the OpenAI-compatible multipart upload format.',
+    );
+
+    component.setAiAlignmentApiStyle('openai-multipart');
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="alignment-api-style-json-note"]')).toBeNull();
+  });
+
   it('disables the actions while one request is in flight', async () => {
     await configure();
     aiProviderServiceMock.loadModels.mockReturnValue(new Observable(() => undefined));

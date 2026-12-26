@@ -416,6 +416,11 @@
                       (valueChange)="setAiAlignmentApiStyle($event)"
                     />
                     <p class="provider-help">{{ copy.alignmentApiStyleHelp }}</p>
+                    @if (aiAlignment().apiStyle === 'json-base64') {
+                      <p class="provider-help" data-testid="alignment-api-style-json-note">
+                        {{ copy.alignmentApiStyleJsonHelp }}
+                      </p>
+                    }
                   </div>
                 }
 
