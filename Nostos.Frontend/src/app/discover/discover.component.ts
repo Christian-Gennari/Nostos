@@ -141,11 +141,13 @@ export class DiscoverComponent implements OnInit {
 
   readonly lens = computed(() => (this.preferences()?.useLibrary === false ? 'fresh' : 'library'));
 
-  readonly subtitle = computed(() =>
-    this.preferences()?.useLibrary === false
-      ? 'Fresh start · exploring outside your shelves'
-      : 'Tuned around your library',
-  );
+  readonly subtitle = computed(() => {
+    const res = this.response();
+    if (this.preferences()?.useLibrary === false || (res !== null && !res.usingLibrarySignals)) {
+      return 'Fresh start · exploring outside your shelves';
+    }
+    return 'Tuned around your library';
+  });
 
   readonly toReadCount = computed(() =>
     this.readingListLoaded() ? this.readingList.count() : 0,

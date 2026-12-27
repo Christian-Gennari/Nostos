@@ -103,6 +103,11 @@ public sealed class DiscoverService(
         "and", "or", "of", "the", "a", "an", "to", "in", "for", "with", "by",
     };
 
+    private static readonly HashSet<string> SentenceAbbreviations = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "mr", "mrs", "ms", "dr", "st", "prof", "jr", "sr", "no", "vol", "vs", "rev", "gen", "lt", "capt", "etc",
+    };
+
     private static readonly TimeSpan DefaultProviderBudget = TimeSpan.FromMilliseconds(1200);
     private static readonly TimeSpan InstantOnlyProviderBudget = TimeSpan.FromMilliseconds(2500);
 
@@ -828,7 +833,7 @@ public sealed class DiscoverService(
         string recommendedBy,
         CancellationToken ct)
     {
-        if (queries.Count == 0 || providerIds.Count == 0)
+        if (queries.Count == 0 || providerIds.Count == 0 || (mood == "audio" && !includeAudio))
             return [];
 
         ProviderMediaKind? kind = mood == "audio"
@@ -1098,13 +1103,19 @@ public sealed class DiscoverService(
         {
             if (collapsed[i] is not ('.' or '!' or '?'))
                 continue;
-            if (i + 1 < collapsed.Length && !char.IsWhiteSpace(collapsed[i + 1]))
+            if (collapsed[i] == '.' && IsSentenceAbbreviation(collapsed, i))
                 continue;
 
-            var sentenceLength = i + 1;
-            if (sentenceLength >= PreferredSentenceMinLength)
-                return collapsed[..sentenceLength].Trim();
-            break;
+            var end = i + 1;
+            while (end < collapsed.Length && collapsed[end] is '"' or '\'' or '”' or '’' or ')')
+                end++;
+            if (end > PreferredSentenceMaxLength)
+                break;
+            if (end < collapsed.Length && !char.IsWhiteSpace(collapsed[end]))
+                continue;
+
+            if (end >= PreferredSentenceMinLength)
+                return collapsed[..end].Trim();
         }
 
         var window = collapsed[..ProviderDescriptionExcerptLength];
@@ -1113,6 +1124,27 @@ public sealed class DiscoverService(
             cut = window.Length;
         var excerpt = TrimDanglingExcerptTail(window[..cut]);
         return excerpt.Length == 0 ? null : $"{excerpt}…";
+    }
+
+    private static bool IsSentenceAbbreviation(string text, int periodIndex)
+    {
+        if (periodIndex <= 0)
+            return false;
+
+        var start = periodIndex - 1;
+        while (start >= 0 && char.IsLetter(text[start]))
+            start--;
+        var wordStart = start + 1;
+        var wordLength = periodIndex - wordStart;
+        if (wordLength == 0)
+            return false;
+
+        // Single-letter initials like "W. G. Sebald" or "U.S."
+        if (wordLength == 1 && char.IsUpper(text[wordStart]))
+            return true;
+
+        var token = text[wordStart..periodIndex];
+        return SentenceAbbreviations.Contains(token);
     }
 
     private static string TrimDanglingExcerptTail(string value)
@@ -1228,16 +1260,15 @@ public sealed class DiscoverService(
                 .ThenBy(c => c.Key, StringComparer.Ordinal)
                 .ToList();
             var rotatedEditorial = Rotate(sortedEditorial, seed);
-            editorialPool = mood == "all"
-                ? SelectDiverse(rotatedEditorial, MaxPickCount)
-                : rotatedEditorial;
+            editorialPool = SelectDiverse(rotatedEditorial, MaxPickCount, spreadMoods: mood == "all");
 
             var sortedProvider = candidates
                 .Where(c => c.IsInstantDownload)
                 .OrderByDescending(c => c.Score)
                 .ThenBy(c => c.Key, StringComparer.Ordinal)
                 .ToList();
-            providerPool = Rotate(sortedProvider, seed);
+            var rotatedProvider = Rotate(sortedProvider, seed);
+            providerPool = SelectDiverse(rotatedProvider, MaxPickCount, spreadMoods: false);
         }
         else
         {
@@ -1334,13 +1365,13 @@ public sealed class DiscoverService(
     }
 
     /// <summary>
-    /// Soft diversity for the unrestricted reading table: keep the seed-rotated
-    /// order as the spine, but prefer at most two picks per source book and
-    /// spread picks across distinct moods. A second pass fills any remaining
-    /// slots when the pool cannot satisfy the preferences.
+    /// Soft diversity for the reading table: keep the seed-rotated order as the
+    /// spine, preferring one pick per source book first, then at most two per
+    /// source book, and spreading picks across distinct moods when unrestricted.
+    /// A final pass fills any remaining slots when the pool is narrow.
     /// </summary>
     private static List<CandidateSeed> SelectDiverse(
-        IReadOnlyList<CandidateSeed> rotated, int limit)
+        IReadOnlyList<CandidateSeed> rotated, int limit, bool spreadMoods)
     {
         var target = Math.Min(limit, rotated.Count);
         if (target <= 1)
@@ -1351,17 +1382,18 @@ public sealed class DiscoverService(
         var sourceCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         var moodCounts = new Dictionary<string, int>(StringComparer.Ordinal);
 
-        for (var pass = 0; pass < 2 && selected.Count < target; pass++)
+        for (var pass = 0; pass < 3 && selected.Count < target; pass++)
         {
+            var maxForSource = pass == 0 ? 1 : MaxPicksPerSource;
             for (var i = 0; i < rotated.Count && selected.Count < target; i++)
             {
                 if (used[i])
                     continue;
 
                 var candidate = rotated[i];
-                if (pass == 0
+                if (pass < 2
                     && candidate.SourceKey is { Length: > 0 } sourceKey
-                    && sourceCounts.GetValueOrDefault(sourceKey) >= MaxPicksPerSource)
+                    && sourceCounts.GetValueOrDefault(sourceKey) >= maxForSource)
                 {
                     continue;
                 }
@@ -1370,7 +1402,8 @@ public sealed class DiscoverService(
                     .Where(m => CanonicalMoods.Contains(m, StringComparer.Ordinal))
                     .Distinct(StringComparer.Ordinal)
                     .ToList();
-                if (pass == 0
+                if (spreadMoods
+                    && pass < 2
                     && moods.Count > 0
                     && moods.All(m => moodCounts.GetValueOrDefault(m) >= MaxPicksPerMood))
                 {

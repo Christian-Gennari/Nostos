@@ -1178,6 +1178,125 @@ public sealed class DiscoverEndpointTests : IClassFixture<LibraryEndpointFactory
         keys.Should().Equal("provider:standard-ebooks:henry-james~the-turn-of-the-screw");
     }
 
+    [Fact]
+    public async Task Filtered_mood_prefers_distinct_source_books_before_repeating_one()
+    {
+        await _factory.ResetStateAsync();
+        await SeedBookAsync(
+            "Meaning in Life and Why It Matters",
+            "Susan Wolf",
+            categories: "philosophy, meaning, ethics, existentialism",
+            favorite: true,
+            rating: 5,
+            finished: true);
+        await SeedBookAsync(
+            "Nausea",
+            "Jean-Paul Sartre",
+            categories: "literature, modernism, consciousness, city",
+            favorite: true,
+            rating: 5,
+            finished: true);
+        await SeedBookAsync(
+            "The Waves",
+            "Virginia Woolf",
+            categories: "memory, time, sea, solitude",
+            favorite: true,
+            rating: 5,
+            finished: true);
+
+        await using var app = CreateApp();
+        using var client = app.CreateClient();
+
+        var body = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?mood=short&seed=0"))!;
+        var picks = new[] { body.Spotlight! }.Concat(body.Table).ToList();
+        picks.Count.Should().BeGreaterThanOrEqualTo(3);
+
+        // Spotlight and the first table pick should not repeat the exact same
+        // source book when other distinct sources matched the mood.
+        picks[0].Signal.Should().NotBe(picks[1].Signal);
+    }
+
+    [Fact]
+    public async Task Audio_mood_with_audio_disabled_skips_provider_queries()
+    {
+        await _factory.ResetStateAsync();
+        var provider = new FakeProvider(
+            "librivox",
+            "LibriVox",
+            ProviderCapabilities.AudiobookAcquisition,
+            [
+                ProviderBook(
+                    "librivox",
+                    "audio-1",
+                    ProviderMediaKind.Audiobook,
+                    "The Odyssey",
+                    "Homer",
+                    duration: "08:00:00"),
+            ]);
+
+        await using var app = CreateApp(provider);
+        using var client = app.CreateClient();
+
+        var update = await client.PutAsJsonAsync(
+            "/api/discover/preferences",
+            new UpdateDiscoverPreferencesDto(IncludeAudio: false));
+        update.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var body = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?mood=audio&seed=0"))!;
+        provider.RecordedQueries.Should().BeEmpty();
+        body.Spotlight.Should().BeNull();
+        body.Table.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Provider_description_ignores_abbreviations_and_keeps_short_two_sentence_blurbs()
+    {
+        await _factory.ResetStateAsync();
+        var provider = new FakeProvider(
+            "standard-ebooks",
+            "Standard Ebooks",
+            ProviderCapabilities.EbookAcquisition,
+            [
+                ProviderBook(
+                    "standard-ebooks",
+                    "mr-darcy",
+                    ProviderMediaKind.Ebook,
+                    "Pride and Prejudice",
+                    "Jane Austen",
+                    description:
+                        "When Elizabeth Bennet meets the proud Mr. Darcy in Regency Hertfordshire, both must overcome first impressions. " +
+                        "Their sparring unfolds across country balls, family scandals, and letters that slowly reveal each character."),
+                ProviderBook(
+                    "standard-ebooks",
+                    "two-short",
+                    ProviderMediaKind.Ebook,
+                    "A Brief Tale",
+                    "W. G. Author",
+                    description:
+                        "A quiet story of winter. It follows one traveller across an empty coast before nightfall. " +
+                        "Later chapters expand into a long chronicle of towns, ferries, archives, and letters written over thirty years."),
+            ]);
+
+        await using var app = CreateApp(provider);
+        using var client = app.CreateClient();
+
+        var update = await client.PutAsJsonAsync(
+            "/api/discover/preferences",
+            new UpdateDiscoverPreferencesDto(InstantOnly: true));
+        update.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var body = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?mood=all&seed=0"))!;
+        var picks = new[] { body.Spotlight! }.Concat(body.Table).ToList();
+
+        var darcy = picks.Single(p => p.Key == "provider:standard-ebooks:mr-darcy");
+        darcy.Why.Should().Be(
+            "When Elizabeth Bennet meets the proud Mr. Darcy in Regency Hertfordshire, both must overcome first impressions.");
+
+        var twoShort = picks.Single(p => p.Key == "provider:standard-ebooks:two-short");
+        twoShort.Why.Should().Be(
+            "A quiet story of winter. It follows one traveller across an empty coast before nightfall.");
+    }
+
     // ------------------------------------------------------------------
     // Host and provider helpers
     // ------------------------------------------------------------------

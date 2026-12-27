@@ -827,4 +827,20 @@ describe('DiscoverComponent', () => {
 
     expect(discover.reset).toHaveBeenCalledTimes(1);
   });
+
+  it('shows the fresh-start subtitle when the server falls back without library signals', async () => {
+    discover.get.mockReturnValueOnce(
+      of(
+        response({
+          preferences: prefs({ useLibrary: true }),
+          libraryBookCount: 0,
+          usingLibrarySignals: false,
+        }),
+      ),
+    );
+    await render();
+
+    expect(text()).toContain('Fresh start · exploring outside your shelves');
+    expect(text()).not.toContain('Tuned around your library');
+  });
 });
