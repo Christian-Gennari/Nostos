@@ -112,6 +112,10 @@
           <span class="count-badge">{{ readingList.count() }}</span>
         }
       </a>
+      <a class="nav-item" routerLink="/library/discover" routerLinkActive="active" (click)="onLinkSelected()" title="Discover">
+        <nostos-icon name="compass" [size]="16" weight="light"></nostos-icon>
+        <span class="label">Discover</span>
+      </a>
     </div>
 
     <div class="nav-group">

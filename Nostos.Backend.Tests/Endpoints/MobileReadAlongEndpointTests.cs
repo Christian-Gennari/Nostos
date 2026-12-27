@@ -204,7 +204,7 @@ public sealed class MobileReadAlongEndpointTests
         var features = caps.GetProperty("features").EnumerateArray()
             .Select(feature => feature.GetString()).ToList();
         features.Should().ContainInConsecutiveOrder(
-            "assistant_voice", "read_aloud", "writings", "isbn_lookup");
+            "assistant_voice", "read_aloud", "writings", "isbn_lookup", "discover");
         features.Should().NotContain("read_along");
 
         var mobile = harness.MobileClient(harness.SeedMobileDevice("no-read-along-owner"));

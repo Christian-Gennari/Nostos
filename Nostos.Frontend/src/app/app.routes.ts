@@ -92,6 +92,11 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./reading-list/reading-list.component').then((m) => m.ReadingList),
       },
+      {
+        path: 'library/discover',
+        loadComponent: () =>
+          import('./discover/discover.component').then((m) => m.DiscoverComponent),
+      },
       // A book's address as the API spells it (`/api/books/:id`) opens its page.
       { path: 'books/:id', pathMatch: 'full', redirectTo: 'library/:id' },
       {

@@ -868,6 +868,52 @@ namespace Nostos.Backend.Migrations
                     b.ToTable("Collections");
                 });
 
+            modelBuilder.Entity("Nostos.Backend.Data.Models.DiscoverSettingsModel", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("DismissedKeysJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32000)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("[]");
+
+                    b.Property<string>("ExcludedCollectionIdsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(8000)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("[]");
+
+                    b.Property<bool>("IncludeAudio")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IncludeShelves")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("InstantOnly")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("UseLibrary")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("UseNotes")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("DiscoverSettings", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DiscoverSettings_SingletonId", "\"Id\" = 1");
+                        });
+                });
+
             modelBuilder.Entity("Nostos.Backend.Data.Models.ExternalMediaLinkModel", b =>
                 {
                     b.Property<Guid>("Id")

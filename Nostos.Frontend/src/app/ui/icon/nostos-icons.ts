@@ -63,6 +63,7 @@ import booksLight from '@phosphor-icons/core/light/books-light.svg';
 import brainLight from '@phosphor-icons/core/light/brain-light.svg';
 import checkCircleLight from '@phosphor-icons/core/light/check-circle-light.svg';
 import circleDashedLight from '@phosphor-icons/core/light/circle-dashed-light.svg';
+import compassLight from '@phosphor-icons/core/light/compass-light.svg';
 import dotsThreeLight from '@phosphor-icons/core/light/dots-three-light.svg';
 import fileTextLight from '@phosphor-icons/core/light/file-text-light.svg';
 import folderLight from '@phosphor-icons/core/light/folder-light.svg';
@@ -123,6 +124,7 @@ import circleDashed from '@phosphor-icons/core/regular/circle-dashed.svg';
 import circleNotch from '@phosphor-icons/core/regular/circle-notch.svg';
 import clock from '@phosphor-icons/core/regular/clock.svg';
 import clockCounterClockwise from '@phosphor-icons/core/regular/clock-counter-clockwise.svg';
+import compass from '@phosphor-icons/core/regular/compass.svg';
 import binoculars from '@phosphor-icons/core/regular/binoculars.svg';
 import filePlus from '@phosphor-icons/core/regular/file-plus.svg';
 import copy from '@phosphor-icons/core/regular/copy.svg';
@@ -264,6 +266,7 @@ export const NOSTOS_ICONS = {
   'circle-dashed': { regular: circleDashed, light: circleDashedLight, },
   'circle-notch': { regular: circleNotch, },
   'clock': { regular: clock, },
+  'compass': { regular: compass, light: compassLight, },
   'clock-counter-clockwise': { regular: clockCounterClockwise, },
   'copy': { regular: copy, },
   'corners-in': { regular: cornersIn, thin: cornersInThin, },

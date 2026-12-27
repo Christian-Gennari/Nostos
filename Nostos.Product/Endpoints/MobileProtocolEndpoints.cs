@@ -64,6 +64,7 @@ public static class MobileProtocolEndpoints
             features.Add("read_along");
         features.Add("writings");
         features.Add("isbn_lookup");
+        features.Add("discover");
         return features;
     }
 
@@ -126,6 +127,7 @@ public static class MobileProtocolEndpoints
             authed.MapMobileReadAlongRoutes(expensiveMutationRateLimitPolicy);
         authed.MapMobileWritingsRoutes();
         authed.MapMobileBookLookupRoute();
+        authed.MapMobileDiscoverRoutes();
 
         return true;
     }
