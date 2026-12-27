@@ -11,6 +11,7 @@
   <p>
     <a href="https://nostos.page">Website</a> •
     <a href="https://docs.nostos.page">Docs</a> •
+    <a href="#films">Films</a> •
     <a href="#features">Features</a> •
     <a href="#getting-started">Getting started</a> •
     <a href="#license--trademark">License</a>
@@ -21,7 +22,7 @@
 
 <div align="center">
   <img width="960" height="600" alt="Nostos Writing Studio: typing @ finds a kept passage and inserts it with its source" src="docs/screenshots/citation.gif" />
-  <p><em>Type <code>@</code> to pull any saved passage into your draft with its source attached. <a href="https://nostos.page/#film">Watch the 1-minute film</a>.</em></p>
+  <p><em>Type <code>@</code> to pull any saved passage into your draft with its source attached. Watch the <a href="https://www.youtube.com/watch?v=LzOVLAk3-VA">Nostos film (0:57)</a> or <a href="#films">all films</a>.</em></p>
 </div>
 
 ## Quick start
@@ -52,6 +53,57 @@ Nostos is built for **one person** turning what they read into something they wr
 - **No user accounts on SelfHosted.** Keep it on your home network or behind a VPN. If several people need separate shelves, progress and Kobo sync, [Kavita](https://github.com/Kareadita/Kavita), [Audiobookshelf](https://github.com/advplyr/audiobookshelf), [Calibre-Web](https://github.com/janeczku/calibre-web) or [Grimmory](https://github.com/grimmory-tools/grimmory) are built for that.
 - **Highlights from Kobo, KOReader or Kindle are imported, not live-synced.** Nostos does not push books to a device, though it serves OPDS.
 - **Works beside other servers.** Mount another app's folder at `/external/media` (read-only) and Nostos reads it without copying or modifying files. See [the comparison](https://nostos.page/journal/self-hosted-ebook-and-audiobook-libraries-compared/).
+
+---
+
+## Films
+
+Short films showing Nostos and its companion devices in use. All videos are on [YouTube (@nostosapp)](https://www.youtube.com/@nostosapp).
+
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <a href="https://www.youtube.com/watch?v=LzOVLAk3-VA">
+        <img src="https://img.youtube.com/vi/LzOVLAk3-VA/maxresdefault.jpg" alt="You remember the line. Nostos remembers where it was." />
+      </a><br />
+      <strong><a href="https://www.youtube.com/watch?v=LzOVLAk3-VA">You remember the line. Nostos remembers where it was.</a></strong> (0:57)<br />
+      Free books, grouped editions, paper-page capture, Kindle highlights and writing with citations.
+    </td>
+    <td width="33%" valign="top">
+      <a href="https://www.youtube.com/watch?v=6l2t9Cwv0uw">
+        <img src="https://img.youtube.com/vi/6l2t9Cwv0uw/maxresdefault.jpg" alt="Ask your own library, in Nostos or in Claude" />
+      </a><br />
+      <strong><a href="https://www.youtube.com/watch?v=6l2t9Cwv0uw">Ask your own library, in Nostos or in Claude</a></strong> (0:41)<br />
+      Answers with links back to the page or note, inside Nostos or from Claude and other AI apps.
+    </td>
+    <td width="33%" valign="top">
+      <a href="https://www.youtube.com/watch?v=dfCgDKaawdk">
+        <img src="https://img.youtube.com/vi/dfCgDKaawdk/maxresdefault.jpg" alt="Nostos: everything you read and write, in one place" />
+      </a><br />
+      <strong><a href="https://www.youtube.com/watch?v=dfCgDKaawdk">Nostos: everything you read and write, in one place</a></strong> (0:53)<br />
+      Web, phone and the two optional companions, Ruelle OS and Carrel OS.
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://www.youtube.com/watch?v=ezVPgTq4E3o">
+        <img src="https://img.youtube.com/vi/ezVPgTq4E3o/maxresdefault.jpg" alt="Ruelle OS: your Kobo, just for reading" />
+      </a><br />
+      <strong><a href="https://www.youtube.com/watch?v=ezVPgTq4E3o">Ruelle OS: your Kobo, just for reading</a></strong> (0:29)<br />
+      Open-source Kobo reader shell (<a href="https://github.com/Christian-Gennari/ruelle">repo</a> · <a href="https://ruelle.nostos.page">site</a>).
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://www.youtube.com/watch?v=-vKAnVZPSN4">
+        <img src="https://img.youtube.com/vi/-vKAnVZPSN4/maxresdefault.jpg" alt="Carrel OS: an old laptop, made for writing" />
+      </a><br />
+      <strong><a href="https://www.youtube.com/watch?v=-vKAnVZPSN4">Carrel OS: an old laptop, made for writing</a></strong> (0:29)<br />
+      Open-source writing OS for an old laptop (<a href="https://github.com/Christian-Gennari/carrel">repo</a> · <a href="https://carrel.nostos.page">site</a>).
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -144,7 +196,7 @@ Use an AI app you already pay for with your Nostos library via the built-in MCP 
 - **Read and write tokens:** also add books and book files, add To read entries, save drafts, update book details, manage topic kinds and create, edit or delete notes and passages.
 - **Web apps (claude.ai and ChatGPT):** expose only the MCP and sign-in paths behind Tailscale Funnel, Cloudflare Tunnel or a reverse proxy, then approve each app in Settings. See [Connect claude.ai and ChatGPT](docs/mcp-tunnel.md).
 
-Revoke any token or app at any time from Settings.
+Revoke any token or app at any time from Settings. Watch [Ask your own library, in Nostos or in Claude (0:41)](https://www.youtube.com/watch?v=6l2t9Cwv0uw).
 
 ### Your library stays yours
 
@@ -229,6 +281,7 @@ Nostos/
 ## Documentation
 
 - **[docs.nostos.page](https://docs.nostos.page):** guides for Nostos Cloud and self-hosting.
+- **[YouTube (@nostosapp)](https://www.youtube.com/@nostosapp):** product films and short how-to videos, including [importing Kindle highlights](https://www.youtube.com/watch?v=CYBaQ05_UpI) and [quoting a book with its source](https://www.youtube.com/watch?v=sd6hOpdDESY).
 - **[Releases](https://github.com/Christian-Gennari/Nostos/releases):** release history. How releases work: [docs/releases.md](docs/releases.md).
 - **Guides in this repo:** [External media](docs/external-media.md) · [Calibre import](docs/calibre-import.md) · [Read aloud](docs/read-aloud.md) · [Read along](docs/read-along.md) · [Content providers](docs/content-providers.md) · [Library portability](docs/cloud/portability.md) · [SelfHosted activation & recovery](docs/selfhosted-activation-recovery.md)
 - **For developers and agents:** [REST API](Nostos.Backend/_docs/endpoints.md) · [Library skill for agents](.agents/skills/nostos-library/SKILL.md) · [Deployment capabilities](docs/cloud/deployment-modes.md) · [PostgreSQL compatibility](docs/cloud/postgresql-compatibility-spike.md)
