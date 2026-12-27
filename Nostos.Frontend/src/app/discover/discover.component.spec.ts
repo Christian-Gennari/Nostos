@@ -304,7 +304,7 @@ describe('DiscoverComponent', () => {
     await render();
 
     expect(host().querySelector('h1')?.textContent?.trim()).toBe('Discover');
-    expect(text()).toContain('Tuned around your library');
+    expect(host().querySelector('.discover__subtitle')).toBeNull();
     expect(discover.get).toHaveBeenCalledWith('all', 0);
     expect(host().querySelector('.discover__to-read')?.getAttribute('href')).toBe(
       '/library/to-read',
@@ -323,9 +323,13 @@ describe('DiscoverComponent', () => {
 
     const spotlight = host().querySelector('.spotlight')!;
     expect(spotlight.querySelector('.spotlight__title')?.textContent?.trim()).toBe('Piranesi');
-    expect(spotlight.querySelector('.spotlight__kicker')?.textContent).toContain('Start here');
+    expect(spotlight.textContent).not.toContain('Start here');
+    expect(spotlight.textContent).not.toContain('Editorial shelf');
     expect(spotlight.querySelector('.spotlight__signal')?.textContent?.trim()).toBe(
       'Because you finished Piranesi',
+    );
+    expect(spotlight.querySelector('.spotlight__meta')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      '320 pages · Open Library',
     );
     expect(
       spotlight.querySelector('nostos-book-cover')?.classList.contains('nostos-book-cover--lg'),
@@ -557,9 +561,8 @@ describe('DiscoverComponent', () => {
     await render();
 
     const spotlight = host().querySelector('.spotlight')!;
-    expect(spotlight.querySelector('.nostos-badge--success')?.textContent?.trim()).toBe(
-      'Instant download',
-    );
+    expect(spotlight.querySelector('.discover__free')?.textContent?.trim()).toBe('Free');
+    expect(spotlight.querySelector('.nostos-badge')).toBeNull();
     button(spotlight, 'Save to To read').click();
     await settle();
 
@@ -726,10 +729,9 @@ describe('DiscoverComponent', () => {
       'section[aria-labelledby="discover-shelves-heading"]',
     ) as HTMLElement;
     expect(shelves.querySelector('h2')?.textContent?.trim()).toBe('Already waiting for you');
-    expect(shelves.textContent).toContain('Books from your Someday list and unread shelves.');
     const cards = Array.from(shelves.querySelectorAll('.shelf-card'));
     expect(cards.length).toBe(2);
-    expect(cards[0].querySelector('.nostos-badge')?.textContent?.trim()).toBe('Someday');
+    expect(cards[0].querySelector('.shelf-card__origin')?.textContent?.trim()).toBe('Someday');
     expect(cards[0].querySelector('nostos-book-cover img')?.getAttribute('src')).toBe(
       '/api/books/book-1/cover/thumbnail?width=160&v=v2',
     );
@@ -842,5 +844,62 @@ describe('DiscoverComponent', () => {
 
     expect(text()).toContain('Fresh start · exploring outside your shelves');
     expect(text()).not.toContain('Tuned around your library');
+  });
+
+  it('keeps pick metadata on one clean line without Editorial shelf or redundant Ebook labels', async () => {
+    discover.spotlight = pick({
+      key: 'provider:standard:buddenbrooks',
+      title: 'Buddenbrooks',
+      author: 'Thomas Mann',
+      lengthLabel: null,
+      formatLabel: 'Ebook',
+      mediaKind: 'ebook',
+      sourceLabel: 'Standard Ebooks',
+      why: '',
+      isInstantDownload: true,
+      providerId: 'standard',
+      externalId: 'buddenbrooks',
+    });
+    discover.table = [
+      pick({
+        key: 'editorial:stranger',
+        title: 'The Stranger',
+        author: 'Albert Camus',
+        lengthLabel: '~3h · 123 pages',
+        formatLabel: 'Ebook',
+        mediaKind: 'ebook',
+        sourceLabel: 'Editorial shelf',
+      }),
+      pick({
+        key: 'provider:librivox:meditations',
+        title: 'Meditations',
+        author: 'Marcus Aurelius',
+        lengthLabel: '~5h',
+        formatLabel: 'Audiobook',
+        mediaKind: 'audiobook',
+        sourceLabel: 'LibriVox',
+        isInstantDownload: true,
+        providerId: 'librivox',
+        externalId: 'meditations',
+      }),
+    ];
+    await render();
+
+    const spotlight = host().querySelector('.spotlight')!;
+    expect(spotlight.querySelector('.spotlight__meta')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'Free · Standard Ebooks',
+    );
+    expect(spotlight.querySelector('.spotlight__why')).toBeNull();
+
+    const cards = Array.from(host().querySelectorAll('.table-card'));
+    expect(cards[0].querySelector('.table-card__meta')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      '~3h · 123 pages',
+    );
+    expect(cards[0].textContent).not.toContain('Editorial shelf');
+    expect(cards[0].textContent).not.toContain('Ebook');
+
+    expect(cards[1].querySelector('.table-card__meta')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      '~5h · Free audiobook · LibriVox',
+    );
   });
 });

@@ -295,30 +295,6 @@
   align-items: flex-start;
 }
 
-.spotlight__kicker {
-  margin: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.15rem 0.45rem;
-  line-height: 1.4;
-}
-
-.spotlight__start {
-  color: var(--color-brand-accent);
-  font-size: 0.69rem;
-  font-weight: var(--fw-semibold);
-  letter-spacing: 0.08em;
-  line-height: 1.3;
-  text-transform: uppercase;
-}
-
-.spotlight__dot {
-  color: var(--color-text-light);
-  font-size: var(--text-xs);
-  line-height: 1.3;
-}
-
 .spotlight__signal {
   margin: 0;
   color: var(--color-text-muted);
@@ -328,7 +304,7 @@
 }
 
 .spotlight__title {
-  margin: 0.45rem 0 0;
+  margin: 0;
   color: var(--color-text-main);
   font-family: var(--font-reading);
   font-size: clamp(1.45rem, 2.4vw, 1.9rem);
@@ -338,8 +314,12 @@
   overflow-wrap: anywhere;
 }
 
+.spotlight__signal + .spotlight__title {
+  margin-top: 0.35rem;
+}
+
 .spotlight__byline {
-  margin: 0.35rem 0 0;
+  margin: 0.3rem 0 0;
   color: var(--color-text-muted);
   font-size: var(--text-md);
   line-height: 1.4;
@@ -347,14 +327,19 @@
 }
 
 .spotlight__meta {
-  margin: 0.55rem 0 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem 0.65rem;
+  margin: 0.5rem 0 0;
   color: var(--color-text-light);
   font-size: var(--text-xs);
-  line-height: 1.5;
+  line-height: 1.45;
+}
+
+.discover__free {
+  color: var(--color-brand-accent);
+  font-weight: var(--fw-medium);
+}
+
+.discover__meta-sep {
+  color: var(--color-text-light);
 }
 
 .spotlight__why {
@@ -397,13 +382,6 @@
   font-weight: var(--fw-medium);
   line-height: 1.3;
   letter-spacing: -0.005em;
-}
-
-.discover__section-sub {
-  margin: 0;
-  color: var(--color-text-light);
-  font-size: var(--text-sm);
-  line-height: 1.5;
 }
 
 .table-grid {
@@ -512,10 +490,6 @@
 
 .table-card__meta {
   margin: 0.3rem 0 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.35rem 0.55rem;
   color: var(--color-text-light);
   font-size: var(--text-xs);
   line-height: 1.45;
@@ -536,8 +510,7 @@
 
 .table-card__actions {
   margin-top: auto;
-  padding-top: 0.65rem;
-  border-top: 1px solid var(--border-light);
+  padding-top: 0.7rem;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -582,7 +555,15 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 0.2rem;
+  gap: 0.15rem;
+}
+
+.shelf-card__origin {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.69rem;
+  font-weight: var(--fw-medium);
+  line-height: 1.35;
 }
 
 .shelf-card__title {
@@ -618,8 +599,7 @@
   align-items: center;
   gap: 0.4rem;
   margin-top: auto;
-  padding-top: 0.65rem;
-  border-top: 1px solid var(--border-light);
+  padding-top: 0.7rem;
 }
 
 /* ------------------------------------------------------------ responsive */

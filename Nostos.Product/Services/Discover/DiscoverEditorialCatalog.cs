@@ -28,7 +28,7 @@ public sealed record EditorialBook(
 /// </summary>
 public static class DiscoverEditorialCatalog
 {
-    private const string Shelf = "Editorial shelf";
+    private const string Shelf = "";
 
     public static IReadOnlyList<EditorialBook> Books { get; } =
     [

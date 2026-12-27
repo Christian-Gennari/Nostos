@@ -50,7 +50,7 @@ public sealed class DiscoverEndpointTests : IClassFixture<LibraryEndpointFactory
         body.Spotlight.Should().NotBeNull();
         body.Spotlight!.RecommendedBy.Should().Be("Discover · Fresh start");
         body.Spotlight.IsInstantDownload.Should().BeFalse();
-        body.Spotlight.SourceLabel.Should().Be("Editorial shelf");
+        body.Spotlight.SourceLabel.Should().BeEmpty();
         body.Table.Should().HaveCount(6);
         body.Table.Should().OnlyContain(p => p.RecommendedBy == "Discover · Fresh start");
         body.WaitingOnShelves.Should().BeEmpty();
@@ -787,7 +787,7 @@ public sealed class DiscoverEndpointTests : IClassFixture<LibraryEndpointFactory
 
         var editorialPick = picks.Should()
             .ContainSingle(p => p.Key == "editorial:piranesi").Subject;
-        editorialPick.SourceLabel.Should().Be("Editorial shelf");
+        editorialPick.SourceLabel.Should().BeEmpty();
         editorialPick.Signal.Should().Be("Because you loved Jonathan Strange & Mr Norrell");
 
         var providerPick = picks.Should()
@@ -875,7 +875,7 @@ public sealed class DiscoverEndpointTests : IClassFixture<LibraryEndpointFactory
         body.Spotlight.Should().NotBeNull();
         body.Spotlight!.IsInstantDownload.Should().BeFalse(
             "curated picks win Spotlight when both editorial and bare provider picks exist");
-        body.Spotlight.SourceLabel.Should().Be("Editorial shelf");
+        body.Spotlight.SourceLabel.Should().BeEmpty();
 
         var table = body.Table;
         table.Should().Contain(p => p.Key == "provider:gutenberg:g1");
@@ -883,7 +883,7 @@ public sealed class DiscoverEndpointTests : IClassFixture<LibraryEndpointFactory
         table.Should().Contain(p => p.Key == "provider:gutenberg:g3");
         table.Where(p => p.IsInstantDownload).Should().HaveCount(3);
         table.Where(p => p.IsInstantDownload).Should().OnlyContain(
-            p => p.Why == "A free copy from Project Gutenberg, ready to add when you are.");
+            p => string.IsNullOrEmpty(p.Why));
         table.Should().Contain(p => !p.IsInstantDownload);
 
         var update = await client.PutAsJsonAsync(
