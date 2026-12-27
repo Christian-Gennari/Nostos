@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Net;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Nostos.Backend.Providers.Contracts;
 
@@ -153,7 +155,7 @@ internal static class StandardEbooksCatalog
                 Identifier: identifier,
                 Title: title,
                 Author: authors.Count == 0 ? null : string.Join(", ", authors),
-                Description: Value(entry, Atom + "summary"),
+                Description: ParseDescription(entry),
                 Language: NormalizeLanguage(DcValue(entry, "language")),
                 Publisher: DcValue(entry, "publisher"),
                 PublishedDate: Value(entry, Atom + "published") ?? DcValue(entry, "issued"),
@@ -330,6 +332,47 @@ internal static class StandardEbooksCatalog
         {
             return value;
         }
+    }
+
+    private static readonly Regex BlockHtmlTagPattern = new(
+        @"</?(?:p|div|br|li|blockquote|h[1-6])\b[^>]*>",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex AnyHtmlTagPattern = new(
+        @"<[^>]*>",
+        RegexOptions.Compiled);
+
+    private static string? ParseDescription(XElement entry)
+    {
+        var summary = Value(entry, Atom + "summary");
+        if (summary is not null)
+            return summary;
+
+        var content = entry.Element(Atom + "content");
+        if (content is null)
+            return null;
+
+        var raw = content.HasElements
+            ? string.Join(" ", content.DescendantNodes().OfType<XText>().Select(node => node.Value))
+            : content.Value;
+
+        return CleanHtmlDescription(raw);
+    }
+
+    private static string? CleanHtmlDescription(string? html)
+    {
+        if (string.IsNullOrWhiteSpace(html))
+            return null;
+
+        var withBlockSpaces = BlockHtmlTagPattern.Replace(html, " ");
+        var withoutTags = AnyHtmlTagPattern.Replace(withBlockSpaces, string.Empty);
+        var decoded = WebUtility.HtmlDecode(withoutTags);
+        var collapsed = string.Join(' ', decoded.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+        if (collapsed.Length == 0)
+            return null;
+
+        return collapsed.Length <= 1200 ? collapsed : collapsed[..1200].TrimEnd() + "…";
     }
 
     private static string? Value(XElement element, XName name) =>

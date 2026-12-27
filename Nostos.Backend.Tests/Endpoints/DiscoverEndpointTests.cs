@@ -898,6 +898,286 @@ public sealed class DiscoverEndpointTests : IClassFixture<LibraryEndpointFactory
         instantOnly.Table.Should().OnlyContain(p => p.IsInstantDownload);
     }
 
+    [Fact]
+    public async Task Short_mood_excludes_long_provider_novels_and_keeps_short_collections()
+    {
+        await _factory.ResetStateAsync();
+        await SeedBookAsync(
+            "The Magic Mountain",
+            "Thomas Mann",
+            favorite: true,
+            rating: 5,
+            finished: true);
+
+        var standardEbooks = new FakeProvider(
+            "standard-ebooks",
+            "Standard Ebooks",
+            ProviderCapabilities.EbookAcquisition,
+            [
+                ProviderBook(
+                    "standard-ebooks",
+                    "thomas-mann~buddenbrooks",
+                    ProviderMediaKind.Ebook,
+                    "Buddenbrooks",
+                    "Thomas Mann",
+                    categories: "Germany--Fiction, Domestic fiction, Families--Fiction, Fiction",
+                    description: "A sweeping multi-generational novel following four generations of a merchant family."),
+                ProviderBook(
+                    "standard-ebooks",
+                    "thomas-mann~short-fiction",
+                    ProviderMediaKind.Ebook,
+                    "Short Fiction",
+                    "Thomas Mann",
+                    categories: "Fiction, Shorts",
+                    description: "A collection of Thomas Mann's shorter fiction and novellas."),
+                ProviderBook(
+                    "standard-ebooks",
+                    "short-novella",
+                    ProviderMediaKind.Ebook,
+                    "A Brief Novella",
+                    "Stefan Zweig",
+                    pageCount: 120,
+                    description: "A taut novella set on an ocean liner."),
+                ProviderBook(
+                    "standard-ebooks",
+                    "massive-epic",
+                    ProviderMediaKind.Ebook,
+                    "A Massive Epic",
+                    "Leo Tolstoy",
+                    pageCount: 750,
+                    categories: "Shorts",
+                    description: "Explicit page counts above 250 must be rejected even if tagged Shorts."),
+            ]);
+
+        var librivox = new FakeProvider(
+            "librivox",
+            "LibriVox",
+            ProviderCapabilities.AudiobookAcquisition,
+            [
+                ProviderBook(
+                    "librivox",
+                    "brief-audio",
+                    ProviderMediaKind.Audiobook,
+                    "Brief Stories",
+                    "Anton Chekhov",
+                    duration: "02:15:00",
+                    description: "Three concise stories read aloud."),
+                ProviderBook(
+                    "librivox",
+                    "long-audio",
+                    ProviderMediaKind.Audiobook,
+                    "The Wind in the Willows",
+                    "Kenneth Grahame",
+                    duration: "07:12:00",
+                    description: "A full-length pastoral classic."),
+                ProviderBook(
+                    "librivox",
+                    "epic-audio",
+                    ProviderMediaKind.Audiobook,
+                    "War and Peace",
+                    "Leo Tolstoy",
+                    duration: "61:05:00",
+                    description: "An unabridged recording exceeding 24 hours."),
+            ]);
+
+        await using var app = CreateApp(standardEbooks, librivox);
+        using var client = app.CreateClient();
+
+        // Mixed editorial + provider response (the exact user-reported scenario).
+        var mixed = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?mood=short&seed=0"))!;
+        var mixedPicks = new[] { mixed.Spotlight! }.Concat(mixed.Table).ToList();
+        mixedPicks.Should().NotContain(p => p.Title == "Buddenbrooks");
+        mixedPicks.Should().NotContain(p => p.Title == "A Massive Epic");
+        mixedPicks.Should().NotContain(p => p.Title == "The Wind in the Willows");
+        mixedPicks.Should().NotContain(p => p.Title == "War and Peace");
+        mixedPicks.Should().Contain(p => p.Key == "provider:standard-ebooks:thomas-mann~short-fiction");
+
+        // Instant-only short mood confirms every short provider item is accepted and all long ones are filtered.
+        var update = await client.PutAsJsonAsync(
+            "/api/discover/preferences",
+            new UpdateDiscoverPreferencesDto(InstantOnly: true));
+        update.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var instant = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?mood=short&seed=0"))!;
+        var instantKeys = new[] { instant.Spotlight! }.Concat(instant.Table).Select(p => p.Key).ToList();
+        instantKeys.Should().BeEquivalentTo([
+            "provider:standard-ebooks:thomas-mann~short-fiction",
+            "provider:standard-ebooks:short-novella",
+            "provider:librivox:brief-audio",
+        ]);
+    }
+
+    [Fact]
+    public async Task Audio_length_formats_durations_over_24_hours()
+    {
+        await _factory.ResetStateAsync();
+        var librivox = new FakeProvider(
+            "librivox",
+            "LibriVox",
+            ProviderCapabilities.AudiobookAcquisition,
+            [
+                ProviderBook(
+                    "librivox",
+                    "long-recording",
+                    ProviderMediaKind.Audiobook,
+                    "Les Miserables",
+                    "Victor Hugo",
+                    duration: "25:10:00",
+                    description: "An unabridged LibriVox recording."),
+            ]);
+
+        await using var app = CreateApp(librivox);
+        using var client = app.CreateClient();
+
+        var update = await client.PutAsJsonAsync(
+            "/api/discover/preferences",
+            new UpdateDiscoverPreferencesDto(InstantOnly: true));
+        update.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var body = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?mood=audio&seed=0"))!;
+        body.Spotlight.Should().NotBeNull();
+        body.Spotlight!.Key.Should().Be("provider:librivox:long-recording");
+        body.Spotlight.LengthLabel.Should().Be("25h 10m audio");
+    }
+
+    [Fact]
+    public async Task Short_mood_with_instant_only_reserves_curated_query_when_library_author_only_has_long_novels()
+    {
+        await _factory.ResetStateAsync();
+        await SeedBookAsync(
+            "The Magic Mountain",
+            "Thomas Mann",
+            favorite: true,
+            rating: 5,
+            finished: true);
+
+        var provider = new FakeProvider(
+            "standard-ebooks",
+            "Standard Ebooks",
+            ProviderCapabilities.EbookAcquisition,
+            query => query.Query.Contains("Thomas Mann", StringComparison.OrdinalIgnoreCase)
+                ? [
+                    ProviderBook(
+                        "standard-ebooks",
+                        "thomas-mann~buddenbrooks",
+                        ProviderMediaKind.Ebook,
+                        "Buddenbrooks",
+                        "Thomas Mann",
+                        categories: "Germany--Fiction, Domestic fiction, Fiction"),
+                ]
+                : [
+                    ProviderBook(
+                        "standard-ebooks",
+                        "franz-kafka~the-metamorphosis",
+                        ProviderMediaKind.Ebook,
+                        "The Metamorphosis",
+                        "Franz Kafka",
+                        categories: "Fiction, Shorts",
+                        description: "Gregor Samsa wakes to find himself transformed into a monstrous insect."),
+                ]);
+
+        await using var app = CreateApp(provider);
+        using var client = app.CreateClient();
+
+        var update = await client.PutAsJsonAsync(
+            "/api/discover/preferences",
+            new UpdateDiscoverPreferencesDto(InstantOnly: true));
+        update.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var body = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?mood=short&seed=0"))!;
+        provider.RecordedQueries.Should().Contain(q => q.Contains("Thomas Mann", StringComparison.OrdinalIgnoreCase));
+        provider.RecordedQueries.Should().Contain(q => !q.Contains("Thomas Mann", StringComparison.OrdinalIgnoreCase));
+
+        var picks = new[] { body.Spotlight! }.Concat(body.Table).ToList();
+        picks.Should().NotContain(p => p.Title == "Buddenbrooks");
+        picks.Should().ContainSingle(p => p.Key == "provider:standard-ebooks:franz-kafka~the-metamorphosis");
+    }
+
+    [Fact]
+    public async Task Essays_mood_filters_provider_items_to_nonfiction_and_excludes_novels()
+    {
+        await _factory.ResetStateAsync();
+        var provider = new FakeProvider(
+            "standard-ebooks",
+            "Standard Ebooks",
+            ProviderCapabilities.EbookAcquisition,
+            [
+                ProviderBook(
+                    "standard-ebooks",
+                    "thomas-mann~buddenbrooks",
+                    ProviderMediaKind.Ebook,
+                    "Buddenbrooks",
+                    "Thomas Mann",
+                    categories: "Germany--Fiction, Domestic fiction, Fiction"),
+                ProviderBook(
+                    "standard-ebooks",
+                    "philosophical-novel",
+                    ProviderMediaKind.Ebook,
+                    "The Brothers Karamazov",
+                    "Fyodor Dostoevsky",
+                    categories: "Philosophy--Fiction, Fiction"),
+                ProviderBook(
+                    "standard-ebooks",
+                    "michel-de-montaigne~essays",
+                    ProviderMediaKind.Ebook,
+                    "Essays",
+                    "Michel de Montaigne",
+                    categories: "Essays, Nonfiction, Philosophy",
+                    description: "Candid, wide-ranging reflections on human nature."),
+            ]);
+
+        await using var app = CreateApp(provider);
+        using var client = app.CreateClient();
+
+        var update = await client.PutAsJsonAsync(
+            "/api/discover/preferences",
+            new UpdateDiscoverPreferencesDto(InstantOnly: true));
+        update.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var body = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?mood=essays&seed=0"))!;
+        var keys = new[] { body.Spotlight! }.Concat(body.Table).Select(p => p.Key).ToList();
+        keys.Should().Equal("provider:standard-ebooks:michel-de-montaigne~essays");
+    }
+
+    [Fact]
+    public async Task Atmospheric_mood_filters_provider_items_to_atmospheric_genres()
+    {
+        await _factory.ResetStateAsync();
+        var provider = new FakeProvider(
+            "standard-ebooks",
+            "Standard Ebooks",
+            ProviderCapabilities.EbookAcquisition,
+            [
+                ProviderBook(
+                    "standard-ebooks",
+                    "thomas-mann~buddenbrooks",
+                    ProviderMediaKind.Ebook,
+                    "Buddenbrooks",
+                    "Thomas Mann",
+                    categories: "Germany--Fiction, Domestic fiction, Fiction"),
+                ProviderBook(
+                    "standard-ebooks",
+                    "henry-james~the-turn-of-the-screw",
+                    ProviderMediaKind.Ebook,
+                    "The Turn of the Screw",
+                    "Henry James",
+                    categories: "Gothic fiction, Ghost stories, Horror tales",
+                    description: "A governess at an isolated country estate grows convinced the children are haunted."),
+            ]);
+
+        await using var app = CreateApp(provider);
+        using var client = app.CreateClient();
+
+        var update = await client.PutAsJsonAsync(
+            "/api/discover/preferences",
+            new UpdateDiscoverPreferencesDto(InstantOnly: true));
+        update.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var body = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?mood=atmospheric&seed=0"))!;
+        var keys = new[] { body.Spotlight! }.Concat(body.Table).Select(p => p.Key).ToList();
+        keys.Should().Equal("provider:standard-ebooks:henry-james~the-turn-of-the-screw");
+    }
+
     // ------------------------------------------------------------------
     // Host and provider helpers
     // ------------------------------------------------------------------
@@ -979,7 +1259,9 @@ public sealed class DiscoverEndpointTests : IClassFixture<LibraryEndpointFactory
         int? pageCount = null,
         string? publishedDate = null,
         bool withCover = false,
-        string? description = null) =>
+        string? description = null,
+        string? categories = null,
+        string? subtitle = null) =>
         new(
             ProviderId: providerId,
             ExternalId: externalId,
@@ -987,7 +1269,9 @@ public sealed class DiscoverEndpointTests : IClassFixture<LibraryEndpointFactory
             Metadata: new ProviderMetadata(
                 Title: title,
                 Author: author,
+                Subtitle: subtitle,
                 Description: description,
+                Categories: categories,
                 PublishedDate: publishedDate,
                 Duration: duration,
                 PageCount: pageCount),
@@ -1002,18 +1286,28 @@ public sealed class DiscoverEndpointTests : IClassFixture<LibraryEndpointFactory
         IProviderAcquisitionPlanner,
         IProviderDownloadPolicy
     {
-        private readonly IReadOnlyList<ProviderItem> _items;
+        private readonly Func<ProviderSearchQuery, IReadOnlyList<ProviderItem>> _handler;
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> _recordedQueries = new();
 
         public FakeProvider(
             string id,
             string displayName,
             ProviderCapabilities acquisition,
             IReadOnlyList<ProviderItem> items)
+            : this(id, displayName, acquisition, _ => items)
+        {
+        }
+
+        public FakeProvider(
+            string id,
+            string displayName,
+            ProviderCapabilities acquisition,
+            Func<ProviderSearchQuery, IReadOnlyList<ProviderItem>> handler)
         {
             Id = id;
             DisplayName = displayName;
             Capabilities = ProviderCapabilities.Search | acquisition;
-            _items = items;
+            _handler = handler;
         }
 
         public string Id { get; }
@@ -1025,10 +1319,14 @@ public sealed class DiscoverEndpointTests : IClassFixture<LibraryEndpointFactory
         public long MaxBytesPerPart => 1;
         public long MaxTotalBytes => 1;
         public int MaxParts => 1;
+        public IReadOnlyList<string> RecordedQueries => _recordedQueries.ToArray();
 
         public Task<ProviderSearchPage> SearchAsync(
-            ProviderSearchQuery query, CancellationToken ct) =>
-            Task.FromResult(new ProviderSearchPage(_items));
+            ProviderSearchQuery query, CancellationToken ct)
+        {
+            _recordedQueries.Enqueue(query.Query);
+            return Task.FromResult(new ProviderSearchPage(_handler(query)));
+        }
 
         public Task<ProviderAcquisitionPlan?> PlanAcquisitionAsync(
             ProviderAcquisitionRequest request, CancellationToken ct) =>
