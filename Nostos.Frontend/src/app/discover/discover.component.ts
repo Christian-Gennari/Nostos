@@ -29,7 +29,6 @@ import { ImportService } from '../core/services/import.service';
 import { ProvidersService } from '../core/services/providers.service';
 import { ReadingListService } from '../core/services/reading-list.service';
 import { ToastService } from '../core/services/toast.service';
-import { BadgeComponent } from '../ui/badge/badge.component';
 import { BookCoverComponent, type BookCoverFormat } from '../ui/book-cover/book-cover.component';
 import { ButtonComponent } from '../ui/button/button.component';
 import { ChipComponent } from '../ui/chip/chip.component';
@@ -61,9 +60,18 @@ const DEFAULT_PREFERENCES = {
   includeAudio: true,
 } as const;
 
+const INTERNAL_SOURCE_LABEL = 'editorial shelf';
+
 interface PickOverride {
   entryId: string;
   tier: 'next' | 'someday';
+}
+
+export interface PickMeta {
+  leading: string;
+  freeLabel: string | null;
+  trailing: string;
+  hasAny: boolean;
 }
 
 /**
@@ -80,7 +88,6 @@ interface PickOverride {
   imports: [
     NgTemplateOutlet,
     RouterLink,
-    BadgeComponent,
     BookCoverComponent,
     ButtonComponent,
     ChipComponent,
@@ -146,7 +153,7 @@ export class DiscoverComponent implements OnInit {
     if (this.preferences()?.useLibrary === false || (res !== null && !res.usingLibrarySignals)) {
       return 'Fresh start · exploring outside your shelves';
     }
-    return 'Tuned around your library';
+    return null;
   });
 
   readonly toReadCount = computed(() =>
@@ -339,16 +346,24 @@ export class DiscoverComponent implements OnInit {
     return this.queuedKeys().has(key);
   }
 
-  metaLine(pick: DiscoverPick): string {
-    return [pick.lengthLabel, pick.formatLabel, pick.sourceLabel]
-      .filter((part): part is string => !!part)
-      .join(' · ');
-  }
-
-  tableMeta(pick: DiscoverPick): string {
-    return [pick.lengthLabel, pick.sourceLabel]
-      .filter((part): part is string => !!part)
-      .join(' · ');
+  pickMeta(pick: DiscoverPick): PickMeta {
+    const length = pick.lengthLabel?.trim() || null;
+    const isAudio = pick.mediaKind.toLowerCase() === 'audiobook';
+    const audioLabel =
+      !pick.isInstantDownload && isAudio && !length?.toLowerCase().includes('audio')
+        ? 'Audiobook'
+        : null;
+    const leading = [length, audioLabel].filter((part): part is string => !!part).join(' · ');
+    const freeLabel = pick.isInstantDownload ? (isAudio ? 'Free audiobook' : 'Free') : null;
+    const rawSource = pick.sourceLabel?.trim() || '';
+    const trailing =
+      rawSource && rawSource.toLowerCase() !== INTERNAL_SOURCE_LABEL ? rawSource : '';
+    return {
+      leading,
+      freeLabel,
+      trailing,
+      hasAny: !!(leading || freeLabel || trailing),
+    };
   }
 
   shelfCover(item: DiscoverShelfPick): string | null {

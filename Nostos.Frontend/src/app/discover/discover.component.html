@@ -371,24 +371,36 @@
             />
 
             <div class="spotlight__body">
-              <p class="spotlight__kicker">
-                <span class="spotlight__start">Start here</span>
-                @if (pick.signal) {
-                  <span class="spotlight__dot" aria-hidden="true">·</span>
-                  <span class="spotlight__signal">{{ pick.signal }}</span>
-                }
-              </p>
+              @if (pick.signal) {
+                <p class="spotlight__signal">{{ pick.signal }}</p>
+              }
               <h2 id="discover-spotlight-title" class="spotlight__title">{{ pick.title }}</h2>
               @if (pick.author) {
                 <p class="spotlight__byline">{{ pick.author }}</p>
               }
-              <p class="spotlight__meta">
-                <span>{{ metaLine(pick) }}</span>
-                @if (pick.isInstantDownload) {
-                  <span appBadge tone="success">Instant download</span>
-                }
-              </p>
-              <p class="spotlight__why">{{ pick.why }}</p>
+              @let spotMeta = pickMeta(pick);
+              @if (spotMeta.hasAny) {
+                <p class="spotlight__meta">
+                  @if (spotMeta.leading) {
+                    <span>{{ spotMeta.leading }}</span>
+                  }
+                  @if (spotMeta.freeLabel) {
+                    @if (spotMeta.leading) {
+                      <span class="discover__meta-sep" aria-hidden="true"> · </span>
+                    }
+                    <span class="discover__free">{{ spotMeta.freeLabel }}</span>
+                  }
+                  @if (spotMeta.trailing) {
+                    @if (spotMeta.leading || spotMeta.freeLabel) {
+                      <span class="discover__meta-sep" aria-hidden="true"> · </span>
+                    }
+                    <span>{{ spotMeta.trailing }}</span>
+                  }
+                </p>
+              }
+              @if (pick.why) {
+                <p class="spotlight__why">{{ pick.why }}</p>
+              }
               <div class="spotlight__actions">
                 <ng-container
                   [ngTemplateOutlet]="pickActions"
@@ -428,20 +440,38 @@
                       decorative
                     />
                     <div class="table-card__heading">
-                      <p class="table-card__signal" [title]="item.signal">{{ item.signal }}</p>
+                      @if (item.signal) {
+                        <p class="table-card__signal" [title]="item.signal">{{ item.signal }}</p>
+                      }
                       <h3 class="table-card__title">{{ item.title }}</h3>
                       @if (item.author) {
                         <p class="table-card__author">{{ item.author }}</p>
                       }
                     </div>
                   </div>
-                  <p class="table-card__meta">
-                    <span>{{ tableMeta(item) }}</span>
-                    @if (item.isInstantDownload) {
-                      <span appBadge tone="success">Instant download</span>
-                    }
-                  </p>
-                  <p class="table-card__why">{{ item.why }}</p>
+                  @let itemMeta = pickMeta(item);
+                  @if (itemMeta.hasAny) {
+                    <p class="table-card__meta">
+                      @if (itemMeta.leading) {
+                        <span>{{ itemMeta.leading }}</span>
+                      }
+                      @if (itemMeta.freeLabel) {
+                        @if (itemMeta.leading) {
+                          <span class="discover__meta-sep" aria-hidden="true"> · </span>
+                        }
+                        <span class="discover__free">{{ itemMeta.freeLabel }}</span>
+                      }
+                      @if (itemMeta.trailing) {
+                        @if (itemMeta.leading || itemMeta.freeLabel) {
+                          <span class="discover__meta-sep" aria-hidden="true"> · </span>
+                        }
+                        <span>{{ itemMeta.trailing }}</span>
+                      }
+                    </p>
+                  }
+                  @if (item.why) {
+                    <p class="table-card__why">{{ item.why }}</p>
+                  }
                   <div class="table-card__actions">
                     <ng-container
                       [ngTemplateOutlet]="pickActions"
@@ -459,7 +489,6 @@
         <section class="discover__section" aria-labelledby="discover-shelves-heading">
           <div class="discover__section-head">
             <h2 id="discover-shelves-heading">Already waiting for you</h2>
-            <p class="discover__section-sub">Books from your Someday list and unread shelves.</p>
           </div>
           <ul class="shelf-grid">
             @for (item of waitingOnShelves(); track shelfKey(item)) {
@@ -474,14 +503,18 @@
                     decorative
                   />
                   <div class="shelf-card__heading">
-                    <span appBadge tone="neutral">{{ item.originLabel }}</span>
+                    @if (item.originLabel) {
+                      <p class="shelf-card__origin">{{ item.originLabel }}</p>
+                    }
                     <h3 class="shelf-card__title">{{ item.title }}</h3>
                     @if (item.author) {
                       <p class="shelf-card__author">{{ item.author }}</p>
                     }
                   </div>
                 </div>
-                <p class="shelf-card__why">{{ item.why }}</p>
+                @if (item.why) {
+                  <p class="shelf-card__why">{{ item.why }}</p>
+                }
                 <div class="shelf-card__actions">
                   @if (item.kind === 'reading-list') {
                     <button

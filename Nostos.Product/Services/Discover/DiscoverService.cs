@@ -932,10 +932,7 @@ public sealed class DiscoverService(
                     : $"/api/providers/{Uri.EscapeDataString(item.ProviderId)}/items/{Uri.EscapeDataString(item.ExternalId)}/cover";
                 var signal = query.LibrarySignal ?? FreshProviderSignal(mood, sourceLabel);
                 var description = CleanProviderDescription(item.Metadata.Description);
-                var why = description
-                    ?? (isAudiobook
-                        ? $"A free recording from {sourceLabel}, ready to listen to when you are."
-                        : $"A free copy from {sourceLabel}, ready to add when you are.");
+                var why = description ?? string.Empty;
 
                 candidates.Add(new CandidateSeed(
                     Key: $"provider:{item.ProviderId}:{item.ExternalId}",
