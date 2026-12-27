@@ -443,6 +443,9 @@ public sealed class PortableCompletenessInventoryTests
             ["ProviderPreferenceModel"] = ExcludedEntity(
                 "Local provider enablement choices about which free sources this installation searches; host configuration rather than portable library content."),
 
+            ["DiscoverSettingsModel"] = ExcludedEntity(
+                "Local Discover browsing preferences (which library signals to use, excluded collections, dismissed picks); host/browsing configuration rather than portable library content, same rationale as ProviderPreferenceModel."),
+
             ["AlignmentAnchorModel"] = ExcludedEntity(
                 "Derived audiobook/ebook alignment anchors, bound to exact file revisions and rebuilt on demand by transcription; regeneratable state rather than portable library content."),
 

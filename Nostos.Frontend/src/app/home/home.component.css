@@ -40,9 +40,17 @@
   letter-spacing: -0.015em;
 }
 
-.home__to-read {
+.home__links {
+  display: flex;
+  align-items: center;
   flex: none;
+  gap: 0.25rem;
   margin-inline-start: auto;
+}
+
+.home__to-read,
+.home__discover {
+  flex: none;
 }
 
 .home-loading {
@@ -457,10 +465,11 @@
     pointer-events: none;
   }
 
-  .home__to-read {
+  .home__links {
     grid-column: 3;
     grid-row: 1;
     justify-self: end;
+    gap: 0.15rem;
     margin-inline-start: 0;
   }
 
@@ -543,6 +552,7 @@
   }
 
   .home .home__to-read,
+  .home .home__discover,
   .home .home-notice__retry,
   .home .home-empty__action,
   .home .home-current__continue,

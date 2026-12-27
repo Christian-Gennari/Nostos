@@ -5,8 +5,16 @@
   </a>
 
   <header class="reading-list__header">
-    <h1 id="reading-list-title" class="page-title">{{ toReadLabel }}</h1>
-    <p class="reading-list__summary">{{ summary() }}</p>
+    <div class="reading-list__heading">
+      <div class="reading-list__intro">
+        <h1 id="reading-list-title" class="page-title">{{ toReadLabel }}</h1>
+        <p class="reading-list__summary">{{ summary() }}</p>
+      </div>
+      <a appButton variant="ghost" size="sm" class="reading-list__discover" routerLink="/library/discover">
+        <nostos-icon name="compass" [size]="14" aria-hidden="true"></nostos-icon>
+        <span>Discover</span>
+      </a>
+    </div>
   </header>
 
   <form class="quick-add" (submit)="add($event)" aria-label="Add a book">

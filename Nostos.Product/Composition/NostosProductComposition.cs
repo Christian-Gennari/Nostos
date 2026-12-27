@@ -163,6 +163,7 @@ public static class NostosProductComposition
         services.AddNostosBookTextServices();
         services.AddNostosAlignmentServices();
         services.AddNostosLibraryServices();
+        services.AddNostosDiscoverServices();
         services.AddNostosPortabilityServices();
         services.AddNostosAssistantServices();
         services.AddNostosProviderServices();
@@ -209,6 +210,7 @@ public static class NostosProductComposition
         api.MapNoteProcessingEndpoints();
         api.MapCollectionsEndpoints();
         api.MapReadingListEndpoints();
+        api.MapDiscoverEndpoints();
         api.MapTopicsEndpoints();
         api.MapWritingsEndpoints();
         api.MapTranscriptionEndpoints();

@@ -90,6 +90,10 @@ public class NostosDbContext : DbContext
     // absence means "use the provider's declared default".
     public DbSet<ProviderPreferenceModel> ProviderPreferences => Set<ProviderPreferenceModel>();
 
+    // Discover browsing preferences (one singleton row, like AssistantSettings).
+    // Host-local recommendation settings, never part of a portable archive.
+    public DbSet<DiscoverSettingsModel> DiscoverSettings => Set<DiscoverSettingsModel>();
+
     // Durable operational transfer records for library migration jobs
     // (issue #679). Host-local state — leases, sessions, chunk receipts,
     // export artifacts and storage reservations — explicitly excluded from

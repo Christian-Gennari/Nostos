@@ -16,16 +16,22 @@
       <nostos-icon name="list" [size]="20" aria-hidden="true" />
     </button>
     <h1 class="page-title home__title">{{ greeting() }}</h1>
-    <a
-      appButton
-      variant="secondary"
-      size="sm"
-      class="home__to-read"
-      routerLink="/library/to-read"
-    >
-      <nostos-icon name="bookmark-simple" [size]="15" aria-hidden="true" />
-      <span>{{ toReadLabel }}</span>
-    </a>
+    <div class="home__links">
+      <a appButton variant="ghost" size="sm" class="home__discover" routerLink="/library/discover">
+        <nostos-icon name="compass" [size]="15" aria-hidden="true" />
+        <span>Discover</span>
+      </a>
+      <a
+        appButton
+        variant="secondary"
+        size="sm"
+        class="home__to-read"
+        routerLink="/library/to-read"
+      >
+        <nostos-icon name="bookmark-simple" [size]="15" aria-hidden="true" />
+        <span>{{ toReadLabel }}</span>
+      </a>
+    </div>
   </header>
 
   @if (loadFailed()) {
@@ -204,6 +210,15 @@
         routerLink="/library/to-read"
       >
         {{ toReadLabel }}
+      </a>
+      <a
+        appButton
+        variant="secondary"
+        size="md"
+        class="home-empty__action"
+        routerLink="/library/discover"
+      >
+        Discover
       </a>
     </nostos-empty-state>
   } @else {

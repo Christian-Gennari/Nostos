@@ -27,6 +27,25 @@
   margin-top: -1rem;
 }
 
+.reading-list__heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.reading-list__intro {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.reading-list__discover {
+  flex: none;
+}
+
 .reading-list__summary {
   margin: 0;
   font-size: 0.95rem;

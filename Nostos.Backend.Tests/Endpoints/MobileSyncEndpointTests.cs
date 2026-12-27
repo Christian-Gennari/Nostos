@@ -112,7 +112,8 @@ public sealed class MobileSyncEndpointTests : IClassFixture<LibraryEndpointFacto
                 "library", "collections", "account", "audiobooks", "capture", "reading_list",
                 "assistant", "book_edit", "book_delete", "cover_write", "collections_write",
                 "editions_write", "topics_write", "topic_kinds_write", "reading_list_link",
-                "assistant_voice", "read_aloud", "read_along", "writings", "isbn_lookup");
+                "assistant_voice", "read_aloud", "read_along", "writings", "isbn_lookup",
+                "discover");
     }
 
     [Fact]
