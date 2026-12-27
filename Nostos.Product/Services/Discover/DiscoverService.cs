@@ -44,8 +44,59 @@ public sealed class DiscoverService(
     private const int PreferredSentenceMinLength = 35;
     private const int PreferredSentenceMaxLength = 135;
     private const int ProviderDescriptionExcerptLength = 125;
+    private const int MaxShortPageCount = 250;
+
+    private static readonly TimeSpan MaxShortAudioDuration = TimeSpan.FromHours(5);
 
     private static readonly string[] CanonicalMoods = ["short", "atmospheric", "essays", "audio"];
+
+    private static readonly string[] ShortCategoryPhrases =
+    [
+        "shorts", "short stories", "short story", "short fiction", "novella", "novellas",
+        "novelette", "novelettes", "poetry", "poems", "poem", "verse", "fables",
+        "fairy tales", "folk tales", "ghost stories", "tales", "one act",
+        "plays", "drama", "aphorisms", "sketches",
+    ];
+
+    private static readonly string[] ShortTitlePhrases =
+    [
+        "short stories", "short fiction", "novella", "novellas", "poems", "poetry",
+        "fables", "fairy tales", "tales",
+    ];
+
+    private static readonly string[] LongFormRejectPhrases =
+    [
+        "omnibus", "trilogy", "saga", "chronicles", "collected novels", "complete novels",
+    ];
+
+    private static readonly string[] EssayCategoryPhrases =
+    [
+        "essay", "essays", "nonfiction", "non fiction", "philosophy", "philosophical",
+        "letters", "correspondence", "criticism", "literary criticism", "memoir", "memoirs",
+        "autobiography", "biography", "diaries", "diary", "journal", "journals",
+        "natural history", "nature writing", "reflections", "meditations", "aphorisms",
+        "lectures", "treatise", "treatises", "speeches", "discourses", "ethics",
+        "political science", "sociology", "psychology", "economics", "history", "science",
+        "travel",
+    ];
+
+    private static readonly string[] EssayTitlePhrases =
+    [
+        "essay", "essays", "letters", "correspondence", "meditations", "reflections",
+        "treatise", "treatises", "lectures", "discourses", "memoir", "memoirs",
+        "autobiography", "diary", "diaries", "aphorisms", "criticism",
+    ];
+
+    private static readonly string[] AtmosphericPhrases =
+    [
+        "gothic", "gothic fiction", "ghost", "ghosts", "ghost stories", "supernatural",
+        "horror", "horror tales", "mystery", "mysteries", "detective", "uncanny", "eerie",
+        "haunted", "weird", "sea stories", "maritime", "nature", "wilderness", "forest",
+        "winter", "night", "nocturnal", "solitude", "melancholy", "dream", "surreal",
+        "mythology", "folklore", "fairy tales", "poetry", "pastoral", "atmospheric",
+        "labyrinth", "moors", "island", "voyages", "vampires", "occult", "macabre",
+        "psychological fiction", "suspense",
+    ];
 
     private static readonly HashSet<string> DanglingExcerptWords = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -686,10 +737,14 @@ public sealed class DiscoverService(
     {
         var queries = new List<ProviderQuery>(2);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // When a specific mood is selected, keep at most one slot for library
+        // signals and reserve the second slot for a mood-curated query so strict
+        // mood filtering still surfaces instant-download matches.
+        var libraryLimit = mood == "all" ? 2 : 1;
 
         void AddLibraryQuery(string? query, double score, string? signal, string? sourceKey)
         {
-            if (queries.Count >= 2 || string.IsNullOrWhiteSpace(query))
+            if (queries.Count >= libraryLimit || string.IsNullOrWhiteSpace(query))
                 return;
             var trimmed = query.Trim();
             if (trimmed.Length < 2 || !seen.Add(trimmed))
@@ -852,14 +907,14 @@ public sealed class DiscoverService(
                     continue;
                 if (item.MediaKind == ProviderMediaKind.Audiobook && !includeAudio)
                     continue;
-                if (mood == "audio" && item.MediaKind != ProviderMediaKind.Audiobook)
-                    continue;
 
                 var title = item.Metadata.Title?.Trim();
                 var externalId = item.ExternalId;
                 if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(externalId))
                     continue;
                 if (IsNoisyProviderTitle(title, item.Metadata.Subtitle))
+                    continue;
+                if (!MatchesProviderMood(item, mood))
                     continue;
 
                 var sourceLabel = names.TryGetValue(item.ProviderId, out var displayName)
@@ -897,7 +952,7 @@ public sealed class DiscoverService(
                     Score: query.Score,
                     Themes: [],
                     SourceKey: query.SourceKey,
-                    Moods: mood == "audio" ? ["audio"] : [],
+                    Moods: mood == "all" ? [] : [mood],
                     HasRealDescription: description is not null));
             }
 
@@ -910,11 +965,104 @@ public sealed class DiscoverService(
             callerToken.ThrowIfCancellationRequested();
             return [];
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Discover provider query {Query} failed.", query.Query);
             return [];
         }
+    }
+
+    private static bool MatchesProviderMood(ProviderItem item, string mood) => mood switch
+    {
+        "all" => true,
+        "audio" => item.MediaKind == ProviderMediaKind.Audiobook,
+        "short" => MatchesShortMood(item),
+        "essays" => MatchesEssaysMood(item),
+        "atmospheric" => MatchesAtmosphericMood(item),
+        _ => true,
+    };
+
+    private static bool MatchesShortMood(ProviderItem item)
+    {
+        var metadata = item.Metadata;
+        if (metadata.PageCount is > 0)
+            return metadata.PageCount <= MaxShortPageCount;
+
+        if (TryParseDuration(metadata.Duration, out var duration))
+            return duration <= MaxShortAudioDuration;
+
+        var titleText = NormalizeText(
+            string.IsNullOrWhiteSpace(metadata.Subtitle)
+                ? metadata.Title
+                : $"{metadata.Title} {metadata.Subtitle}");
+        if (MatchesAnyPhrase(titleText, LongFormRejectPhrases))
+            return false;
+
+        foreach (var category in SplitTags(metadata.Categories))
+        {
+            var normalizedCategory = NormalizeText(category);
+            if (MatchesAnyPhrase(normalizedCategory, ShortCategoryPhrases))
+                return true;
+        }
+
+        return MatchesAnyPhrase(titleText, ShortTitlePhrases);
+    }
+
+    private static bool MatchesEssaysMood(ProviderItem item)
+    {
+        var metadata = item.Metadata;
+        foreach (var category in SplitTags(metadata.Categories))
+        {
+            var normalizedCategory = NormalizeText(category);
+            if (normalizedCategory.Length == 0)
+                continue;
+            // LCSH tags like "Philosophy--Fiction" or "Domestic fiction" belong
+            // to novels, not essays/nonfiction, unless explicitly nonfiction.
+            if (MatchesPhrase(normalizedCategory, "fiction")
+                && !MatchesPhrase(normalizedCategory, "nonfiction")
+                && !MatchesPhrase(normalizedCategory, "non fiction"))
+            {
+                continue;
+            }
+
+            if (MatchesAnyPhrase(normalizedCategory, EssayCategoryPhrases))
+                return true;
+        }
+
+        var titleText = NormalizeText(
+            string.IsNullOrWhiteSpace(metadata.Subtitle)
+                ? metadata.Title
+                : $"{metadata.Title} {metadata.Subtitle}");
+        return MatchesAnyPhrase(titleText, EssayTitlePhrases);
+    }
+
+    private static bool MatchesAtmosphericMood(ProviderItem item)
+    {
+        var metadata = item.Metadata;
+        foreach (var category in SplitTags(metadata.Categories))
+        {
+            var normalizedCategory = NormalizeText(category);
+            if (MatchesAnyPhrase(normalizedCategory, AtmosphericPhrases))
+                return true;
+        }
+
+        var titleText = NormalizeText(
+            string.IsNullOrWhiteSpace(metadata.Subtitle)
+                ? metadata.Title
+                : $"{metadata.Title} {metadata.Subtitle}");
+        return MatchesAnyPhrase(titleText, AtmosphericPhrases);
+    }
+
+    private static bool MatchesAnyPhrase(string text, IReadOnlyList<string> phrases)
+    {
+        if (text.Length == 0)
+            return false;
+        foreach (var phrase in phrases)
+        {
+            if (MatchesPhrase(text, phrase))
+                return true;
+        }
+        return false;
     }
 
     private static bool IsNoisyProviderTitle(string title, string? subtitle)
@@ -984,14 +1132,63 @@ public sealed class DiscoverService(
         }
     }
 
+    private static bool TryParseDuration(string? raw, out TimeSpan duration)
+    {
+        duration = TimeSpan.Zero;
+        if (string.IsNullOrWhiteSpace(raw))
+            return false;
+
+        var trimmed = raw.Trim();
+        var parts = trimmed.Split(':');
+        if (parts.Length == 3
+            && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var hours)
+            && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var minutes)
+            && int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
+            && minutes < 60
+            && seconds < 60)
+        {
+            var parsed = TimeSpan.FromHours(hours)
+                + TimeSpan.FromMinutes(minutes)
+                + TimeSpan.FromSeconds(seconds);
+            if (parsed > TimeSpan.Zero)
+            {
+                duration = parsed;
+                return true;
+            }
+            return false;
+        }
+
+        if (parts.Length == 2
+            && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var mins)
+            && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var secs)
+            && secs < 60)
+        {
+            var parsed = TimeSpan.FromMinutes(mins) + TimeSpan.FromSeconds(secs);
+            if (parsed > TimeSpan.Zero)
+            {
+                duration = parsed;
+                return true;
+            }
+            return false;
+        }
+
+        if (TimeSpan.TryParse(trimmed, CultureInfo.InvariantCulture, out var fallback)
+            && fallback > TimeSpan.Zero)
+        {
+            duration = fallback;
+            return true;
+        }
+
+        return false;
+    }
+
     private static string? ProviderLengthLabel(ProviderItem item)
     {
         var metadata = item.Metadata;
         if (!string.IsNullOrWhiteSpace(metadata.Duration))
         {
             var raw = metadata.Duration.Trim();
-            if (TimeSpan.TryParse(raw, CultureInfo.InvariantCulture, out var duration)
-                && duration > TimeSpan.Zero)
+            if (TryParseDuration(raw, out var duration))
             {
                 if (duration.TotalHours >= 1)
                     return $"{(int)duration.TotalHours}h {duration.Minutes}m audio";
