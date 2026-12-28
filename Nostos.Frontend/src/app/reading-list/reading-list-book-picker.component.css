@@ -1,5 +1,5 @@
-/* The link picker reuses the Editions dialog's header, list and row recipes so
-   two "pick a library book" surfaces read as one. */
+/* The library picker reuses the Editions dialog's header, list and row recipes
+   so every "pick a library book" surface reads as one. */
 :host {
   display: contents;
 }
@@ -68,6 +68,12 @@
 
 .picker-row {
   width: 100%;
+}
+
+/* A book already on the list is a state, not an unavailable row: keep the
+   title and the quiet "On your list" label legible instead of dimming them. */
+.picker-row:disabled:not([aria-busy='true']) {
+  opacity: 1;
 }
 
 .picker-cover {

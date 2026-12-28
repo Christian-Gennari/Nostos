@@ -62,11 +62,14 @@ public sealed class ReadingListEndpointTests : IClassFixture<LibraryEndpointFact
         (await Client.GetFromJsonAsync<List<ReadingListEntryDto>>("/api/reading-list"))!;
 
     private async Task<Guid> SeedBookAsync(
-        string title, string? author = null, string? isbn = null, string? coverFileName = null)
+        string title, string? author = null, string? isbn = null, string? coverFileName = null,
+        string? publishedDate = null)
     {
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
         var book = new PhysicalBookModel { Title = title, Author = author, Isbn = isbn, NormalizedIsbn = isbn };
+        if (publishedDate is not null)
+            book.Metadata.PublishedDate = publishedDate;
         if (coverFileName is not null)
             book.FileDetails.SetCover(coverFileName);
         db.Books.Add(book);
@@ -144,6 +147,86 @@ public sealed class ReadingListEndpointTests : IClassFixture<LibraryEndpointFact
             "/api/reading-list", new SaveReadingListEntryDto("Stoner", Isbn: "12345"));
         refused.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await ErrorCodeAsync(refused)).Should().Be("invalid_isbn");
+    }
+
+    [Fact]
+    public async Task Creating_from_a_library_book_fills_missing_fields_and_links_it()
+    {
+        await ResetAsync();
+        var marker = Guid.NewGuid().ToString("N")[..8];
+        var bookId = await SeedBookAsync(
+            $"The Magic Mountain {marker}", "Thomas Mann", isbn: "978-1-59017-199-8",
+            publishedDate: "1924");
+
+        var response = await Client.PostAsJsonAsync(
+            "/api/reading-list", new SaveReadingListEntryDto(null, BookId: bookId));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var created = (await response.Content.ReadFromJsonAsync<ReadingListEntryDto>())!;
+        created.Title.Should().Be($"The Magic Mountain {marker}");
+        created.Author.Should().Be("Thomas Mann");
+        created.Isbn.Should().Be("9781590171998");
+        created.PublishedDate.Should().Be("1924");
+        created.OwnedBookId.Should().Be(bookId);
+        created.LinkedBookId.Should().Be(bookId);
+        created.NextPosition.Should().BeNull();
+        created.SuggestedBooks.Should().BeEmpty();
+
+        var listed = (await ListAsync()).Single(e => e.Id == created.Id);
+        listed.OwnedBookId.Should().Be(bookId);
+        listed.LinkedBookId.Should().Be(bookId);
+    }
+
+    [Fact]
+    public async Task Creating_from_a_library_book_keeps_explicit_values()
+    {
+        await ResetAsync();
+        var marker = Guid.NewGuid().ToString("N")[..8];
+        var bookId = await SeedBookAsync(
+            $"Library Title {marker}", "Library Author", isbn: "9781590171998", publishedDate: "1924");
+
+        var response = await Client.PostAsJsonAsync(
+            "/api/reading-list",
+            new SaveReadingListEntryDto(
+                "My Own Title", "My Author", "978-0-14-044913-6", "1999", BookId: bookId));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var created = (await response.Content.ReadFromJsonAsync<ReadingListEntryDto>())!;
+        created.Title.Should().Be("My Own Title");
+        created.Author.Should().Be("My Author");
+        created.Isbn.Should().Be("9780140449136");
+        created.PublishedDate.Should().Be("1999");
+        created.OwnedBookId.Should().Be(bookId);
+        created.LinkedBookId.Should().Be(bookId);
+    }
+
+    [Fact]
+    public async Task Creating_from_a_library_book_leaves_an_unusable_isbn_null()
+    {
+        await ResetAsync();
+        var bookId = await SeedBookAsync("No Usable Isbn", "Someone", isbn: "not-an-isbn");
+
+        var response = await Client.PostAsJsonAsync(
+            "/api/reading-list", new SaveReadingListEntryDto(null, BookId: bookId));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var created = (await response.Content.ReadFromJsonAsync<ReadingListEntryDto>())!;
+        created.Title.Should().Be("No Usable Isbn");
+        created.Isbn.Should().BeNull();
+        created.LinkedBookId.Should().Be(bookId);
+    }
+
+    [Fact]
+    public async Task Creating_from_an_unknown_library_book_is_not_found()
+    {
+        await ResetAsync();
+
+        var response = await Client.PostAsJsonAsync(
+            "/api/reading-list", new SaveReadingListEntryDto("Stoner", BookId: Guid.NewGuid()));
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ErrorCodeAsync(response)).Should().Be("book_not_found");
+        (await ListAsync()).Should().BeEmpty();
     }
 
     [Fact]

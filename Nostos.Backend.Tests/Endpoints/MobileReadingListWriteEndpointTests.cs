@@ -87,6 +87,33 @@ public sealed class MobileReadingListWriteEndpointTests
     }
 
     [Fact]
+    public async Task Create_with_book_id_fills_fields_links_the_book_and_refuses_unknown_books()
+    {
+        var mobile = AuthedClient(await PairMobileDeviceAsync("Reading Create Phone"));
+        var book = await CreateMobileBookAsync(mobile, "Library Book To Read", "Author One");
+
+        var created = await mobile.PostAsJsonAsync("/mobile/v1/reading-list", new
+        {
+            book_id = book.ToString("D"),
+        });
+        created.StatusCode.Should().Be(HttpStatusCode.Created);
+        var entry = await created.Content.ReadFromJsonAsync<JsonElement>();
+        entry.GetProperty("title").GetString().Should().Be("Library Book To Read");
+        entry.GetProperty("author").GetString().Should().Be("Author One");
+        entry.GetProperty("book_id").GetString().Should().Be(book.ToString("D"));
+        entry.GetProperty("linked_book_id").GetString().Should().Be(book.ToString("D"));
+        entry.GetProperty("is_next_up").GetBoolean().Should().BeFalse();
+
+        var unknown = await mobile.PostAsJsonAsync("/mobile/v1/reading-list", new
+        {
+            book_id = Guid.NewGuid().ToString("D"),
+        });
+        unknown.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await unknown.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("error").GetString().Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
     public async Task Acquired_writes_the_reason_note_removes_the_entry_and_is_idempotent()
     {
         var mobile = AuthedClient(await PairMobileDeviceAsync("Reading Acquired Phone"));
