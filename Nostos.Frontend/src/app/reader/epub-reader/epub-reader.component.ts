@@ -355,6 +355,7 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
   private lastLookupCfi: string | null = null;
   /** True while returning from lookup to the saved place; that settle writes nothing. */
   private returningToSavedPlace = false;
+  private returnSettleTimer: ReturnType<typeof setTimeout> | null = null;
   /** True for a normal (continue) landing that must save and report once confirmed. */
   private saveConfirmedLanding = false;
 
@@ -920,6 +921,7 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
    */
   returnToSavedPlace(location: string): void {
     if (!this.rendition) return;
+    this.clearReturnSettleTimer();
     this.progressReporter.cancelPending();
     this.saveConfirmedLanding = false;
     this.pendingNavigationIntent = null;
@@ -938,9 +940,15 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
     void Promise.resolve(shown)
       .then(() => {
         if (!this.returningToSavedPlace) return;
-        this.settleReturningToSavedPlace();
+        // Wait briefly for epub.js's relocated event; settle only if no
+        // relocation arrives (already on the saved place or normalized CFI).
+        this.returnSettleTimer = setTimeout(() => {
+          this.returnSettleTimer = null;
+          if (this.returningToSavedPlace) this.settleReturningToSavedPlace();
+        }, 250);
       })
       .catch((error) => {
+        this.clearReturnSettleTimer();
         this.returningToSavedPlace = false;
         console.warn('Could not return to the saved place:', error);
       });
@@ -956,7 +964,15 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
     }
   }
 
+  private clearReturnSettleTimer(): void {
+    if (this.returnSettleTimer !== null) {
+      clearTimeout(this.returnSettleTimer);
+      this.returnSettleTimer = null;
+    }
+  }
+
   private settleReturningToSavedPlace(location?: any): void {
+    this.clearReturnSettleTimer();
     this.returningToSavedPlace = false;
     const cfi = location?.start?.cfi ?? this.getCurrentLocation();
     if (!cfi) return;
@@ -1214,6 +1230,7 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
     this.locating = Promise.resolve();
     this.progressUnlocked = false;
     this.positionReported = false;
+    this.clearReturnSettleTimer();
     this.pendingNavigationIntent = null;
     this.lastLookupCfi = null;
     this.returningToSavedPlace = false;
@@ -1323,11 +1340,19 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
       };
       const navIntent = this.pendingNavigationIntent;
       this.pendingNavigationIntent = null;
-      this.updateProgressState(location.start.cfi);
       if (this.returningToSavedPlace) {
+        this.updateProgressState(location.start.cfi, false);
         this.settleReturningToSavedPlace(location);
-      } else if (this.progressUnlocked) {
-        this.handleLookupRelocation(location, navIntent);
+      } else {
+        // An unstarted book only begins saving after an actual reader move,
+        // so passive post-open reflow/resize relocations do not establish a
+        // 0% saved place before the first jump or page turn.
+        const passiveUnstartedRelocation =
+          !this.book()?.lastLocation && !this.positionReported && navIntent === null;
+        this.updateProgressState(location.start.cfi, !passiveUnstartedRelocation);
+        if (this.progressUnlocked) {
+          this.handleLookupRelocation(location, navIntent);
+        }
       }
     });
 
@@ -1447,7 +1472,10 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
           return;
         }
 
-        if (!restoreLocation) return;
+        if (!restoreLocation) {
+          reportOnUnlock = false;
+          return;
+        }
 
         // Progress stays closed until the restored page has survived the
         // opening re-layouts. Only a move by the reader reports a new place;

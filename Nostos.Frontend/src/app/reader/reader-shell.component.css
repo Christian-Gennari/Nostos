@@ -872,6 +872,7 @@ button.passage-pill-action {
   bottom: 1rem;
   transform: translateX(-50%);
   box-sizing: border-box;
+  width: max-content;
   max-width: calc(100% - 1rem);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-action);
@@ -881,9 +882,6 @@ button.passage-pill-action {
   font-family: var(--font-ui);
   font-size: var(--text-xs);
   line-height: 1.35;
-}
-
-.lookup-bar {
   z-index: 57;
   display: flex;
   align-items: center;
@@ -894,6 +892,11 @@ button.passage-pill-action {
 }
 
 .reader-layout.immersive .lookup-bar {
+  bottom: calc(0.65rem + env(safe-area-inset-bottom, 0px));
+  transition: bottom 180ms ease;
+}
+
+.reader-layout.immersive.chrome-visible .lookup-bar {
   bottom: calc(var(--pager-height, 64px) + 0.75rem + env(safe-area-inset-bottom, 0px));
 }
 
