@@ -165,6 +165,11 @@ export class ReadAlongController implements OnDestroy {
 
   readonly hasSyncCues = computed(() => (this.syncMap()?.cues.length ?? 0) > 0);
 
+  /** Live text sync is active when cues are loaded and Follow & highlight is on. */
+  readonly liveTextSyncActive = computed(
+    () => this.active() && this.hasSyncCues() && this.followAndHighlight(),
+  );
+
   readonly activeCue = computed<SyncMapCueDto | null>(() => {
     if (!this.active()) return null;
     const map = this.syncMap();
@@ -242,6 +247,8 @@ export class ReadAlongController implements OnDestroy {
   private resumeAfterReload = false;
   private pendingStartAt: number | null = null;
   private wantAutoPlay = false;
+  /** True only during a lookup switch handoff, when this handoff must not write. */
+  private suppressSaves = false;
 
   private tickTimer: ReturnType<typeof setInterval> | null = null;
   private readonly progressSubject = new Subject<{ bookId: string; timestamp: number; percent: number }>();
@@ -508,21 +515,28 @@ export class ReadAlongController implements OnDestroy {
    * Hands the live player to the full AudioReader without pausing or unloading
    * it, and resets this controller so its teardown leaves the player alone.
    */
-  handoffToAudioReader(): { audioBookId: string; positionSeconds: number; live: boolean } | null {
+  handoffToAudioReader(options: { persist?: boolean } = {}): {
+    audioBookId: string;
+    positionSeconds: number;
+    live: boolean;
+  } | null {
     const id = this.audioBookId();
     if (!id) return null;
+    const persist = options.persist ?? true;
     const position = Math.max(0, this.recoverLostPosition() ?? this.currentTime());
     const player = this.player;
     const book = this.audioBook();
     if (!player || !book) {
+      this.suppressSaves = !persist;
       this.pause();
-      this.saveProgressImmediately();
+      this.suppressSaves = false;
+      if (persist) this.saveProgressImmediately();
       return { audioBookId: id, positionSeconds: position, live: false };
     }
 
     const wasPlaying = player.playing() || this.playing();
     const rate = this.rate();
-    if (this.isInitialized) this.savePosition(position);
+    if (this.isInitialized && persist) this.savePosition(position);
     this.handoffService.offer({
       audioBookId: id,
       player,
@@ -1350,6 +1364,7 @@ export class ReadAlongController implements OnDestroy {
   }
 
   private saveProgressImmediately(): void {
+    if (this.suppressSaves) return;
     const id = this.audioBookId();
     if (!id || !this.player || !this.isInitialized) return;
     const seek = this.recoverLostPosition() ?? 0;
@@ -1359,6 +1374,7 @@ export class ReadAlongController implements OnDestroy {
   }
 
   private savePosition(seconds: number): void {
+    if (this.suppressSaves) return;
     const id = this.audioBookId();
     if (!id) return;
     const total = this.duration();

@@ -396,16 +396,23 @@ export class ReaderShell implements OnInit, OnDestroy {
       });
     });
 
-    // Manual page turns / TOC jumps detach auto-follow instead of pausing audio.
+    // Manual page turns / TOC jumps while live text sync is active detach
+    // auto-follow and put the ebook into lookup mode, so browsing away never
+    // moves its saved place. Without live text sync, page turns are ordinary
+    // ebook reading and never detach into lookup.
     effect(() => {
       const sync = this.activeReadAlongSync();
       const count = sync?.userMoved() ?? 0;
+      const active = this.readAlong.active();
+      const liveTextSync = this.readAlong.liveTextSyncActive();
+      const followState = this.readAlong.followState();
       untracked(() => {
         if (count === this.lastReadAlongUserMove) return;
         this.lastReadAlongUserMove = count;
-        if (count > 0 && this.readAlong.active()) {
-          this.readAlong.detachFollow();
-        }
+        if (count <= 0 || !active || !liveTextSync) return;
+        if (followState !== 'following') return;
+        this.readAlong.detachFollow();
+        this.enterLookupWhileDetachedReadAlong();
       });
     });
 
@@ -986,7 +993,9 @@ export class ReaderShell implements OnInit, OnDestroy {
   }
 
   openCompanionAudioReader(): void {
-    const handoff = this.readAlong.handoffToAudioReader();
+    const handoff = this.readAlong.handoffToAudioReader({
+      persist: !this.lookupSession.active(),
+    });
     if (!handoff) return;
     const source =
       !handoff.live && handoff.positionSeconds > 0
@@ -1008,10 +1017,18 @@ export class ReaderShell implements OnInit, OnDestroy {
 
     const position = this.audioReader()?.playbackPosition?.() ?? this.audioReader()?.currentTime?.() ?? 0;
     const intent = this.lookupSession.active() ? 'lookup' : 'continue';
-    const queryParams: Record<string, string | number> = { listenAlong: audioBookId };
-    if (intent === 'lookup') queryParams['intent'] = 'lookup';
+    const queryParams: Record<string, string | number> = {};
+    // Read-along keeps the audio playing across a normal switch. A lookup
+    // switch leaves both editions' saved places untouched, so it does not
+    // hand the live audio over or start companion playback.
+    if (intent === 'continue') queryParams['listenAlong'] = audioBookId;
+    else queryParams['intent'] = 'lookup';
     const navigate = () => {
-      this.audioReader()?.handoffPlayer?.();
+      if (intent === 'continue') {
+        this.audioReader()?.handoffPlayer?.();
+      } else {
+        this.audioReader()?.cancelPendingProgress?.();
+      }
       void this.router.navigate(['/read', ebook.id], { queryParams });
     };
 
@@ -1070,10 +1087,21 @@ export class ReaderShell implements OnInit, OnDestroy {
   }
 
   returnToReadAlongAudio(): void {
+    // Leaving the detached page: end lookup without committing the browsed
+    // page, then follow the live audio position again.
+    if (this.lookupSession.active()) {
+      this.lookupSession.endViaGoBack();
+      this.clearSourceQueryParams();
+    }
     this.readAlong.returnToAudio();
   }
 
   async playReadAlongFromHere(): Promise<void> {
+    // Commit the current ebook page as the new reading place (like Read from
+    // here, ending lookup mode) before seeking the audiobook to match it.
+    if (this.lookupSession.active()) {
+      this.lookupReadFromHere();
+    }
     const spineIndex = this.readAlongSpineIndex();
     const sync = this.activeReadAlongSync();
     const cues = this.readAlong.syncMap()?.cues ?? [];
@@ -1284,7 +1312,16 @@ export class ReaderShell implements OnInit, OnDestroy {
   private async keeperPlace(): Promise<KeeperPlace | null> {
     const book = this.book();
     const type = this.fileType();
-    if (!book?.id || this.loadError() || this.switchEditionOpen() || this.readAlong.active()) return null;
+    if (
+      !book?.id ||
+      this.loadError() ||
+      this.switchEditionOpen() ||
+      this.readAlong.active() ||
+      this.lookupSession.active() ||
+      !this.lookupSession.canRunPlaceKeeper()
+    ) {
+      return null;
+    }
     if (type !== 'epub' && type !== 'pdf') return null;
 
     const audio = this.switchableEditions().find(
@@ -1849,7 +1886,7 @@ export class ReaderShell implements OnInit, OnDestroy {
   private prepareLookupEntry(options: { forceEvenIfUnstarted?: boolean } = {}): void {
     const book = this.book();
     const format = this.formatOfBook(book);
-    if (!book || (format !== 'epub' && format !== 'pdf')) return;
+    if (!book || !format) return;
     if (this.lookupSession.active()) {
       this.lookupSession.enterFromInReaderJump();
       return;
@@ -1889,11 +1926,38 @@ export class ReaderShell implements OnInit, OnDestroy {
       !this.loading() &&
       !this.loadError() &&
       !!this.book() &&
-      this.immersiveReader() &&
+      (this.immersiveReader() || this.fileType() === 'audio') &&
       (this.lookupSession.active() ||
         !!this.lookupSession.placeMovedUndo() ||
         !!this.lookupSession.resumeOffer()),
   );
+
+  /**
+   * Detached live read-along: keep the ebook's saved place from before the
+   * manual page turn and enter lookup without flushing the page just turned.
+   */
+  private enterLookupWhileDetachedReadAlong(): void {
+    const reader = this.activeReader();
+    if (!this.lookupSession.active()) {
+      const entered = this.lookupSession.enterFromInReaderJump();
+      if (!entered) {
+        const book = this.book();
+        const format = this.formatOfBook(book);
+        if (!book || !format) return;
+        this.lookupSession.initializeForBook({
+          bookId: book.id,
+          format,
+          location: book.lastLocation ?? null,
+          percent: book.progressPercent ?? null,
+          finishedAt: book.finishedAt ?? null,
+          overallStatus: bookReadingStatusOf(book, book.otherEditions).status,
+          hasSourceTarget: true,
+          intent: 'lookup',
+        });
+      }
+    }
+    reader?.cancelPendingProgress?.();
+  }
 
   lookupGoBack(): void {
     const currentPercent = this.progressState()?.percentage ?? 0;
@@ -2168,8 +2232,11 @@ export class ReaderShell implements OnInit, OnDestroy {
 
   private loadBook(id: string): void {
     // Leaving a book after reading on during lookup keeps the resume offer.
+    // The session is not reset here: the old AudioReader is torn down while
+    // the next book loads and must still see lookup active, so its destroy
+    // path cannot write the lookup position. The next book initializes (or
+    // resets) the session once it arrives.
     this.lookupSession.persistSustainedOfferIfNeeded();
-    this.lookupSession.reset();
     this.pendingContinueStrip = false;
     this.readAgainConfirmOpen.set(false);
     this.timers.clear(this.undoHideTimer);
@@ -2218,7 +2285,7 @@ export class ReaderShell implements OnInit, OnDestroy {
         const params = this.route.snapshot.queryParamMap;
         const hasSourceTarget = hasReaderSourceParams(params);
         const intent = parseReaderNavigationIntent(params);
-        if (format === 'epub' || format === 'pdf') {
+        if (format) {
           this.lookupSession.initializeForBook({
             bookId: b.id,
             format,
@@ -2246,6 +2313,7 @@ export class ReaderShell implements OnInit, OnDestroy {
       },
       error: (err: unknown) => {
         if (generation !== this.bookLoadGeneration) return;
+        this.lookupSession.reset();
         this.loading.set(false);
         this.ready.set(false);
         // A deleted book (or a stale link) is not a network fault: say so.

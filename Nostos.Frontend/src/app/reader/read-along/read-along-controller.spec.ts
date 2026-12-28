@@ -558,6 +558,96 @@ describe('ReadAlongController', () => {
     expect(claimed!.rate).toBe(1.25);
   });
 
+  it('does not persist progress on a lookup switch handoff', async () => {
+    controller.prefetch('audio-1');
+    await Promise.resolve();
+    controller.start('audio-1');
+    const handle = fakeFactory.handles[0];
+    handle.triggerLoad(1000);
+    booksService.updateProgress.mockClear();
+
+    const handoff = controller.handoffToAudioReader({ persist: false });
+    expect(handoff?.live).toBe(true);
+    expect(handle.player.pause).not.toHaveBeenCalled();
+    expect(booksService.updateProgress).not.toHaveBeenCalled();
+  });
+
+  it('keeps saving the audiobook normally while the ebook is detached', async () => {
+    controller.prefetch('audio-1');
+    await Promise.resolve();
+    controller.start('audio-1');
+    const handle = fakeFactory.handles[0];
+    handle.triggerLoad(1000);
+    controller.play();
+    controller.detachFollow();
+    expect(controller.detached()).toBe(true);
+
+    booksService.updateProgress.mockClear();
+    controller.seekTo(250);
+    expect(booksService.updateProgress).toHaveBeenCalledWith('audio-1', '250', 25);
+    controller.pause();
+    expect(booksService.updateProgress).toHaveBeenCalledTimes(2);
+    expect(controller.playing()).toBe(false);
+  });
+
+  it('reports live text sync active only with cues loaded and Follow & highlight on', async () => {
+    expect(controller.liveTextSyncActive()).toBe(false);
+
+    const readyStatus: BookSyncStatusDto = {
+      status: 'Ready',
+      stale: false,
+      sttAvailable: true,
+      completedChunks: 1,
+      totalChunks: 1,
+      cueCount: 1,
+      coverageRatio: 1,
+      etag: 'etag-1',
+      errorCode: null,
+      errorMessage: null,
+      updatedAtUtc: '2026-12-01T00:00:00Z',
+      completedAtUtc: '2026-12-01T00:00:00Z',
+    };
+    const readyMap: SyncMapDocumentDto = {
+      version: 1,
+      textBookId: 'epub-1',
+      audioBookId: 'audio-1',
+      textRevision: 't1',
+      audioRevision: 'a1',
+      generatorVersion: 'sync-v1',
+      isPartial: false,
+      totalAudioSeconds: 600,
+      coverageRatio: 1,
+      cues: [
+        {
+          startMs: 0,
+          endMs: 1000,
+          spineIndex: 0,
+          resourceHref: 'ch1.xhtml',
+          startOffset: 0,
+          endOffset: 10,
+          globalStartOffset: 0,
+          globalEndOffset: 10,
+          confidence: 1,
+        },
+      ],
+      gaps: [],
+    };
+    syncMapService.getStatus.mockReturnValue(of(readyStatus));
+    syncMapService.getMap.mockReturnValue(of({ notModified: false, map: readyMap, etag: 'etag-1' }));
+    controller.bindTextBook('epub-1', true);
+    controller.prefetch('audio-1');
+    await Promise.resolve();
+    controller.start('audio-1');
+    fakeFactory.handles[0].triggerLoad(600);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(controller.hasSyncCues()).toBe(true);
+    expect(controller.liveTextSyncActive()).toBe(true);
+    controller.followAndHighlight.set(false);
+    expect(controller.liveTextSyncActive()).toBe(false);
+  });
+
   it('formats companion timestamps with and without hours', () => {
     expect(formatCompanionTime(65, false)).toBe('1:05');
     expect(formatCompanionTime(3665, true)).toBe('1:01:05');

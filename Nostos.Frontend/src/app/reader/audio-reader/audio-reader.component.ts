@@ -18,11 +18,12 @@ import {
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Subject, Subscription } from 'rxjs';
-import { sampleTime, filter } from 'rxjs/operators';
+import { sampleTime, filter, tap } from 'rxjs/operators';
 import { isImeComposing } from '../../core/ime';
 import { BooksService } from '../../core/services/books.service';
 import { AssistantContextService } from '../../ui/assistant/assistant-context.service';
 import { IReader, ReaderProgress, ReaderSourceTarget, RepinAnchor, TocItem } from '../reader.interface';
+import { ReaderLookupSession } from '../reader-lookup-session';
 import { Book } from '../../core/dtos/book.dtos';
 import {
   AUDIO_PLAYER_FACTORY,
@@ -81,10 +82,13 @@ export class AudioReader implements OnDestroy, IReader {
   // "Add note": the shell opens Notes & Highlights with the composer focused
   // at the moment of the tap.
   noteRequested = output<void>();
+  /** A real progress write landed (for the shell's lookup session and URL stripping). */
+  progressSaved = output<{ location: string; percentage: number }>();
 
   private booksService = inject(BooksService);
   private assistantContext = inject(AssistantContextService);
   private readonly handoffService = inject(AudioHandoffService);
+  private readonly lookupSession = inject(ReaderLookupSession, { optional: true });
 
   /**
    * Published to the assistant context registry (issue #261): the in-app audio
@@ -92,8 +96,14 @@ export class AudioReader implements OnDestroy, IReader {
    */
   private unregisterAssistantContext: (() => void) | null = null;
   private pendingSourceTime: number | null = null;
+  /** True for a normal (continue) source landing that must save and report once applied. */
+  private saveConfirmedLanding = false;
   /** True once the live player left for the ebook reader; its new owner owns Media Session. */
   private handedOffPlayer = false;
+  /** The last position actually written, so a pending save can be flushed once. */
+  private lastSavedPositionSeconds: number | null = null;
+  /** Wall-clock start of the current active listening stretch in lookup mode. */
+  private lookupPlaybackStartedAt: number | null = null;
 
   // IReader Interface
   toc = signal<TocItem[]>([]);
@@ -219,7 +229,11 @@ export class AudioReader implements OnDestroy, IReader {
   private resumeAfterReload = false;
   private onOnline = this.handleOnline.bind(this);
 
-  private progressSubject = new Subject<{ timestamp: number; percent: number }>();
+  private progressSubject = new Subject<{
+    timestamp: number;
+    percent: number;
+    suppressed?: boolean;
+  }>();
   private progressSubscription!: Subscription;
   private progressTimer: any;
   /** True once the listener picked a speed on this book; it then travels with every position save. */
@@ -248,11 +262,8 @@ export class AudioReader implements OnDestroy, IReader {
       sampleTime(PLAYING_SAVE_INTERVAL_MS),
       filter(() => this.isInitialized),
     ).subscribe((data) => {
-      this.booksService
-        .updateProgress(this.bookId(), data.timestamp.toString(), data.percent, ...this.savedRateArgs())
-        .subscribe({
-          error: (err) => console.error('Failed to save progress:', err),
-        });
+      if (data.suppressed || !this.canSaveProgress()) return;
+      this.writeProgress(data.timestamp.toString(), data.percent);
     });
 
     document.addEventListener('visibilitychange', this.onVisibilityChange);
@@ -375,7 +386,7 @@ export class AudioReader implements OnDestroy, IReader {
         if (this.pendingSourceTime !== null) {
           const sourceTime = this.pendingSourceTime;
           this.pendingSourceTime = null;
-          this.goToTime(Math.min(sourceTime, this.duration()));
+          this.applySourceLanding(sourceTime);
         }
         this.updateMediaSessionMetadata();
         if (resumePlaying) this.play();
@@ -384,15 +395,19 @@ export class AudioReader implements OnDestroy, IReader {
       onplay: () => {
         this.isPlaying.set(true);
         this.startProgressTracking();
+        if (this.lookupActive()) this.lookupPlaybackStartedAt = Date.now();
         this.updateMediaSessionPlaybackState('playing');
       },
       onpause: () => {
+        this.accrueLookupPlayback();
         this.isPlaying.set(false);
         this.stopProgressTracking();
         this.saveProgressImmediately();
         this.updateMediaSessionPlaybackState('paused');
       },
       onend: () => {
+        this.accrueLookupPlayback();
+        this.lookupPlaybackStartedAt = null;
         this.isPlaying.set(false);
         this.stopProgressTracking();
         this.currentTime.set(this.duration());
@@ -427,7 +442,10 @@ export class AudioReader implements OnDestroy, IReader {
     this.player.setCallbacks?.(this.buildCallbacks());
     this.updateProgressState();
     this.updateMediaSessionMetadata();
-    if (this.player.playing()) this.startProgressTracking();
+    if (this.player.playing()) {
+      this.startProgressTracking();
+      if (this.lookupActive()) this.lookupPlaybackStartedAt = Date.now();
+    }
   }
 
   /** The live playback position without pausing or mutating the player. */
@@ -460,6 +478,7 @@ export class AudioReader implements OnDestroy, IReader {
     };
     this.player = null;
     this.handedOffPlayer = true;
+    this.lookupPlaybackStartedAt = null;
     this.stopProgressTracking();
     this.handoffService.offer(handoff);
     return handoff;
@@ -544,12 +563,25 @@ export class AudioReader implements OnDestroy, IReader {
     // no second GET /api/books/{id} (issue #7). If the book has not arrived
     // yet, do nothing; the shell only renders this component once it has.
     const book = this.book();
+    this.lastSavedPositionSeconds = null;
     if (book?.lastLocation) {
       const timestamp = parseFloat(book.lastLocation);
-      if (!isNaN(timestamp)) this.goToTime(timestamp);
+      if (!isNaN(timestamp)) {
+        this.lastSavedPositionSeconds = timestamp;
+        this.goToTime(timestamp);
+      }
     }
     this.updateProgressState();
     this.isInitialized = true;
+  }
+
+  /** The lookup gate: every normal save path checks it before writing. */
+  private canSaveProgress(): boolean {
+    return this.lookupSession?.canSaveProgress() ?? true;
+  }
+
+  private lookupActive(): boolean {
+    return !this.canSaveProgress();
   }
 
   togglePlay() {
@@ -661,11 +693,30 @@ export class AudioReader implements OnDestroy, IReader {
   goToSource(target: ReaderSourceTarget): void {
     if (target.type !== 'audio' || target.audioTime === undefined ||
         !Number.isFinite(target.audioTime) || target.audioTime < 0) return;
+    this.saveConfirmedLanding = !this.lookupActive();
     if (!this.player || this.loading()) {
       this.pendingSourceTime = target.audioTime;
       return;
     }
-    this.goToTime(Math.min(target.audioTime, this.duration()));
+    this.applySourceLanding(target.audioTime);
+  }
+
+  /**
+   * Applies a source landing without using the ordinary seek save path: a
+   * lookup landing writes nothing, while a continue landing saves once and
+   * reports so the shell can strip the source query params.
+   */
+  private applySourceLanding(seconds: number): void {
+    const total = this.duration();
+    const target = total > 0 ? Math.min(seconds, total) : Math.max(0, seconds);
+    if (this.player) this.player.seek(target);
+    this.currentTime.set(target);
+    this.rearmChapterSleepTarget();
+    this.updateProgressState(false);
+    this.updateMediaSessionPositionState();
+    if (!this.saveConfirmedLanding) return;
+    this.saveConfirmedLanding = false;
+    if (this.canSaveProgress()) this.saveCurrentPlaceNow();
   }
 
   goToTime(seconds: number) {
@@ -686,29 +737,113 @@ export class AudioReader implements OnDestroy, IReader {
 
   /** Saves `seconds` as the place, even 0:00: only for positions the listener chose. */
   private savePosition(seconds: number) {
+    if (!this.canSaveProgress()) return;
     const duration = this.duration();
-    this.booksService
-      .updateProgress(
-        this.bookId(),
-        seconds.toString(),
-        duration > 0 ? Math.floor((seconds / duration) * 100) : 0,
-        ...this.savedRateArgs(),
-      )
-      .subscribe({ error: (err) => console.error('Failed to save progress:', err) });
+    this.writeProgress(
+      seconds.toString(),
+      duration > 0 ? Math.floor((seconds / duration) * 100) : 0,
+    );
+  }
+
+  /**
+   * The one progress write. Explicit saves (Read from here / Read again) call
+   * this while lookup mode is still active; all ordinary paths are gated
+   * before they get here.
+   */
+  private writeProgress(
+    location: string,
+    percentage: number,
+    options?: { reopen?: boolean; includeRate?: boolean },
+  ): void {
+    const id = this.bookId();
+    if (!id) return;
+    const numericLocation = parseFloat(location);
+    if (Number.isFinite(numericLocation)) this.lastSavedPositionSeconds = numericLocation;
+    const rate = options?.includeRate ? this.currentRate() : undefined;
+    const useRate = options?.includeRate ? true : this.rateChosen;
+    const callOptions = options?.reopen ? { reopen: true } : undefined;
+    let request;
+    if (useRate && callOptions) {
+      request = this.booksService.updateProgress(id, location, percentage, rate ?? this.currentRate(), callOptions);
+    } else if (useRate) {
+      request = this.booksService.updateProgress(id, location, percentage, rate ?? this.currentRate());
+    } else if (callOptions) {
+      request = this.booksService.updateProgress(id, location, percentage, undefined, callOptions);
+    } else {
+      request = this.booksService.updateProgress(id, location, percentage);
+    }
+    request.pipe(
+      tap(() => {
+        this.lookupSession?.recordNormalReadingPlace(location, percentage);
+        this.progressSaved.emit({ location, percentage });
+      }),
+    ).subscribe({ error: (err) => console.error('Failed to save progress:', err) });
+  }
+
+  // --- Lookup mode protocol ---
+
+  flushPendingProgress(): boolean {
+    if (!this.canSaveProgress()) return false;
+    if (!this.player || !this.isInitialized) return false;
+    const position = this.playbackPosition();
+    if (!Number.isFinite(position) || position < 0) return false;
+    const hasUnsaved =
+      this.lastSavedPositionSeconds === null
+        ? position > 0
+        : Math.floor(position) !== Math.floor(this.lastSavedPositionSeconds);
+    if (!hasUnsaved) return false;
+    this.cancelPendingProgress();
+    this.savePosition(position);
+    return true;
+  }
+
+  cancelPendingProgress(): void {
+    // Clearing the sampled stream: the sampled value becomes this silent
+    // sentinel, so a pre-lookup buffered position can never write later.
+    this.progressSubject.next({ timestamp: -1, percent: -1, suppressed: true });
+  }
+
+  getCurrentProgressPercent(): number {
+    const total = this.duration();
+    const now = this.currentTime();
+    return total > 0 ? Math.floor((now / total) * 100) : 0;
+  }
+
+  saveCurrentPlaceNow(
+    options?: { reopen?: boolean },
+  ): { location: string; percentage: number } | null {
+    const location = Math.floor(this.currentTime()).toString();
+    const percentage = this.getCurrentProgressPercent();
+    this.cancelPendingProgress();
+    this.writeProgress(location, percentage, {
+      includeRate: true,
+      ...(options?.reopen ? { reopen: true } : {}),
+    });
+    return { location, percentage };
+  }
+
+  returnToSavedPlace(location: string): void {
+    const seconds = parseFloat(location);
+    if (!Number.isFinite(seconds)) return;
+    this.cancelPendingProgress();
+    if (this.player) this.player.seek(seconds);
+    this.currentTime.set(seconds);
+    this.rearmChapterSleepTarget();
+    this.updateProgressState(false);
+    this.updateMediaSessionPositionState();
+    this.lastSavedPositionSeconds = seconds;
+  }
+
+  matchesSavedLocation(savedLocation: string): boolean {
+    const saved = parseFloat(savedLocation);
+    if (!Number.isFinite(saved)) return false;
+    return Math.abs(this.currentTime() - saved) < 1;
   }
 
   // Speed Logic
   private clampRate(rate: number): number {
     const clamped = Math.min(this.rateMax, Math.max(this.rateMin, rate));
     return parseFloat(clamped.toFixed(2));
-  }
-
-  /**
-   * The speed to send with a position save: only one the listener chose on this
-   * book, so opening a book never pins it to the device's speed.
-   */
-  private savedRateArgs(): [number] | [] {
-    return this.rateChosen ? [this.currentRate()] : [];
   }
 
   /** This book's saved speed, else the device's last one. */
@@ -722,8 +857,9 @@ export class AudioReader implements OnDestroy, IReader {
     this.currentRate.set(rate);
     this.rateChosen = true;
     // Saved with the place right away, so a speed picked while paused still
-    // reaches the other devices.
-    if (this.isInitialized) this.savePosition(this.currentTime());
+    // reaches the other devices. During lookup mode no progress is written:
+    // the chosen speed travels with the next real save instead.
+    if (this.isInitialized && this.canSaveProgress()) this.savePosition(this.currentTime());
     try {
       localStorage.setItem(AudioReader.RATE_KEY, String(rate));
     } catch {
@@ -902,6 +1038,7 @@ export class AudioReader implements OnDestroy, IReader {
       if (position === null) return;
       this.currentTime.set(position);
       this.updateProgressState();
+      this.trackLookupPlayback();
     }, 1000);
   }
 
@@ -909,16 +1046,52 @@ export class AudioReader implements OnDestroy, IReader {
     if (this.progressTimer) clearInterval(this.progressTimer);
   }
 
-  private updateProgressState() {
+  private updateProgressState(report = true) {
     const now = this.currentTime();
     const total = this.duration();
     const percent = total > 0 ? Math.floor((now / total) * 100) : 0;
     const labels = this.timeLabels();
     const label = `${labels.current} / ${labels.total}`;
     this.progress.set({ label, percentage: percent });
-    this.progressSubject.next({ timestamp: now, percent });
+    if (report && this.canSaveProgress()) {
+      this.progressSubject.next({ timestamp: now, percent });
+    }
     // The tick is also the sleep timer's watch (issue #209): no second clock.
     this.checkChapterSleep(now);
+  }
+
+  /** Active playing time while looking something up, excluding pauses. */
+  private trackLookupPlayback(): void {
+    if (!this.lookupActive() || !this.player?.playing()) {
+      this.lookupPlaybackStartedAt = null;
+      return;
+    }
+    const now = Date.now();
+    const started = this.lookupPlaybackStartedAt;
+    this.lookupPlaybackStartedAt = now;
+    if (started === null) return;
+    const elapsedSeconds = (now - started) / 1000;
+    if (elapsedSeconds <= 0) return;
+    this.recordLookupPlayback(elapsedSeconds);
+  }
+
+  private accrueLookupPlayback(): void {
+    const started = this.lookupPlaybackStartedAt;
+    this.lookupPlaybackStartedAt = null;
+    if (started === null || !this.lookupActive()) return;
+    const elapsedSeconds = (Date.now() - started) / 1000;
+    if (elapsedSeconds > 0) this.recordLookupPlayback(elapsedSeconds);
+  }
+
+  private recordLookupPlayback(elapsedSeconds: number): void {
+    const session = this.lookupSession;
+    if (!session?.active()) return;
+    const location = Math.floor(this.currentTime()).toString();
+    session.recordAudioPlaybackDuringLookup(
+      elapsedSeconds,
+      location,
+      this.getCurrentProgressPercent(),
+    );
   }
 
   /**
@@ -1095,15 +1268,14 @@ export class AudioReader implements OnDestroy, IReader {
   }
 
   private saveProgressImmediately() {
+    if (!this.canSaveProgress()) return;
     if (!this.player || !this.isInitialized) return;
     const seek = this.readPlayerPosition() ?? 0;
     if (seek > 0) {
-      this.booksService.updateProgress(
-        this.bookId(),
+      this.writeProgress(
         seek.toString(),
         this.duration() > 0 ? Math.floor((seek / this.duration()) * 100) : 0,
-        ...this.savedRateArgs(),
-      ).subscribe();
+      );
     }
   }
 
@@ -1183,6 +1355,8 @@ export class AudioReader implements OnDestroy, IReader {
   ngOnDestroy() {
     this.unregisterAssistantContext?.();
     this.unregisterAssistantContext = null;
+    this.accrueLookupPlayback();
+    this.lookupSession?.persistSustainedOfferIfNeeded();
     this.saveProgressImmediately();
     this.stopProgressTracking();
     this.progressSubscription?.unsubscribe();

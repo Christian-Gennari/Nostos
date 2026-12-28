@@ -323,8 +323,9 @@ export class SwitchEditionDialog {
     const generation = this.generation;
     const bookId = this.book()?.id;
     // A landing on the same sentence: from now on the reader keeps this
-    // pair's place known as the text edition is read.
-    if (queryParams && bookId) rememberSwitched(bookId, editionId);
+    // pair's place known as the text edition is read. A lookup switch never
+    // primes the place keeper.
+    if (queryParams && bookId && this.intent() !== 'lookup') rememberSwitched(bookId, editionId);
     // Opening with no source target still carries the intent, so a lookup
     // landing that falls back to "where I left off" stays a lookup.
     const navigationParams = queryParams ?? (this.intent() === 'lookup' ? { intent: 'lookup' as const } : undefined);
