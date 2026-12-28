@@ -19,15 +19,19 @@ public sealed class LibraryProgressService(LibraryMutationExecutor mutations)
     private DateTime Now => DateTime.UtcNow;
 
     /// <summary>
-    /// High-frequency progress update: validates 0..100 and keeps FinishedAt
-    /// aligned with the percentage. A <paramref name="playbackRate"/> is the
-    /// audiobook's saved speed (clamped to 0.5..3); null leaves it as it is.
+    /// High-frequency progress update: validates 0..100. An ordinary save never
+    /// clears FinishedAt; reaching 100 sets it when absent, and a lower position
+    /// only moves the saved place. A <paramref name="reopen"/> ("Read again")
+    /// explicitly clears FinishedAt in the same transaction as the new position.
+    /// A <paramref name="playbackRate"/> is the audiobook's saved speed (clamped
+    /// to 0.5..3); null leaves it as it is.
     /// </summary>
     public Task<LibraryCommandResultDto> UpdateProgressAsync(
         Guid bookId,
         string location,
         int percentage,
         double? playbackRate = null,
+        bool reopen = false,
         CancellationToken ct = default) =>
         mutations.RunInTransactionAsync<LibraryCommandResultDto>(async (db, token) =>
         {
@@ -50,9 +54,17 @@ public sealed class LibraryProgressService(LibraryMutationExecutor mutations)
                 ? Math.Round(Math.Clamp(requested, 0.5, 3), 2)
                 : null;
 
-            // Keep FinishedAt aligned with the percentage (regression fix: a
-            // finished book that is read again becomes unfinished).
-            DateTime? finishedAt = clamped >= 100 ? book.FinishedAt ?? now : null;
+            // Finished stays finished on ordinary saves. Reaching the end sets
+            // FinishedAt when absent and keeps the original date when present;
+            // paging back only moves the saved place. Only an explicit reopen
+            // ("Read again") clears FinishedAt, in this same transaction.
+            DateTime? finishedAt;
+            if (reopen)
+                finishedAt = null;
+            else if (clamped >= 100)
+                finishedAt = book.FinishedAt ?? now;
+            else
+                finishedAt = book.FinishedAt;
             var finishedChanged = finishedAt != book.FinishedAt;
 
             // The bulk write bypasses the tracker, so what SaveChanges works out for

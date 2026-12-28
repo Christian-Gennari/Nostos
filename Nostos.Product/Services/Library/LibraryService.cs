@@ -170,8 +170,9 @@ public sealed class LibraryService : ILibraryService, ILibraryChangesetService
         string location,
         int percentage,
         double? playbackRate = null,
+        bool reopen = false,
         CancellationToken ct = default) =>
-        _progress.UpdateProgressAsync(bookId, location, percentage, playbackRate, ct);
+        _progress.UpdateProgressAsync(bookId, location, percentage, playbackRate, reopen, ct);
 
     public Task<LibraryCommandResultDto> ResetProgressAsync(
         Guid bookId,

@@ -85,7 +85,8 @@ internal static class MobileSyncMapping
                 incoming.ReadingStatus,
                 incoming.UpdatedAt ?? string.Empty,
                 incoming.PlaybackRate,
-                DeriveAudioPercent: incoming.Percent is null));
+                DeriveAudioPercent: incoming.Percent is null,
+                Reopen: incoming.Reopen));
         }
 
         return new RuelleProgressSyncRequest(request.Since, mapped);

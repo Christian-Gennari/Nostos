@@ -632,6 +632,73 @@ public sealed class MobileSyncEndpointTests : IClassFixture<LibraryEndpointFacto
         anonymous.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
+    [Fact]
+    public async Task Progress_sync_without_reopen_preserves_finished_at_on_a_finished_book()
+    {
+        var mobile = AuthedClient(await PairMobileDeviceAsync("Keep Finished Phone"));
+        var book = await CreateBookAsync("Mobile Keep Finished", "Author M");
+        var id = book.Id.ToString("D");
+
+        async Task<JsonElement> PushAsync(string status, double percent, string locator, int minutes, bool? reopen = null)
+        {
+            var entry = new Dictionary<string, object?>
+            {
+                ["book_id"] = id,
+                ["locator"] = locator,
+                ["percent"] = percent,
+                ["reading_status"] = status,
+                ["updated_at"] = DateTime.UtcNow.AddMinutes(minutes).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"),
+            };
+            if (reopen is not null)
+                entry["reopen"] = reopen;
+            var resp = await mobile.PostAsJsonAsync("/mobile/v1/progress/sync", new
+            {
+                since = (string?)null,
+                entries = new[] { entry },
+            });
+            resp.StatusCode.Should().Be(HttpStatusCode.OK);
+            return await resp.Content.ReadFromJsonAsync<JsonElement>();
+        }
+
+        async Task<ReadingProgress> ProgressAsync()
+        {
+            using var scope = _factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+            var row = await db.Books.AsNoTracking().SingleAsync(b => b.Id == book.Id);
+            return row.Progress;
+        }
+
+        await PushAsync("finished", 100, "epubcfi(/6/10!/4/4,/1:0)", 1);
+        var finished = await ProgressAsync();
+        var originalFinishedAt = finished.FinishedAt;
+        originalFinishedAt.Should().NotBeNull();
+
+        var body = await PushAsync("reading", 26, "epubcfi(/6/10!/4/4,/1:26)", 2);
+        var after = await ProgressAsync();
+        after.ProgressPercent.Should().Be(26);
+        after.LastLocation.Should().Be("epubcfi(/6/10!/4/4,/1:26)");
+        after.FinishedAt.Should().Be(originalFinishedAt,
+            "an ordinary progress sync without reopen never clears FinishedAt");
+
+        var returned = body.GetProperty("entries").EnumerateArray()
+            .Single(e => e.GetProperty("book_id").GetString() == id);
+        returned.GetProperty("reading_status").GetString().Should().Be("finished");
+        returned.TryGetProperty("reopen", out _).Should().BeFalse(
+            "reopen is a write-only signal and must not appear on the wire");
+
+        // Only the explicit "Read again" signal clears FinishedAt.
+        var reopenBody = await PushAsync("reading", 26, "epubcfi(/6/10!/4/4,/1:26)", 3, reopen: true);
+        var reopened = await ProgressAsync();
+        reopened.FinishedAt.Should().BeNull("explicit reopen clears the finished state");
+        reopened.ProgressPercent.Should().Be(26);
+        reopened.LastLocation.Should().Be("epubcfi(/6/10!/4/4,/1:26)");
+        var reopenedEntry = reopenBody.GetProperty("entries").EnumerateArray()
+            .Single(e => e.GetProperty("book_id").GetString() == id);
+        reopenedEntry.GetProperty("reading_status").GetString().Should().Be("reading");
+        reopenedEntry.TryGetProperty("reopen", out _).Should().BeFalse(
+            "reopen is a write-only signal and must not appear on the wire");
+    }
+
     private HttpClient AuthedClient(string token)
     {
         var client = _factory.CreateClient();

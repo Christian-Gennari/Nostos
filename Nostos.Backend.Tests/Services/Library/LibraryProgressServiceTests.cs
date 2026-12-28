@@ -31,6 +31,56 @@ public sealed class LibraryProgressServiceTests
     }
 
     [Fact]
+    public async Task Progress_update_below_100_on_a_finished_book_preserves_finished_at()
+    {
+        using var graph = new LibraryTestGraph();
+        var bookId = await CreateBookAsync(graph);
+        await graph.Progress.UpdateProgressAsync(bookId, "finish", 100, playbackRate: 1.5);
+        DateTime? originalFinishedAt;
+        await using (var db = await graph.Contexts.CreateDbContextAsync())
+        {
+            var progress = (await db.Books.SingleAsync(b => b.Id == bookId)).Progress;
+            originalFinishedAt = progress.FinishedAt;
+            originalFinishedAt.Should().NotBeNull();
+        }
+
+        var result = await graph.Progress.UpdateProgressAsync(bookId, "loc-26", 26, playbackRate: 1.75);
+
+        result.Data.Should().BeEquivalentTo(new { updated = true });
+        await using var check = await graph.Contexts.CreateDbContextAsync();
+        var stored = (await check.Books.SingleAsync(b => b.Id == bookId)).Progress;
+        stored.ProgressPercent.Should().Be(26);
+        stored.LastLocation.Should().Be("loc-26");
+        stored.PlaybackRate.Should().Be(1.75);
+        stored.FinishedAt.Should().Be(originalFinishedAt,
+            "an ordinary progress save never clears FinishedAt");
+    }
+
+    [Fact]
+    public async Task Progress_update_with_reopen_clears_finished_at_and_stores_the_new_position()
+    {
+        using var graph = new LibraryTestGraph();
+        var bookId = await CreateBookAsync(graph);
+        await graph.Progress.UpdateProgressAsync(bookId, "finish", 100, playbackRate: 1.5);
+        await using (var db = await graph.Contexts.CreateDbContextAsync())
+        {
+            (await db.Books.SingleAsync(b => b.Id == bookId)).Progress.FinishedAt.Should().NotBeNull();
+        }
+
+        var result = await graph.Progress.UpdateProgressAsync(
+            bookId, "reopen-loc", 26, playbackRate: 1.25, reopen: true);
+
+        result.Data.Should().BeEquivalentTo(new { updated = true });
+        await using var check = await graph.Contexts.CreateDbContextAsync();
+        var stored = (await check.Books.SingleAsync(b => b.Id == bookId)).Progress;
+        stored.FinishedAt.Should().BeNull("reopen clears the finished state");
+        stored.ProgressPercent.Should().Be(26);
+        stored.LastLocation.Should().Be("reopen-loc");
+        stored.PlaybackRate.Should().Be(1.25);
+        stored.LastReadAt.Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task Progress_update_for_a_missing_book_advances_nothing()
     {
         using var graph = new LibraryTestGraph();

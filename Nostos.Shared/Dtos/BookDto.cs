@@ -261,7 +261,13 @@ public record UpdateBookDto(
     string? EditionSubtitle = null
 );
 
-public record UpdateProgressDto(string Location, int Percentage, double? PlaybackRate = null);
+public record UpdateProgressDto(
+    string Location,
+    int Percentage,
+    double? PlaybackRate = null,
+    // APPENDED. Explicit "Read again": clear FinishedAt and store this position.
+    // Omitted by older clients, so it must default to false.
+    bool? Reopen = null);
 
 /// <summary>
 /// Full replacement set of collections a book belongs to. An empty list clears
