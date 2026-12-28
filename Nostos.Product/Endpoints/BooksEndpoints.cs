@@ -188,13 +188,13 @@ public static class BooksEndpoints
             }
         );
 
-        // UPDATE progress (canonical service; validated 0..100, FinishedAt
-        // alignment, version bump; not receipt-guarded by design)
+        // UPDATE progress (canonical service; validated 0..100, preserves FinishedAt
+        // unless dto.Reopen is true, version bump; not receipt-guarded by design)
         group.MapPut(
             "/{id}/progress",
             async (Guid id, UpdateProgressDto dto, ILibraryService library, CancellationToken ct) =>
             {
-                var result = await library.UpdateProgressAsync(id, dto.Location, dto.Percentage, dto.PlaybackRate, ct);
+                var result = await library.UpdateProgressAsync(id, dto.Location, dto.Percentage, dto.PlaybackRate, dto.Reopen == true, ct);
                 return LibraryHttpMapper.MapError(result) ?? Results.Ok(result.Data);
             }
         );

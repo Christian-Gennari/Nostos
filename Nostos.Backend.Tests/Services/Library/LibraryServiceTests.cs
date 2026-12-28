@@ -438,9 +438,16 @@ public sealed class LibraryServiceTests : IClassFixture<SqliteTestFixture>
         (await GetBookAsync(h, bookId)).FinishedAt.Should().NotBeNull("the last page finishes the book");
 
         await h.Service.UpdateProgressAsync(bookId, """{"page":700}""", PaperPageProgress.Percent(700, 880));
+        var pagedBack = await GetBookAsync(h, bookId);
+        pagedBack.FinishedAt.Should().NotBeNull("an ordinary save below 100 preserves FinishedAt");
+        pagedBack.ProgressPercent.Should().Be(79);
+
+        await h.Service.UpdateProgressAsync(
+            bookId, """{"page":10}""", PaperPageProgress.Percent(10, 880), reopen: true);
         var reopened = await GetBookAsync(h, bookId);
-        reopened.FinishedAt.Should().BeNull("a lower page un-finishes it, as for EPUB and PDF");
-        reopened.ProgressPercent.Should().Be(79);
+        reopened.FinishedAt.Should().BeNull("explicit reopen un-finishes it");
+        reopened.ProgressPercent.Should().Be(1);
+        reopened.LastLocation.Should().Be("""{"page":10}""");
     }
 
     [Fact]

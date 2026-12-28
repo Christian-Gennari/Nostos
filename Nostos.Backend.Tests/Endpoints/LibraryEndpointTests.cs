@@ -474,13 +474,57 @@ public sealed class LibraryEndpointTests : IClassFixture<LibraryEndpointFactory>
         var finished = (await Client.GetFromJsonAsync<BookDto>($"/api/books/{book.Id}"))!;
         finished.ProgressPercent.Should().Be(100);
         finished.FinishedAt.Should().NotBeNull();
+        var originalFinishedAt = finished.FinishedAt;
 
-        var backTo50 = await Client.PutAsJsonAsync($"/api/books/{book.Id}/progress", new { location = "epub.cfi", percentage = 50 });
+        // Ordinary progress saves never clear FinishedAt: paging back only moves
+        // the saved place, so a re-reader keeps the original finish date.
+        var backTo50 = await Client.PutAsJsonAsync($"/api/books/{book.Id}/progress", new { location = "epub.cfi-50", percentage = 50 });
         backTo50.StatusCode.Should().Be(HttpStatusCode.OK);
 
         var resumed = (await Client.GetFromJsonAsync<BookDto>($"/api/books/{book.Id}"))!;
         resumed.ProgressPercent.Should().Be(50);
-        resumed.FinishedAt.Should().BeNull("progress below 100 must clear the finished state");
+        resumed.LastLocation.Should().Be("epub.cfi-50");
+        resumed.FinishedAt.Should().Be(originalFinishedAt,
+            "an ordinary progress save below 100 must preserve FinishedAt");
+
+        // Only the explicit "Read again" signal clears FinishedAt.
+        var readAgain = await Client.PutAsJsonAsync($"/api/books/{book.Id}/progress",
+            new { location = "epub.cfi-again", percentage = 26, reopen = true });
+        readAgain.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var reopened = (await Client.GetFromJsonAsync<BookDto>($"/api/books/{book.Id}"))!;
+        reopened.ProgressPercent.Should().Be(26);
+        reopened.LastLocation.Should().Be("epub.cfi-again");
+        reopened.FinishedAt.Should().BeNull("explicit reopen clears the finished state");
+    }
+
+    [Fact]
+    public async Task Progress_update_below_100_on_a_finished_book_preserves_finished_at()
+    {
+        var created = await Client.PostAsJsonAsync("/api/books", new
+        {
+            type = "physical",
+            title = $"KeepFinished {Guid.NewGuid():N}",
+        });
+        var book = (await created.Content.ReadFromJsonAsync<BookDto>())!;
+
+        var at100 = await Client.PutAsJsonAsync($"/api/books/{book.Id}/progress",
+            new { location = "epub.cfi-end", percentage = 100 });
+        at100.StatusCode.Should().Be(HttpStatusCode.OK);
+        var finished = (await Client.GetFromJsonAsync<BookDto>($"/api/books/{book.Id}"))!;
+        var originalFinishedAt = finished.FinishedAt;
+        originalFinishedAt.Should().NotBeNull();
+
+        var save = await Client.PutAsJsonAsync($"/api/books/{book.Id}/progress",
+            new { location = "epub.cfi-26", percentage = 26 });
+        save.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var after = (await Client.GetFromJsonAsync<BookDto>($"/api/books/{book.Id}"))!;
+        after.ProgressPercent.Should().Be(26);
+        after.LastLocation.Should().Be("epub.cfi-26");
+        after.LastReadAt.Should().NotBeNull();
+        after.FinishedAt.Should().Be(originalFinishedAt,
+            "an ordinary progress save never clears FinishedAt");
     }
 
     [Fact]

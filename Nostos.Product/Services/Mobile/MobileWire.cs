@@ -103,7 +103,12 @@ public sealed record MobileProgressEntryDto(
     double? AudioSeconds = null,
     [property: JsonPropertyName("playback_rate")]
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    double? PlaybackRate = null);
+    double? PlaybackRate = null,
+    // APPENDED. Explicit "Read again": clear FinishedAt and store this position.
+    // Omitted on write when null, so responses never carry the key.
+    [property: JsonPropertyName("reopen")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    bool? Reopen = null);
 
 public sealed record MobileCreateBookRequest(
     [property: JsonPropertyName("title")] string? Title = null,

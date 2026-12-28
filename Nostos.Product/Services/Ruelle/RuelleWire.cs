@@ -158,7 +158,12 @@ public sealed record RuelleProgressEntryDto(
     string? ReadingStatus,
     [property: JsonPropertyName("updated_at")] string UpdatedAt,
     [property: JsonIgnore] double? PlaybackRate = null,
-    [property: JsonIgnore] bool DeriveAudioPercent = false);
+    [property: JsonIgnore] bool DeriveAudioPercent = false,
+    // APPENDED. Explicit "Read again": clear FinishedAt and store this position.
+    // Omitted on write when null, so responses never carry the key.
+    [property: JsonPropertyName("reopen")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    bool? Reopen = null);
 
 public sealed record RuelleProgressSyncRequest(
     [property: JsonPropertyName("since")] string? Since,

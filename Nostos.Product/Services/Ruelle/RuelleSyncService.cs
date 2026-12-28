@@ -862,13 +862,16 @@ public sealed class RuelleSyncService(
 
                     var isFinished = string.Equals(entry.ReadingStatus, "finished", StringComparison.OrdinalIgnoreCase)
                         || clampedPercent >= 100;
-                    if (isFinished)
-                    {
-                        book.Progress.FinishedAt ??= incomingUpdatedAt;
-                    }
-                    else if (string.Equals(entry.ReadingStatus, "reading", StringComparison.OrdinalIgnoreCase))
+                    // Finished stays finished on ordinary syncs, whichever
+                    // reading_status an older client sends. Only an explicit
+                    // reopen ("Read again") clears FinishedAt.
+                    if (entry.Reopen == true)
                     {
                         book.Progress.FinishedAt = null;
+                    }
+                    else if (isFinished)
+                    {
+                        book.Progress.FinishedAt ??= incomingUpdatedAt;
                     }
                 }
             }
