@@ -265,6 +265,9 @@
         (commitFailed)="handleCommitFailed()"
         (surfaceInteracted)="handleSurfaceInteraction()"
         (highlightActivated)="handleHighlightActivated($event)"
+        (progressSaved)="onReaderProgressSaved($event)"
+        (inReaderJumpRequested)="handleInReaderJumpRequested()"
+        (lookupEndedAutomatically)="handleLookupEndedAutomatically()"
       />
       } @placeholder {
       <nostos-loading-indicator class="reader-loading" label="Opening book" />
@@ -273,7 +276,7 @@
       }
       } @case ('epub') {
       @defer (on immediate) {
-      <app-epub-reader #epubReader [bookId]="book()!.id" [book]="book()" [highlightColour]="highlightColour()" [notes]="readerNotes()" (noteCreated)="handleNoteCreated($event)" (noteLocated)="handleNoteLocated($event)" (selectionCaptured)="handleSelectionCaptured($event)" (selectionAnchored)="handleSelectionAnchored($event)" (selectionTouchRect)="handleSelectionTouchRect($event)" [style.transform]="selectionShiftTransform()" (selectionDismissed)="handleSelectionDismissed()" (commitFailed)="handleCommitFailed()" (exitRequested)="goBack()" (searchRequested)="openSearch()" (surfaceInteracted)="handleSurfaceInteraction()" (highlightActivated)="handleHighlightActivated($event)" />
+      <app-epub-reader #epubReader [bookId]="book()!.id" [book]="book()" [highlightColour]="highlightColour()" [notes]="readerNotes()" (noteCreated)="handleNoteCreated($event)" (noteLocated)="handleNoteLocated($event)" (selectionCaptured)="handleSelectionCaptured($event)" (selectionAnchored)="handleSelectionAnchored($event)" (selectionTouchRect)="handleSelectionTouchRect($event)" [style.transform]="selectionShiftTransform()" (selectionDismissed)="handleSelectionDismissed()" (commitFailed)="handleCommitFailed()" (exitRequested)="goBack()" (searchRequested)="openSearch()" (surfaceInteracted)="handleSurfaceInteraction()" (highlightActivated)="handleHighlightActivated($event)" (progressSaved)="onReaderProgressSaved($event)" (inReaderJumpRequested)="handleInReaderJumpRequested()" (lookupEndedAutomatically)="handleLookupEndedAutomatically()" />
       } @placeholder {
       <nostos-loading-indicator class="reader-loading" label="Opening book" />
       } @error {
@@ -437,6 +440,119 @@
         (showInNotes)="showActiveHighlightInNotes()"
         (deleteHighlight)="deleteActiveHighlight()"
       />
+      }
+
+      @if (!loading() && !loadError() && book() && fileType()) {
+        @if (lookupSession.active()) {
+        <div class="lookup-bar" role="region" aria-label="Reading place" data-testid="reader-lookup-bar">
+          @if (lookupSession.isFinishedLookup()) {
+          <span class="lookup-bar-label">Finished</span>
+          <button
+            appButton
+            variant="secondary"
+            size="sm"
+            type="button"
+            class="lookup-bar-action"
+            data-testid="lookup-read-again"
+            (click)="openReadAgainConfirm()"
+          >Read again</button>
+          } @else {
+          <span class="lookup-bar-label">{{ lookupSession.barLabel() }}</span>
+          @if (lookupSession.hasSavedPlace()) {
+          <button
+            appButton
+            variant="secondary"
+            size="sm"
+            type="button"
+            class="lookup-bar-action"
+            data-testid="lookup-go-back"
+            (click)="lookupGoBack()"
+          >Go back</button>
+          }
+          <button
+            appButton
+            [variant]="lookupSession.emphasizeReadFromHere() ? 'primary' : 'secondary'"
+            size="sm"
+            type="button"
+            class="lookup-bar-action"
+            [class.is-emphasized]="lookupSession.emphasizeReadFromHere()"
+            data-testid="lookup-read-from-here"
+            (click)="lookupReadFromHere()"
+          >Read from here</button>
+          }
+        </div>
+        @if (readAgainConfirmOpen()) {
+        <div
+          class="lookup-confirm"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="lookup-read-again-title"
+          aria-describedby="lookup-read-again-desc"
+          data-testid="lookup-read-again-confirm"
+        >
+          <p id="lookup-read-again-title" class="lookup-confirm-title">Read again?</p>
+          <p id="lookup-read-again-desc" class="lookup-confirm-text">Read from here again? This clears this edition's finish date.</p>
+          <div class="lookup-confirm-actions">
+            <button
+              appButton
+              variant="secondary"
+              size="sm"
+              type="button"
+              data-testid="lookup-read-again-cancel"
+              (click)="cancelReadAgain()"
+            >Cancel</button>
+            <button
+              appButton
+              variant="primary"
+              size="sm"
+              type="button"
+              data-testid="lookup-read-again-confirm-btn"
+              (click)="confirmReadAgain()"
+            >Read again</button>
+          </div>
+        </div>
+        }
+        } @else if (lookupSession.placeMovedUndo()) {
+        <div class="lookup-bar lookup-bar-moved" role="status" data-testid="lookup-place-moved-bar">
+          <span class="lookup-bar-label">Place moved</span>
+          <button
+            appButton
+            variant="secondary"
+            size="sm"
+            type="button"
+            class="lookup-bar-action"
+            data-testid="lookup-undo"
+            (click)="undoPlaceMoved()"
+          >Undo</button>
+        </div>
+        } @else if (lookupSession.resumeOffer(); as offer) {
+        <div
+          class="lookup-bar lookup-bar-resume"
+          role="region"
+          aria-label="Continue where you read on"
+          data-testid="lookup-resume-offer"
+        >
+          <span class="lookup-bar-label">You read on to {{ offer.percent }}% last time. Continue from there?</span>
+          <button
+            appButton
+            variant="primary"
+            size="sm"
+            type="button"
+            class="lookup-bar-action"
+            data-testid="lookup-resume-continue"
+            (click)="continueFromResumeOffer()"
+          >Continue</button>
+          <button
+            appButton
+            variant="secondary"
+            size="sm"
+            type="button"
+            class="lookup-bar-action"
+            data-testid="lookup-resume-dismiss"
+            (click)="lookupSession.dismissResumeOffer()"
+          >Dismiss</button>
+        </div>
+        }
       }
     </main>
 

@@ -74,6 +74,14 @@ import { NostosIconComponent } from '../ui/icon/nostos-icon.component';
 import { readReaderReturnOrigin } from '../core/navigation/studio-reader-navigation';
 import { ToastService } from '../core/services/toast.service';
 import { FinishEditionsService } from '../core/services/finish-editions.service';
+import { bookReadingStatusOf } from '../core/reading-status';
+import {
+  clearedReaderSourceQueryParams,
+  hasReaderSourceParams,
+  parseReaderNavigationIntent,
+  readerSourceQueryParams,
+} from '../core/reader-link';
+import { ReaderLookupSession } from './reader-lookup-session';
 import {
   finishEditionsPrompt,
   finishTargetIds,
@@ -232,6 +240,7 @@ import { EmptyStateComponent } from '../ui/empty-state/empty-state.component';
     ReaderProgressScope,
     ReaderOverlayFocus,
     ReaderNotesSession,
+    ReaderLookupSession,
   ],
   templateUrl: './reader-shell.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -261,6 +270,19 @@ export class ReaderShell implements OnInit, OnDestroy {
 
     // The pager's service follows the mounted reader's report as it changes.
     effect(() => this.progress.update(this.progressState()));
+
+    // A "Place moved" Undo notice hides itself after eight seconds.
+    effect(() => {
+      const undo = this.lookupSession.placeMovedUndo();
+      untracked(() => {
+        if (!undo) {
+          this.timers.clear(this.undoHideTimer);
+          this.undoHideTimer = null;
+          return;
+        }
+        this.scheduleUndoHide();
+      });
+    });
 
     // The progress endpoint finishes an edition at 100% (LibraryProgressService
     // sets FinishedAt). When that happens and other editions are unfinished,
@@ -819,9 +841,11 @@ export class ReaderShell implements OnInit, OnDestroy {
     const handoff = this.readAlong.handoffToAudioReader();
     if (!handoff) return;
     this.readAlong.stop();
-    const queryParams: Record<string, number> =
-      handoff.positionSeconds > 0 ? { sourceTime: Math.floor(handoff.positionSeconds) } : {};
-    void this.router.navigate(['/read', handoff.audioBookId], { queryParams });
+    const source = handoff.positionSeconds > 0 ? { sourceTime: Math.floor(handoff.positionSeconds) } : {};
+    const intent = this.lookupSession.active() ? 'lookup' : 'continue';
+    void this.router.navigate(['/read', handoff.audioBookId], {
+      queryParams: readerSourceQueryParams(source, intent),
+    });
   }
 
   matchPageToAudio(): void {
@@ -1219,10 +1243,12 @@ export class ReaderShell implements OnInit, OnDestroy {
   }
 
   nextSearchResult(): void {
+    this.prepareInReaderJump();
     void this.activeReader()?.nextSearchResult?.();
   }
 
   previousSearchResult(): void {
+    this.prepareInReaderJump();
     void this.activeReader()?.previousSearchResult?.();
   }
 
@@ -1235,6 +1261,7 @@ export class ReaderShell implements OnInit, OnDestroy {
   private pendingGroundedSourceTarget: ReaderSourceTarget | null = null;
   private pendingSourceNoteId: string | null = null;
   private observedGroundedSourceKey: string | null | undefined;
+  private latestQueryParams: ParamMap | null = null;
   private sourceNavigationGeneration = 0;
   private sourceNavigationSubscription: { unsubscribe(): void } | null = null;
   private bookNavigationSubscription: { unsubscribe(): void } | null = null;
@@ -1257,6 +1284,13 @@ export class ReaderShell implements OnInit, OnDestroy {
    * shell, its template and its specs already use.
    */
   private readonly notesSession = inject(ReaderNotesSession);
+  /** Lookup mode for the open book: a read-only visit that never moves the place. */
+  readonly lookupSession = inject(ReaderLookupSession);
+  /** True while a `continue` landing waits for its first saved position. */
+  pendingContinueStrip = false;
+  /** The "Read again" confirmation panel for a finished lookup. */
+  readonly readAgainConfirmOpen = signal(false);
+  private undoHideTimer: ReturnType<typeof setTimeout> | null = null;
   readonly dbNotes = this.notesSession.notes;
   /** The book's notes have been read once; the page readers draw from them. */
   readonly notesLoaded = this.notesSession.loaded;
@@ -1293,17 +1327,19 @@ export class ReaderShell implements OnInit, OnDestroy {
   readonly topicMap = computed(() => this.brain.lookup());
 
   // --- UNIFIED READER LOGIC ---
-  fileType = computed<'pdf' | 'epub' | 'audio' | null>(() => {
+  private formatOfBook(book: any): 'pdf' | 'epub' | 'audio' | null {
     // A multi-track audiobook has tracks instead of a single file name.
-    if (this.book()?.tracks?.length) return 'audio';
-    const fileName = this.book()?.fileName?.toLowerCase();
+    if (book?.tracks?.length) return 'audio';
+    const fileName = book?.fileName?.toLowerCase();
     if (!fileName) return null;
     if (fileName.endsWith('.pdf')) return 'pdf';
     if (fileName.endsWith('.epub')) return 'epub';
     if (fileName.endsWith('.m4b') || fileName.endsWith('.m4a') || fileName.endsWith('.mp3'))
       return 'audio';
     return null;
-  });
+  }
+
+  fileType = computed<'pdf' | 'epub' | 'audio' | null>(() => this.formatOfBook(this.book()));
 
   readonly immersiveReader = computed(
     () => this.fileType() === 'epub' || this.fileType() === 'pdf',
@@ -1549,9 +1585,273 @@ export class ReaderShell implements OnInit, OnDestroy {
   }
 
   handleTocClick(item: TocItem) {
+    if (this.fileType() === 'epub' || this.fileType() === 'pdf') this.prepareInReaderJump();
     this.activeReader()?.goTo(item.target);
     this.tocOpen.set(false);
     this.restoreOverlayFocus();
+  }
+
+  // --- Lookup mode (PR 2C: EPUB, PDF and the persistent place bar) ---
+
+  /** This reader's current percent without assuming a full IReader in test stand-ins. */
+  private readerPercent(reader: IReader | null): number | null {
+    const direct = reader?.getCurrentProgressPercent?.();
+    if (typeof direct === 'number') return direct;
+    try {
+      const percent = reader?.progress?.()?.percentage;
+      if (typeof percent === 'number') return percent;
+    } catch {
+      // A lightweight reader stand-in may not expose progress().
+    }
+    return null;
+  }
+
+  /** Enter lookup (or keep it active) before any in-reader jump navigates. */
+  private prepareInReaderJump(): void {
+    const reader = this.activeReader();
+    if (!reader) return;
+    if (this.lookupSession.active()) {
+      this.lookupSession.enterFromInReaderJump();
+      return;
+    }
+    reader.flushPendingProgress?.();
+    const book = this.book();
+    const currentLocation = reader.getCurrentLocation?.() ?? book?.lastLocation ?? null;
+    const currentPercent =
+      this.readerPercent(reader) ?? book?.progressPercent ?? null;
+    const entered = this.lookupSession.enterFromInReaderJump({
+      location: currentLocation,
+      percent: currentPercent,
+    });
+    if (entered) reader.cancelPendingProgress?.();
+  }
+
+  /**
+   * Enter lookup for a same-book source-link query-param change, flushing
+   * pending progress first and keeping an unstarted book unstarted.
+   */
+  private prepareLookupEntry(options: { forceEvenIfUnstarted?: boolean } = {}): void {
+    const book = this.book();
+    if (!book) return;
+    if (this.lookupSession.active()) {
+      this.lookupSession.enterFromInReaderJump();
+      return;
+    }
+    const reader = this.activeReader();
+    reader?.flushPendingProgress?.();
+    if (this.lookupSession.hasSavedPlace()) {
+      const currentLocation = reader?.getCurrentLocation?.() ?? book.lastLocation ?? null;
+      const currentPercent =
+        this.readerPercent(reader) ?? book.progressPercent ?? null;
+      if (
+        this.lookupSession.enterFromInReaderJump({
+          location: currentLocation,
+          percent: currentPercent,
+        })
+      ) {
+        reader?.cancelPendingProgress?.();
+        return;
+      }
+    }
+    if (!options.forceEvenIfUnstarted) return;
+    this.lookupSession.initializeForBook({
+      bookId: book.id,
+      format: this.formatOfBook(book) ?? 'epub',
+      location: book.lastLocation ?? null,
+      percent: book.progressPercent ?? null,
+      finishedAt: book.finishedAt ?? null,
+      overallStatus: bookReadingStatusOf(book, book.otherEditions).status,
+      hasSourceTarget: true,
+      intent: 'lookup',
+    });
+  }
+
+  /** A reader's internal link or search result is about to jump: enter lookup. */
+  handleInReaderJumpRequested(): void {
+    this.prepareInReaderJump();
+  }
+
+  lookupGoBack(): void {
+    const place = this.lookupSession.endViaGoBack();
+    this.readAgainConfirmOpen.set(false);
+    if (place?.location) {
+      void this.activeReader()?.returnToSavedPlace?.(place.location);
+    }
+    this.clearSourceQueryParams();
+  }
+
+  lookupReadFromHere(): void {
+    const book = this.book();
+    if (!book) return;
+    const reader = this.activeReader();
+    let saved = reader?.saveCurrentPlaceNow?.() ?? null;
+    if (!saved) {
+      const location =
+        reader?.getCurrentLocation?.() ?? book.lastLocation ?? '';
+      const percentage =
+        this.readerPercent(reader) ?? book.progressPercent ?? 0;
+      if (!location && !(percentage > 0)) return;
+      saved = { location, percentage };
+      reader?.cancelPendingProgress?.();
+      this.booksService
+        .updateProgress(book.id, location, percentage)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          error: (error) => console.warn('Could not save reading progress:', error),
+        });
+    }
+    this.lookupSession.endViaReadFromHere(saved.location, saved.percentage);
+    this.book.update((b: Book | null) =>
+      b && b.id === book.id
+        ? { ...b, lastLocation: saved!.location, progressPercent: saved!.percentage }
+        : b,
+    );
+    this.scheduleUndoHide();
+    this.clearSourceQueryParams();
+  }
+
+  openReadAgainConfirm(): void {
+    this.readAgainConfirmOpen.set(true);
+  }
+
+  cancelReadAgain(): void {
+    this.readAgainConfirmOpen.set(false);
+  }
+
+  confirmReadAgain(): void {
+    const book = this.book();
+    const reader = this.activeReader();
+    const saved = reader?.saveCurrentPlaceNow?.({ reopen: true }) ?? null;
+    const location =
+      saved?.location ??
+      reader?.getCurrentLocation?.() ??
+      book?.lastLocation ??
+      '';
+    const percentage =
+      saved?.percentage ??
+      this.readerPercent(reader) ??
+      book?.progressPercent ??
+      0;
+    if (!saved && book?.id) {
+      reader?.cancelPendingProgress?.();
+      this.booksService
+        .updateProgress(book.id, location, percentage, undefined, { reopen: true })
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          error: (error) => console.warn('Could not save reading progress:', error),
+        });
+    }
+    this.lookupSession.endViaReadAgain(location, percentage);
+    this.book.update((b: Book | null) =>
+      b
+        ? { ...b, finishedAt: null, progressPercent: percentage, lastLocation: location }
+        : b,
+    );
+    this.readAgainConfirmOpen.set(false);
+    this.clearSourceQueryParams();
+  }
+
+  undoPlaceMoved(): void {
+    const undo = this.lookupSession.placeMovedUndo();
+    if (!undo) return;
+    this.timers.clear(this.undoHideTimer);
+    this.undoHideTimer = null;
+    this.lookupSession.clearPlaceMovedUndo();
+    const book = this.book();
+    const previous = undo.previousPlace;
+    const bookId = book?.id ?? previous.bookId;
+    if (!bookId) return;
+    const hadPlace = !!previous.location || (previous.percent ?? 0) > 0;
+    if (hadPlace) {
+      this.booksService
+        .updateProgress(bookId, previous.location ?? '', previous.percent ?? 0)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          error: (error) => console.warn('Could not restore reading progress:', error),
+        });
+      if (previous.location) {
+        void this.activeReader()?.returnToSavedPlace?.(previous.location);
+      }
+      this.lookupSession.recordNormalReadingPlace(previous.location, previous.percent);
+      this.book.update((b: Book | null) =>
+        b && b.id === bookId
+          ? { ...b, lastLocation: previous.location, progressPercent: previous.percent }
+          : b,
+      );
+    } else {
+      this.booksService
+        .resetProgress(bookId)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          error: (error) => console.warn('Could not restore reading progress:', error),
+        });
+      this.lookupSession.recordNormalReadingPlace(null, null);
+      this.book.update((b: Book | null) =>
+        b && b.id === bookId ? { ...b, lastLocation: null, progressPercent: 0 } : b,
+      );
+    }
+  }
+
+  continueFromResumeOffer(): void {
+    const offer = this.lookupSession.consumeResumeOffer();
+    if (!offer) return;
+    const reader = this.activeReader();
+    const bookId = this.book()?.id ?? offer.bookId;
+    reader?.cancelPendingProgress?.();
+    reader?.goTo(offer.location);
+    this.booksService
+      .updateProgress(bookId, offer.location, offer.percent)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        error: (error) => console.warn('Could not save reading progress:', error),
+      });
+    this.lookupSession.recordNormalReadingPlace(offer.location, offer.percent);
+    this.book.update((b: Book | null) =>
+      b && b.id === bookId
+        ? { ...b, lastLocation: offer.location, progressPercent: offer.percent }
+        : b,
+    );
+  }
+
+  /** A normal progress save landed: clear a continue landing's URL params. */
+  onReaderProgressSaved(_report?: { location: string; percentage: number }): void {
+    if (!this.pendingContinueStrip) return;
+    this.pendingContinueStrip = false;
+    this.clearSourceQueryParams();
+  }
+
+  /** Lookup ended by paging back onto the saved place: drop the source params. */
+  handleLookupEndedAutomatically(): void {
+    this.clearSourceQueryParams();
+  }
+
+  private scheduleUndoHide(): void {
+    this.timers.clear(this.undoHideTimer);
+    this.undoHideTimer = this.timers.after(8000, () => {
+      this.undoHideTimer = null;
+      this.lookupSession.clearPlaceMovedUndo();
+    });
+  }
+
+  /**
+   * Remove every source position and intent query param with `replaceUrl`,
+   * so a refresh is an ordinary open. Never called during active lookup.
+   */
+  private clearSourceQueryParams(): void {
+    if (this.lookupSession.active()) return;
+    const snapshot = this.route.snapshot.queryParamMap;
+    const latest = this.latestQueryParams;
+    const hasParams = (params: ParamMap | null | undefined): boolean =>
+      !!params && (hasReaderSourceParams(params) || params.has('intent'));
+    if (!hasParams(snapshot) && !hasParams(latest)) return;
+    this.latestQueryParams = null;
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: clearedReaderSourceQueryParams(),
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+    this.observedGroundedSourceKey = null;
   }
 
   // --- INITIALIZATION ---
@@ -1572,6 +1872,7 @@ export class ReaderShell implements OnInit, OnDestroy {
     // re-paginated the book under the passage being marked (#1270).
     if (typeof window !== 'undefined') {
       this.stopKeyboardOverlay = overlayKeyboardWhileReading(this.host.nativeElement);
+      window.addEventListener('pagehide', this.onPageHide);
     }
     if (typeof document !== 'undefined') {
       document.addEventListener('keydown', this.onDocumentKeydown);
@@ -1579,6 +1880,9 @@ export class ReaderShell implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.lookupSession.persistSustainedOfferIfNeeded();
+    this.timers.clear(this.undoHideTimer);
+    this.undoHideTimer = null;
     this.timers.clear(this.searchDebounce);
     this.searchDebounce = null;
     this.placeKeeper.stop();
@@ -1597,9 +1901,17 @@ export class ReaderShell implements OnInit, OnDestroy {
     if (typeof document !== 'undefined') {
       document.removeEventListener('keydown', this.onDocumentKeydown);
     }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pagehide', this.onPageHide);
+    }
     this.stopKeyboardOverlay?.();
     this.stopKeyboardOverlay = null;
   }
+
+  /** Leaving or hiding the reader keeps any sustained lookup offer for next time. */
+  readonly onPageHide = (): void => {
+    this.lookupSession.persistSustainedOfferIfNeeded();
+  };
 
   private watchBookNavigation(): void {
     const paramMap = this.route.paramMap;
@@ -1622,6 +1934,13 @@ export class ReaderShell implements OnInit, OnDestroy {
   }
 
   private loadBook(id: string): void {
+    // Leaving a book after reading on during lookup keeps the resume offer.
+    this.lookupSession.persistSustainedOfferIfNeeded();
+    this.lookupSession.reset();
+    this.pendingContinueStrip = false;
+    this.readAgainConfirmOpen.set(false);
+    this.timers.clear(this.undoHideTimer);
+    this.undoHideTimer = null;
     // Clear transient format state while the previous mounted reader is still
     // reachable. Once ready=false, activeReader() deliberately disappears.
     this.closeSearch(false);
@@ -1659,6 +1978,21 @@ export class ReaderShell implements OnInit, OnDestroy {
     this.booksService.get(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (b) => {
         if (generation !== this.bookLoadGeneration) return;
+        const overallStatus = bookReadingStatusOf(b, b.otherEditions).status;
+        const params = this.route.snapshot.queryParamMap;
+        const hasSourceTarget = hasReaderSourceParams(params);
+        const intent = parseReaderNavigationIntent(params);
+        this.lookupSession.initializeForBook({
+          bookId: b.id,
+          format: this.formatOfBook(b) ?? 'epub',
+          location: b.lastLocation ?? null,
+          percent: b.progressPercent ?? null,
+          finishedAt: b.finishedAt ?? null,
+          overallStatus,
+          hasSourceTarget,
+          intent,
+        });
+        this.pendingContinueStrip = intent === 'continue' && !this.lookupSession.active();
         this.book.set(b);
         this.recentItems.recordBook(b);
         this.loading.set(false);
@@ -1709,9 +2043,12 @@ export class ReaderShell implements OnInit, OnDestroy {
   }
 
   private onGroundedSourceParams(params: ParamMap | null | undefined): void {
+    if (params) this.latestQueryParams = params;
     const target = this.parseGroundedSourceTarget(params);
     const sourceNote = params?.get('sourceNote')?.trim().toLowerCase() || null;
-    const key = target ? JSON.stringify(target) : sourceNote ? `note:${sourceNote}` : null;
+    const intent = parseReaderNavigationIntent(params);
+    const targetKey = target ? JSON.stringify(target) : sourceNote ? `note:${sourceNote}` : null;
+    const key = targetKey ? `${intent ?? ''}:${targetKey}` : null;
 
     // Query-param emissions can include unrelated reader state. Re-navigate only
     // when the grounded target itself changes. Clearing the source params resets
@@ -1723,6 +2060,18 @@ export class ReaderShell implements OnInit, OnDestroy {
     this.sourceNavigationGeneration++;
     this.pendingGroundedSourceTarget = target;
     this.pendingSourceNoteId = target ? null : sourceNote;
+
+    if (key && this.book() && this.isLoadedBookForCurrentRoute()) {
+      if (intent === 'lookup') {
+        // A same-book lookup link flushes reading progress, then enters lookup
+        // even when the book has not been started.
+        this.prepareLookupEntry({ forceEvenIfUnstarted: true });
+      } else if (intent === 'continue') {
+        const status = bookReadingStatusOf(this.book(), this.book()?.otherEditions).status;
+        if (status !== 'finished') this.pendingContinueStrip = true;
+      }
+    }
+
     if (this.pendingSourceNoteId) this.jumpToSourceNote(this.sourceNavigationGeneration);
 
     if (target && this.ready()) {
@@ -1849,6 +2198,7 @@ export class ReaderShell implements OnInit, OnDestroy {
   readonly passageViewerOptions: Omit<PassageViewerRequest, 'noteId'> = {
     openInBook: (passage: Passage) => {
       this.notesOpen.set(false);
+      this.prepareInReaderJump();
       // A PDF turns to a page number; a CFI or a time stays a string.
       const page = passage.anchorKind === 'pdf_page' ? Number(passage.start) : NaN;
       this.activeReader()?.goTo(Number.isInteger(page) && page > 0 ? page : passage.start);
@@ -1890,7 +2240,10 @@ export class ReaderShell implements OnInit, OnDestroy {
   /** Turn to the waiting mark, to see where the passage starts or ends. */
   goToPassageMark(): void {
     const mark = this.passageMark();
-    if (mark) this.activeReader()?.goTo(mark.start);
+    if (mark) {
+      this.prepareInReaderJump();
+      this.activeReader()?.goTo(mark.start);
+    }
   }
 
   cancelPassageMark(): void {
@@ -1990,6 +2343,9 @@ export class ReaderShell implements OnInit, OnDestroy {
     if (!reader || !note) return;
 
     this.pendingSourceNoteId = null;
+    // A lookup link is already active from the query params or the book load;
+    // a continue link stays an ordinary open.
+    if (this.lookupSession.active()) this.prepareInReaderJump();
     // A stale highlight has no place to jump to: the link is its Re-pin action.
     if (noteNeedsRepin(note)) this.onRepinNote(note);
     else this.jumpToNote(reader, note);
@@ -2505,7 +2861,9 @@ export class ReaderShell implements OnInit, OnDestroy {
 
   onJumpToNote(note: Note) {
     const reader = this.activeReader();
-    if (reader && this.jumpToNote(reader, note)) {
+    if (!reader) return;
+    this.prepareInReaderJump();
+    if (this.jumpToNote(reader, note)) {
       // A full-width phone drawer must not keep hiding the passage the user
       // just asked to reveal. Closing on desktop is also the least surprising
       // destination-jump behavior.
@@ -2528,7 +2886,10 @@ export class ReaderShell implements OnInit, OnDestroy {
     // reader only has to select them again.
     if (this.fileType() === 'epub' && note.selectedText?.trim()) {
       const location = importedNoteLocation(note);
-      if (location) void this.activeReader()?.goToPassage?.(location);
+      if (location) {
+        this.prepareInReaderJump();
+        void this.activeReader()?.goToPassage?.(location);
+      }
     }
   }
 
@@ -2673,6 +3034,7 @@ export class ReaderShell implements OnInit, OnDestroy {
 
     // check if it's a valid number and we have a reader
     if (!isNaN(page) && this.activeReader()) {
+      this.prepareInReaderJump();
       this.activeReader()?.goTo(page);
       input.blur(); // Optional: remove focus after jumping
     }

@@ -118,6 +118,18 @@ class PdfReaderStub {
   previous = vi.fn();
   commitHighlight = vi.fn();
   discardHighlight = vi.fn();
+  progressSaved = output<{ location: string; percentage: number }>();
+  inReaderJumpRequested = output<void>();
+  lookupEndedAutomatically = output<void>();
+  getCurrentLocation = vi.fn((): string | null => null);
+  getCurrentProgressPercent = vi.fn(() => this.progress().percentage);
+  flushPendingProgress = vi.fn();
+  cancelPendingProgress = vi.fn();
+  saveCurrentPlaceNow = vi.fn(
+    (_options?: { reopen?: boolean }): { location: string; percentage: number } | null => null,
+  );
+  returnToSavedPlace = vi.fn((_location: string): void => undefined);
+  matchesSavedLocation = vi.fn((_location: string): boolean => false);
 }
 
 @Component({ selector: 'app-epub-reader', standalone: true, template: '' })
@@ -177,6 +189,18 @@ class EpubReaderStub {
   }>({ label: '', percentage: 0 });
   currentLocationTarget = signal<unknown>(null);
   goToSource = vi.fn(() => Promise.resolve());
+  progressSaved = output<{ location: string; percentage: number }>();
+  inReaderJumpRequested = output<void>();
+  lookupEndedAutomatically = output<void>();
+  getCurrentLocation = vi.fn((): string | null => null);
+  getCurrentProgressPercent = vi.fn(() => this.progress().percentage);
+  flushPendingProgress = vi.fn();
+  cancelPendingProgress = vi.fn();
+  saveCurrentPlaceNow = vi.fn(
+    (_options?: { reopen?: boolean }): { location: string; percentage: number } | null => null,
+  );
+  returnToSavedPlace = vi.fn((_location: string): void => undefined);
+  matchesSavedLocation = vi.fn((_location: string): boolean => false);
 }
 
 
@@ -344,7 +368,7 @@ async function configureReaderShell(
       },
       {
         provide: BooksService,
-        useValue: { get: booksGetSpy, updateProgress: vi.fn(() => of(null)) },
+        useValue: { get: booksGetSpy, updateProgress: vi.fn(() => of(null)), resetProgress: vi.fn(() => of(null)) },
       },
       {
         provide: NotesService,
@@ -4390,5 +4414,178 @@ describe('ReaderShell finishing at 100%', () => {
       request.next({ ...pdfWithAudio, id, finishedAt: '2026-10-01T10:00:00Z', progressPercent: 100 });
       request.complete();
     }
+  });
+});
+
+describe('ReaderShell lookup mode (PR 2C)', () => {
+  const readingBook = (overrides: Partial<Book> = {}) =>
+    ({
+      ...audiobook,
+      id: 'book-1',
+      type: 'ebook',
+      fileName: 'book.pdf',
+      progressPercent: 40,
+      lastLocation: JSON.stringify({ pageNumber: 4, yPercent: 0, rects: [] }),
+      finishedAt: null,
+      ...overrides,
+    }) as Book;
+
+  beforeEach(() => {
+    booksGetSpy.mockReset();
+    localStorage.clear();
+    document.documentElement.removeAttribute('data-theme');
+    mockMatchMedia();
+  });
+
+  async function openLookup(book: Book, params: Record<string, string | number> = {}) {
+    booksGetSpy.mockReturnValue(of(book));
+    const fixture = await configureReaderShell(params, book.id);
+    fixture.detectChanges();
+    fixture.detectChanges();
+    await mountReader(fixture);
+    await new Promise((resolve) => setTimeout(resolve, 130));
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  const pdfStubOf = (fixture: ComponentFixture<ReaderShell>) =>
+    fixture.debugElement.query(By.directive(PdfReaderStub)).componentInstance as PdfReaderStub;
+
+  it('shows the lookup bar for a lookup link, and Go back strips the source params', async () => {
+    const book = readingBook();
+    const fixture = await openLookup(book, { sourcePage: 9 });
+    const bar = fixture.nativeElement.querySelector('[data-testid="reader-lookup-bar"]') as HTMLElement;
+    expect(bar).not.toBeNull();
+    expect(bar.getAttribute('role')).toBe('region');
+    expect(bar.getAttribute('aria-label')).toBe('Reading place');
+    expect(bar.textContent).toContain('Your place: 40%');
+
+    const stub = pdfStubOf(fixture);
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    (fixture.nativeElement.querySelector('[data-testid="lookup-go-back"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.lookupSession.active()).toBe(false);
+    expect(stub.returnToSavedPlace).toHaveBeenCalledWith(book.lastLocation);
+    expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ replaceUrl: true }));
+    expect(fixture.nativeElement.querySelector('[data-testid="reader-lookup-bar"]')).toBeNull();
+    fixture.destroy();
+  });
+
+  it('Read from here moves the place, and Undo restores the previous place', async () => {
+    const book = readingBook();
+    const fixture = await openLookup(book, { sourcePage: 9 });
+    const stub = pdfStubOf(fixture);
+    const books = TestBed.inject(BooksService) as unknown as {
+      updateProgress: ReturnType<typeof vi.fn>;
+    };
+    const currentLocation = JSON.stringify({ pageNumber: 7, yPercent: 0, rects: [] });
+    stub.saveCurrentPlaceNow.mockReturnValue({ location: currentLocation, percentage: 70 });
+
+    (fixture.nativeElement.querySelector('[data-testid="lookup-read-from-here"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(stub.saveCurrentPlaceNow).toHaveBeenCalled();
+    expect(fixture.componentInstance.lookupSession.active()).toBe(false);
+    expect(fixture.nativeElement.querySelector('[data-testid="lookup-place-moved-bar"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="reader-lookup-bar"]')).toBeNull();
+
+    books.updateProgress.mockClear();
+    stub.returnToSavedPlace.mockClear();
+    (fixture.nativeElement.querySelector('[data-testid="lookup-undo"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(books.updateProgress).toHaveBeenCalledWith('book-1', book.lastLocation, 40);
+    expect(stub.returnToSavedPlace).toHaveBeenCalledWith(book.lastLocation);
+    expect(fixture.nativeElement.querySelector('[data-testid="lookup-place-moved-bar"]')).toBeNull();
+    expect(fixture.componentInstance.lookupSession.placeMovedUndo()).toBeNull();
+    fixture.destroy();
+  });
+
+  it('finished lookup asks before Read again and clears the edition finish date', async () => {
+    const finished = readingBook({
+      finishedAt: '2026-11-01T00:00:00Z',
+      progressPercent: 100,
+    });
+    const fixture = await openLookup(finished, { sourcePage: 9, intent: 'lookup' });
+    const stub = pdfStubOf(fixture);
+    const newLocation = JSON.stringify({ pageNumber: 1, yPercent: 0, rects: [] });
+    stub.saveCurrentPlaceNow.mockReturnValue({ location: newLocation, percentage: 1 });
+
+    const bar = fixture.nativeElement.querySelector('[data-testid="reader-lookup-bar"]') as HTMLElement;
+    expect(bar.textContent).toContain('Finished');
+    (fixture.nativeElement.querySelector('[data-testid="lookup-read-again"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    const panel = fixture.nativeElement.querySelector(
+      '[data-testid="lookup-read-again-confirm"]',
+    ) as HTMLElement;
+    expect(panel).not.toBeNull();
+    expect(panel.getAttribute('role')).toBe('alertdialog');
+    expect(panel.textContent).toContain(
+      "Read from here again? This clears this edition's finish date.",
+    );
+
+    (fixture.nativeElement.querySelector(
+      '[data-testid="lookup-read-again-confirm-btn"]',
+    ) as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(stub.saveCurrentPlaceNow).toHaveBeenCalledWith({ reopen: true });
+    expect(fixture.componentInstance.lookupSession.active()).toBe(false);
+    expect(fixture.componentInstance.book()?.finishedAt).toBeNull();
+    expect(fixture.componentInstance.book()?.progressPercent).toBe(1);
+    expect(fixture.componentInstance.book()?.lastLocation).toBe(newLocation);
+    fixture.destroy();
+  });
+
+  it('dismisses a sustained resume offer and continues to it when asked', async () => {
+    const offerLocation = JSON.stringify({ pageNumber: 6, yPercent: 0, rects: [] });
+    localStorage.setItem(
+      'nostos.lookup-resume-offer.book-1',
+      JSON.stringify({
+        bookId: 'book-1',
+        location: offerLocation,
+        percent: 60,
+        savedAt: '2026-12-01T00:00:00Z',
+      }),
+    );
+    const fixture = await openLookup(readingBook());
+    const offer = fixture.nativeElement.querySelector(
+      '[data-testid="lookup-resume-offer"]',
+    ) as HTMLElement;
+    expect(offer).not.toBeNull();
+    expect(offer.textContent).toContain('You read on to 60% last time. Continue from there?');
+
+    const stub = pdfStubOf(fixture);
+    const books = TestBed.inject(BooksService) as unknown as {
+      updateProgress: ReturnType<typeof vi.fn>;
+    };
+    (fixture.nativeElement.querySelector(
+      '[data-testid="lookup-resume-continue"]',
+    ) as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(stub.goTo).toHaveBeenCalledWith(offerLocation);
+    expect(books.updateProgress).toHaveBeenCalledWith('book-1', offerLocation, 60);
+    expect(fixture.componentInstance.lookupSession.resumeOffer()).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="lookup-resume-offer"]')).toBeNull();
+    fixture.destroy();
+  });
+
+  it('strips a continue landing URL after its first saved position', async () => {
+    const fixture = await openLookup(readingBook(), { sourcePage: 9, intent: 'continue' });
+    expect(fixture.componentInstance.lookupSession.active()).toBe(false);
+    expect(fixture.componentInstance.pendingContinueStrip).toBe(true);
+
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    pdfStubOf(fixture).progressSaved.emit({ location: 'saved', percentage: 40 });
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.pendingContinueStrip).toBe(false);
+    expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ replaceUrl: true }));
+    fixture.destroy();
   });
 });

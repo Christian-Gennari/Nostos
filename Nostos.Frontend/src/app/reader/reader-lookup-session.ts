@@ -1,4 +1,5 @@
 import { computed, Injectable, signal } from '@angular/core';
+import { READING_STATUS_LABEL } from '../core/reading-status';
 
 export type LookupReason = 'lookup' | 'finished';
 export type LookupBookFormat = 'epub' | 'pdf' | 'audio';
@@ -80,7 +81,7 @@ export class ReaderLookupSession {
 
   readonly barLabel = computed(() => {
     if (this.reason() === 'finished') return 'Finished';
-    if (!this.hasSavedPlace()) return 'Not started';
+    if (!this.hasSavedPlace()) return READING_STATUS_LABEL.notstarted;
     const percent = Math.round(this.savedPlace()?.percent ?? 0);
     return 'Your place: ' + percent + '%';
   });

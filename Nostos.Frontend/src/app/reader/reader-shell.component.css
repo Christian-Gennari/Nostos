@@ -863,3 +863,97 @@ button.passage-pill-action {
   z-index: 60;
 }
 
+/* --- Lookup mode: persistent place bar, Place moved Undo, resume offer ---
+   A compact bar over the foot of the page, above the pager. It stays visible
+   while the chrome rests and wraps inside the viewport at 375px. */
+.lookup-bar,
+.lookup-confirm {
+  position: absolute;
+  left: 50%;
+  bottom: 1rem;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  max-width: calc(100% - 1rem);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-action);
+  background: var(--bg-surface);
+  color: var(--color-text-main);
+  box-shadow: var(--shadow-md);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  line-height: 1.35;
+}
+
+.lookup-bar {
+  z-index: 57;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.35rem 0.45rem 0.35rem 0.75rem;
+}
+
+.reader-layout.immersive .lookup-bar {
+  bottom: calc(var(--pager-height, 64px) + 0.75rem + env(safe-area-inset-bottom, 0px));
+}
+
+.lookup-bar-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: var(--fw-medium);
+}
+
+.lookup-bar-resume .lookup-bar-label {
+  flex: 1 1 12rem;
+}
+
+.lookup-bar-action {
+  flex-shrink: 0;
+}
+
+.lookup-bar-action.is-emphasized {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.lookup-confirm {
+  z-index: 58;
+  width: min(24rem, calc(100% - 1rem));
+  padding: 0.85rem 1rem;
+}
+
+.reader-layout.immersive .lookup-confirm {
+  bottom: calc(var(--pager-height, 64px) + 4.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+.lookup-confirm-title {
+  margin: 0 0 0.25rem;
+  font-size: 0.9rem;
+  font-weight: var(--fw-semibold);
+}
+
+.lookup-confirm-text {
+  margin: 0 0 0.75rem;
+  color: var(--color-text-muted);
+}
+
+.lookup-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+@media (max-width: 560px) {
+  .lookup-bar {
+    gap: 0.35rem;
+    padding: 0.35rem 0.4rem 0.35rem 0.6rem;
+  }
+
+  .lookup-bar-resume .lookup-bar-label {
+    flex-basis: 100%;
+  }
+}
+

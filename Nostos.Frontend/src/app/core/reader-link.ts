@@ -64,7 +64,9 @@ function paramValue(
   if (!params) return null;
   if (typeof (params as ParamMap).get === 'function') {
     const value = (params as ParamMap).get(key);
-    return value !== null && value !== undefined && value.trim() !== '' ? value : null;
+    if (value === null || value === undefined) return null;
+    const text = String(value);
+    return text.trim() !== '' ? text : null;
   }
   const value = (params as Record<string, unknown>)[key];
   if (value === null || value === undefined) return null;
@@ -89,7 +91,7 @@ export function hasReaderSourceParams(
 export function parseReaderNavigationIntent(
   params: ParamMap | null | undefined,
 ): ReaderNavigationIntent | null {
-  const intent = params?.get('intent')?.trim() ?? null;
+  const intent = String(params?.get('intent') ?? '').trim() || null;
   if (intent === 'lookup') return 'lookup';
   if (!hasReaderSourceParams(params)) return null;
   if (intent === 'continue') return 'continue';
