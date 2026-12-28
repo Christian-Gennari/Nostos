@@ -183,7 +183,7 @@
   -ms-overflow-style: none !important;
   /* Bottom scroll padding (toolbar height + safe-area inset) guarantees the
      FINAL page can scroll fully clear of the shell toolbar on every screen. */
-  padding-bottom: calc(var(--toolbar-height, 60px) + env(safe-area-inset-bottom, 0px)) !important;
+  padding-bottom: calc(var(--toolbar-height, 60px) + var(--lookup-bar-clearance, 0px) + env(safe-area-inset-bottom, 0px)) !important;
 }
 
 ::ng-deep #viewerContainer::-webkit-scrollbar {

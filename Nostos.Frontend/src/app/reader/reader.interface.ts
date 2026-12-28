@@ -120,4 +120,18 @@ export interface IReader {
   toc: Signal<TocItem[]>;
   progress: Signal<ReaderProgress>;
   currentLocationTarget?: Signal<string | number | null>;
+
+  // Lookup mode. The shell coordinates these so a lookup sends no progress write.
+  /** Writes a debounced reading position now, before a jump into lookup mode. Returns true if a write was started. */
+  flushPendingProgress?(): boolean;
+  /** Drops a debounced reading position, so a lookup jump never writes it. */
+  cancelPendingProgress?(): void;
+  /** Saves the current place immediately (Read from here / Read again). */
+  saveCurrentPlaceNow?(options?: { reopen?: boolean }): { location: string; percentage: number } | null;
+  /** Returns to a saved place without writing a slightly different position over it. */
+  returnToSavedPlace?(location: string): void | Promise<void>;
+  /** The current reading percentage (0..100), for the lookup bar and state. */
+  getCurrentProgressPercent?(): number;
+  /** Whether a saved location is the place the reader currently displays. */
+  matchesSavedLocation?(savedLocation: string): boolean;
 }

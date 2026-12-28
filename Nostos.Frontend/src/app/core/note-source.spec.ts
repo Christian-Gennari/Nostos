@@ -22,7 +22,7 @@ describe('noteSourceParams', () => {
       noteSourceParams(
         note({ cfiRange: range, sourceAnchorKind: 'epub_cfi', sourceAnchorValue: pageTop, anchorVerified: true }),
       ),
-    ).toEqual({ sourceCfi: range });
+    ).toEqual({ sourceCfi: range, intent: 'lookup' });
   });
 
   it('does not open an old place for a stale reader anchor (issue #1887)', () => {
@@ -39,6 +39,6 @@ describe('noteSourceParams', () => {
   it('opens a quote not found yet at the page it was saved from', () => {
     expect(
       noteSourceParams(note({ sourceAnchorKind: 'epub_cfi', sourceAnchorValue: pageTop, anchorVerified: true })),
-    ).toEqual({ sourceCfi: pageTop });
+    ).toEqual({ sourceCfi: pageTop, intent: 'lookup' });
   });
 });

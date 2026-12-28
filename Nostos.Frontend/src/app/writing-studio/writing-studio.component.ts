@@ -27,6 +27,7 @@ import {
   withoutStudioSourceReturnState,
 } from '../core/navigation/studio-reader-navigation';
 import { modifierKeyLabel } from '../core/platform';
+import { readerSourceQueryParams } from '../core/reader-link';
 import { BooksService, Book as BookDto } from '../core/services/books.service';
 import { NotesService } from '../core/services/notes.service';
 import { ToastService } from '../core/services/toast.service';
@@ -2098,7 +2099,7 @@ export class WritingStudio implements OnInit, AfterViewInit {
       const page = Number(value);
       if (Number.isInteger(page) && page > 0) {
         await this.navigateFromStudio(['/read', source.bookId], {
-          queryParams: { sourcePage: page },
+          queryParams: readerSourceQueryParams({ sourcePage: page }, 'lookup'),
           state: readerReturnOriginState(active.id),
         });
         return;
@@ -2107,7 +2108,7 @@ export class WritingStudio implements OnInit, AfterViewInit {
 
     if (source.anchorVerified === true && kind === 'epub_cfi' && value) {
       await this.navigateFromStudio(['/read', source.bookId], {
-        queryParams: { sourceCfi: value },
+        queryParams: readerSourceQueryParams({ sourceCfi: value }, 'lookup'),
         state: readerReturnOriginState(active.id),
       });
       return;
@@ -2116,7 +2117,7 @@ export class WritingStudio implements OnInit, AfterViewInit {
     const legacyCfi = source.anchorNeedsRepin === true ? undefined : source.cfiRange?.trim();
     if (legacyCfi?.startsWith('epubcfi(')) {
       await this.navigateFromStudio(['/read', source.bookId], {
-        queryParams: { sourceCfi: legacyCfi },
+        queryParams: readerSourceQueryParams({ sourceCfi: legacyCfi }, 'lookup'),
         state: readerReturnOriginState(active.id),
       });
       return;

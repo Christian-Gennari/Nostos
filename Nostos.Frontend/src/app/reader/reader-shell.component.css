@@ -18,6 +18,7 @@
      clipping under the status bar. */
   --reader-viewport-top: 0px;
   --toolbar-height: 60px;
+  --lookup-bar-clearance: 0px;
   --panel-width: 380px;
 }
 .reader-layout {
@@ -877,5 +878,83 @@ button.passage-pill-action {
   top: 0.5rem;
   left: 0.5rem;
   z-index: 60;
+}
+
+/* --- Lookup mode: persistent place bar, Place moved Undo, resume offer ---
+   A compact bar over the foot of the page, above the pager. It stays visible
+   while the chrome rests and wraps inside the viewport at 375px. */
+.lookup-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 1rem;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 1rem);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-action);
+  background: var(--bg-surface);
+  color: var(--color-text-main);
+  box-shadow: var(--shadow-md);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  line-height: 1.35;
+  z-index: 57;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.35rem 0.45rem 0.35rem 0.75rem;
+}
+
+.reader-layout.immersive .lookup-bar {
+  bottom: calc(0.65rem + env(safe-area-inset-bottom, 0px));
+  transition: bottom 180ms ease;
+}
+
+.reader-layout.has-lookup-bar {
+  --lookup-bar-clearance: 56px;
+}
+
+.reader-layout.immersive.chrome-visible .lookup-bar {
+  bottom: calc(var(--pager-height, 64px) + 0.75rem + env(safe-area-inset-bottom, 0px));
+}
+
+@media (max-height: 500px) {
+  .reader-layout.has-lookup-bar {
+    --lookup-bar-clearance: 96px;
+  }
+}
+
+.lookup-bar-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: var(--fw-medium);
+}
+
+.lookup-bar-resume .lookup-bar-label {
+  flex: 1 1 12rem;
+}
+
+.lookup-bar-action {
+  flex-shrink: 0;
+}
+
+.lookup-bar-action.is-emphasized {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+@media (max-width: 560px) {
+  .lookup-bar {
+    gap: 0.35rem;
+    padding: 0.35rem 0.4rem 0.35rem 0.6rem;
+  }
+
+  .lookup-bar-resume .lookup-bar-label {
+    flex-basis: 100%;
+  }
 }
 

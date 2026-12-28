@@ -31,6 +31,20 @@ export interface EpubContentsInteractionHost {
   onSearchRequested(): void;
   onSurfaceInteracted(): void;
   onHighlightActivated(hits: HighlightHit[]): void;
+  /**
+   * An internal book link (a footnote, endnote or cross-reference) was clicked.
+   * Runs in the capture phase, before epub.js follows the link.
+   */
+  onInternalLinkClick?(): void;
+}
+
+/** True for a relative or fragment link inside the book, not an external URL. */
+export function isInternalBookHref(href: string | null | undefined): boolean {
+  const trimmed = (href ?? '').trim();
+  if (!trimmed) return false;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return false;
+  if (trimmed.startsWith('//')) return false;
+  return true;
 }
 
 /**
@@ -257,6 +271,21 @@ export class EpubContentsInteractionController {
       });
     };
 
+    // Internal book links (footnotes, endnotes, cross-references) are a jump
+    // to another place in the book: tell the host before epub.js follows the
+    // link, so the current reading place is flushed and lookup mode starts
+    // before the relocation arrives.
+    const onInternalLinkClick = (event: MouseEvent) => {
+      const target = event.target as Element | null;
+      const anchor =
+        target && typeof target.closest === 'function' ? target.closest('a[href]') : null;
+      if (!anchor) return;
+      if (isInternalBookHref(anchor.getAttribute('href'))) {
+        this.host.onInternalLinkClick?.();
+      }
+    };
+
+    doc.addEventListener('click', onInternalLinkClick, true);
     doc.addEventListener('click', onClick);
     doc.addEventListener('pointermove', onPointerMove, { passive: true });
     doc.addEventListener('touchstart', onTouchStart, { passive: true });
@@ -266,6 +295,7 @@ export class EpubContentsInteractionController {
     doc.addEventListener('mouseup', onMouseUp);
 
     this.interactionDocuments.set(doc, () => {
+      doc.removeEventListener('click', onInternalLinkClick, true);
       doc.removeEventListener('click', onClick);
       doc.removeEventListener('pointermove', onPointerMove);
       if (hoverFrame) cancelAnimationFrame(hoverFrame);

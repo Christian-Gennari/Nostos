@@ -21,7 +21,7 @@ import { LoadingIndicatorComponent } from '../../ui/loading-indicator/loading-in
 import { EmptyStateComponent } from '../../ui/empty-state/empty-state.component';
 import ePub, { Book, Rendition, Contents } from 'epubjs';
 import { EMPTY, Subject } from 'rxjs';
-import { debounceTime, takeUntil } from 'rxjs/operators';
+import { debounceTime, takeUntil, tap } from 'rxjs/operators';
 
 import { EpubAnnotationManager } from './epub-annotation-manager';
 import { EpubContentsInteractionController } from './epub-contents-interaction';
@@ -38,6 +38,7 @@ import { ThemeService } from '../../core/services/theme.service';
 import { Book as BookDto } from '../../core/dtos/book.dtos';
 import { NoteLocationCoordinator, newNotesSince } from '../shared/note-location-coordinator';
 import { ReaderProgressReporter } from '../shared/reader-progress-reporter';
+import { ReaderLookupSession } from '../reader-lookup-session';
 import {
   ImportedNoteLocation,
   Note,
@@ -89,6 +90,7 @@ import { visibleEpubExcerpt } from './epub-visible-excerpt';
 import {
   cfiRangeEnds,
   cfiSpineIndex,
+  compareCfi,
   cutSection,
   fragmentHtml,
   passageEnds,
@@ -262,6 +264,14 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
   surfaceInteracted = output<void>();
   /** A click or tap landed on saved highlights; the shell opens the one to show. */
   highlightActivated = output<HighlightHit[]>();
+  /** Normal reading progress was saved; the shell clears a continue landing's URL. */
+  progressSaved = output<{ location: string; percentage: number }>();
+  /** An in-book link or search result is about to jump; enter lookup first. */
+  inReaderJumpRequested = output<void>();
+  /** Paging during lookup returned to the saved place; lookup ended on its own. */
+  lookupEndedAutomatically = output<void>();
+
+  private readonly lookupSession = inject(ReaderLookupSession, { optional: true });
 
   private notesService = inject(NotesService);
   private booksService = inject(BooksService);
@@ -307,6 +317,8 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
     // position is applied, and writing it is what used to reset the reader's
     // place (issue #225 §1.2). See unlockProgress().
     isReady: () => this.progressUnlocked,
+    // Lookup mode closes saving: looking something up never moves the place.
+    canSave: () => this.lookupSession?.canSaveProgress() ?? true,
     isSamePosition: (previous, current) =>
       previous.generation === current.generation &&
       previous.bookId === current.bookId &&
@@ -326,10 +338,26 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
       }
       return this.booksService
         .updateProgress(report.bookId, report.location, report.percentage)
-        .pipe(takeUntil(this.bookTeardown$));
+        .pipe(
+          takeUntil(this.bookTeardown$),
+          tap(() => {
+            this.lookupSession?.recordNormalReadingPlace(report.location, report.percentage);
+            this.progressSaved.emit({ location: report.location, percentage: report.percentage });
+          }),
+        );
     },
     onWriteError: (error) => console.warn('Could not save reading progress:', error),
   });
+
+  /** The navigation that caused the next relocation; null means a passive reflow/settle. */
+  private pendingNavigationIntent: 'forward' | 'backward' | 'jump' | null = null;
+  /** Last CFI counted during lookup so duplicate settle events do not double-count or reset turns. */
+  private lastLookupCfi: string | null = null;
+  /** True while returning from lookup to the saved place; that settle writes nothing. */
+  private returningToSavedPlace = false;
+  private returnSettleTimer: ReturnType<typeof setTimeout> | null = null;
+  /** True for a normal (continue) landing that must save and report once confirmed. */
+  private saveConfirmedLanding = false;
 
   /**
    * Whether this open has reported a position yet. A reader who has only opened
@@ -360,6 +388,10 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
     onSearchRequested: () => this.searchRequested.emit(),
     onSurfaceInteracted: () => this.surfaceInteracted.emit(),
     onHighlightActivated: (hits) => this.highlightActivated.emit(hits),
+    onInternalLinkClick: () => {
+      this.pendingNavigationIntent = 'jump';
+      this.inReaderJumpRequested.emit();
+    },
   });
 
   private readonly groundedNavigator = new EpubGroundedNavigator({
@@ -379,14 +411,23 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
     releasePageHold: () => this.contentsInteraction.releasePageHold(),
     clearLandingMark: () => this.annotationManager?.clearLandingMark(),
     showLandingMark: (cfi) => this.annotationManager?.showLandingMark(cfi),
-    onConfirmed: (cfi) => this.updateProgressState(cfi),
+    onConfirmed: (cfi) => {
+      this.updateProgressState(cfi);
+      this.saveConfirmedLandingIfNeeded();
+    },
   });
 
   private readonly searchController = new EpubSearchController({
     book: () => this.epubBook,
     renderedContents: () => this.renderedContents(),
     contentMatchesHref: (content, href) => this.contentMatchesHref(content, href),
-    goToSource: (target) => this.goToSource(target),
+    // A search result is a jump within the book: tell the shell to enter lookup
+    // before epub.js navigates.
+    goToSource: (target) => {
+      this.pendingNavigationIntent = 'jump';
+      this.inReaderJumpRequested.emit();
+      return this.goToSource(target);
+    },
     showSearchHighlight: (cfi) => this.annotationManager?.showSearchHighlight(cfi),
     clearSearchHighlight: () => this.annotationManager?.clearSearchHighlight(),
   });
@@ -602,6 +643,7 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
    * and another reading app's position, but no location this reader wrote.
    */
   async goToPassage(location: ImportedNoteLocation): Promise<void> {
+    this.pendingNavigationIntent = 'jump';
     // A passage jump replaces whatever search was showing, exactly as a new
     // query would.
     this.clearSearch();
@@ -800,25 +842,205 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
   }
 
   next() {
+    this.pendingNavigationIntent = 'forward';
+    this.returningToSavedPlace = false;
+    this.saveConfirmedLanding = false;
     this.groundedNavigator.beginNavigation();
     this.groundedNavigator.clearMessage();
     this.rendition?.next();
   }
 
   previous() {
+    this.pendingNavigationIntent = 'backward';
+    this.returningToSavedPlace = false;
+    this.saveConfirmedLanding = false;
     this.groundedNavigator.beginNavigation();
     this.groundedNavigator.clearMessage();
     this.rendition?.prev();
   }
 
   goTo(target: string | number) {
+    this.pendingNavigationIntent = 'jump';
+    this.returningToSavedPlace = false;
+    this.saveConfirmedLanding = false;
     this.groundedNavigator.beginNavigation();
     this.groundedNavigator.clearMessage();
     this.rendition?.display(target.toString());
   }
 
   async goToSource(target: ReaderSourceTarget): Promise<void> {
+    this.pendingNavigationIntent = 'jump';
+    this.returningToSavedPlace = false;
+    // A normal (continue) landing saves its confirmed place even when the
+    // debounced reporter would consider it the same place already saved.
+    this.saveConfirmedLanding = !!this.lookupSession && !this.lookupSession.active();
     await this.groundedNavigator.goToSource(target);
+  }
+
+  // --- Lookup mode protocol ---
+
+  flushPendingProgress(): boolean {
+    return this.progressReporter.flushPending();
+  }
+
+  cancelPendingProgress(): void {
+    this.progressReporter.cancelPending();
+  }
+
+  getCurrentProgressPercent(): number {
+    return this.progress().percentage;
+  }
+
+  saveCurrentPlaceNow(
+    options?: { reopen?: boolean },
+  ): { location: string; percentage: number } | null {
+    const cfi = this.getCurrentLocation();
+    if (!cfi) return null;
+    const percentage = this.getCurrentProgressPercent();
+    this.progressReporter.cancelPending();
+    this.booksService
+      .updateProgress(this.bookId(), cfi, percentage, undefined, options)
+      .pipe(takeUntil(this.bookTeardown$), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        error: (error) => console.warn('Could not save reading progress:', error),
+      });
+    this.progressReporter.markPositionSaved({
+      generation: this.bookLoadGeneration,
+      bookId: this.bookId(),
+      location: cfi,
+      percentage,
+    });
+    this.progressSaved.emit({ location: cfi, percentage });
+    return { location: cfi, percentage };
+  }
+
+  /**
+   * Return to the saved place without writing it over with the page epub.js
+   * settles on: the first relocation after this display marks that position
+   * saved, and later page turns write normally again.
+   */
+  returnToSavedPlace(location: string): void {
+    if (!this.rendition) return;
+    this.clearReturnSettleTimer();
+    this.progressReporter.cancelPending();
+    this.saveConfirmedLanding = false;
+    this.pendingNavigationIntent = null;
+    this.lastLookupCfi = null;
+    this.returningToSavedPlace = true;
+    this.groundedNavigator.beginNavigation();
+    this.groundedNavigator.clearMessage();
+    let shown: unknown;
+    try {
+      shown = this.rendition.display(location);
+    } catch (error) {
+      this.returningToSavedPlace = false;
+      console.warn('Could not return to the saved place:', error);
+      return;
+    }
+    void Promise.resolve(shown)
+      .then(() => {
+        if (!this.returningToSavedPlace) return;
+        // Wait briefly for epub.js's relocated event; settle only if no
+        // relocation arrives (already on the saved place or normalized CFI).
+        this.returnSettleTimer = setTimeout(() => {
+          this.returnSettleTimer = null;
+          if (this.returningToSavedPlace) this.settleReturningToSavedPlace();
+        }, 250);
+      })
+      .catch((error) => {
+        this.clearReturnSettleTimer();
+        this.returningToSavedPlace = false;
+        console.warn('Could not return to the saved place:', error);
+      });
+  }
+
+  matchesSavedLocation(savedLocation: string): boolean {
+    if (!this.rendition || !savedLocation) return false;
+    try {
+      const location = this.rendition.currentLocation() as any;
+      return this.cfiRangeMatchesSaved(location, savedLocation);
+    } catch {
+      return false;
+    }
+  }
+
+  private clearReturnSettleTimer(): void {
+    if (this.returnSettleTimer !== null) {
+      clearTimeout(this.returnSettleTimer);
+      this.returnSettleTimer = null;
+    }
+  }
+
+  private settleReturningToSavedPlace(location?: any): void {
+    this.clearReturnSettleTimer();
+    this.returningToSavedPlace = false;
+    const cfi = location?.start?.cfi ?? this.getCurrentLocation();
+    if (!cfi) return;
+    const percentage = this.progress().percentage;
+    this.progressReporter.markPositionSaved({
+      generation: this.bookLoadGeneration,
+      bookId: this.bookId(),
+      location: cfi,
+      percentage,
+    });
+  }
+
+  private cfiRangeMatchesSaved(location: any, savedLocation: string | null): boolean {
+    if (!savedLocation) return false;
+    const start = typeof location?.start?.cfi === 'string' ? location.start.cfi : null;
+    if (!start) return false;
+    const end = typeof location?.end?.cfi === 'string' ? location.end.cfi : start;
+    if (savedLocation === start || savedLocation === end) return true;
+    try {
+      return compareCfi(savedLocation, start) >= 0 && compareCfi(savedLocation, end) <= 0;
+    } catch {
+      return false;
+    }
+  }
+
+  private saveConfirmedLandingIfNeeded(): void {
+    if (this.lookupSession?.active()) {
+      this.saveConfirmedLanding = false;
+      return;
+    }
+    if (!this.saveConfirmedLanding) return;
+    this.saveConfirmedLanding = false;
+    this.saveCurrentPlaceNow();
+  }
+
+  private handleLookupRelocation(
+    location: any,
+    direction: 'forward' | 'backward' | 'jump' | null,
+  ): void {
+    const session = this.lookupSession;
+    if (!session?.active()) {
+      this.lastLookupCfi = null;
+      return;
+    }
+    const cfi = typeof location?.start?.cfi === 'string' ? location.start.cfi : null;
+    if (!cfi) return;
+    // Ignore passive settle/reflow relocations and duplicate events at the same CFI.
+    if (direction === null || cfi === this.lastLookupCfi) return;
+    this.lastLookupCfi = cfi;
+    const saved = session.savedPlace()?.location ?? null;
+    const matchesSaved = this.cfiRangeMatchesSaved(location, saved);
+    const percentage = this.progress().percentage;
+    const outcome = session.recordPageTurnDuringLookup(
+      direction,
+      cfi,
+      percentage,
+      matchesSaved,
+    );
+    if (outcome === 'ended-at-saved-place') {
+      this.lastLookupCfi = null;
+      this.progressReporter.markPositionSaved({
+        generation: this.bookLoadGeneration,
+        bookId: this.bookId(),
+        location: cfi,
+        percentage,
+      });
+      this.lookupEndedAutomatically.emit();
+    }
   }
 
   /** Spine index of the currently displayed EPUB section, if known. */
@@ -1008,6 +1230,11 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
     this.locating = Promise.resolve();
     this.progressUnlocked = false;
     this.positionReported = false;
+    this.clearReturnSettleTimer();
+    this.pendingNavigationIntent = null;
+    this.lastLookupCfi = null;
+    this.returningToSavedPlace = false;
+    this.saveConfirmedLanding = false;
     this.chapterRanges = [];
     this.chapterBounds = null;
     this.pageEndCfi = null;
@@ -1111,7 +1338,22 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
         page: location.start.displayed?.page ?? null,
         total: location.start.displayed?.total ?? null,
       };
-      this.updateProgressState(location.start.cfi);
+      const navIntent = this.pendingNavigationIntent;
+      this.pendingNavigationIntent = null;
+      if (this.returningToSavedPlace) {
+        this.updateProgressState(location.start.cfi, false);
+        this.settleReturningToSavedPlace(location);
+      } else {
+        // An unstarted book only begins saving after an actual reader move,
+        // so passive post-open reflow/resize relocations do not establish a
+        // 0% saved place before the first jump or page turn.
+        const passiveUnstartedRelocation =
+          !this.book()?.lastLocation && !this.positionReported && navIntent === null;
+        this.updateProgressState(location.start.cfi, !passiveUnstartedRelocation);
+        if (this.progressUnlocked) {
+          this.handleLookupRelocation(location, navIntent);
+        }
+      }
     });
 
     // Open on the saved page, not on the cover and then a jump to it. A position
@@ -1230,7 +1472,10 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
           return;
         }
 
-        if (!restoreLocation) return;
+        if (!restoreLocation) {
+          reportOnUnlock = false;
+          return;
+        }
 
         // Progress stays closed until the restored page has survived the
         // opening re-layouts. Only a move by the reader reports a new place;

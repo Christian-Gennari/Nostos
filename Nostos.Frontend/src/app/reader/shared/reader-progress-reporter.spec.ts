@@ -179,4 +179,133 @@ describe('ReaderProgressReporter', () => {
 
     expect(write).not.toHaveBeenCalled();
   });
+
+  it('blocks writes before queueing when canSave is false', () => {
+    const write = vi.fn(() => of(null));
+    let canSave = false;
+    const progress = reporter(write, { canSave: () => canSave });
+
+    progress.report({ page: 1 });
+    vi.advanceTimersByTime(READER_PROGRESS_DEBOUNCE_MS * 2);
+    expect(write).not.toHaveBeenCalled();
+
+    canSave = true;
+    progress.report({ page: 2 });
+    vi.advanceTimersByTime(READER_PROGRESS_DEBOUNCE_MS);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledWith({ page: 2 });
+  });
+
+  it('blocks a write that was already pending when canSave turns false during the debounce', () => {
+    const write = vi.fn(() => of(null));
+    let canSave = true;
+    const progress = reporter(write, { canSave: () => canSave });
+
+    progress.report({ page: 1 });
+    vi.advanceTimersByTime(READER_PROGRESS_DEBOUNCE_MS / 2);
+    canSave = false;
+    vi.advanceTimersByTime(READER_PROGRESS_DEBOUNCE_MS * 2);
+
+    expect(write).not.toHaveBeenCalled();
+
+    canSave = true;
+    vi.advanceTimersByTime(READER_PROGRESS_DEBOUNCE_MS * 2);
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('flushPending writes a pending report immediately and does not write it again later', () => {
+    const write = vi.fn(() => of(null));
+    const progress = reporter(write);
+
+    progress.report({ page: 1 });
+    vi.advanceTimersByTime(300);
+    expect(write).not.toHaveBeenCalled();
+
+    expect(progress.flushPending()).toBe(true);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledWith({ page: 1 });
+
+    vi.advanceTimersByTime(READER_PROGRESS_DEBOUNCE_MS * 2);
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  it('flushPending does nothing when canSave is false', () => {
+    const write = vi.fn(() => of(null));
+    let canSave = true;
+    const progress = reporter(write, { canSave: () => canSave });
+
+    progress.report({ page: 1 });
+    canSave = false;
+
+    expect(progress.flushPending()).toBe(false);
+    expect(write).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(READER_PROGRESS_DEBOUNCE_MS * 2);
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('flushPending does nothing when no report is pending', () => {
+    const write = vi.fn(() => of(null));
+    const progress = reporter(write);
+
+    expect(progress.flushPending()).toBe(false);
+
+    progress.report({ page: 1 });
+    vi.advanceTimersByTime(READER_PROGRESS_DEBOUNCE_MS);
+    expect(write).toHaveBeenCalledTimes(1);
+
+    expect(progress.flushPending()).toBe(false);
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  it('flushPending does not write a pending report equal to the last sent place', () => {
+    const write = vi.fn(() => of(null));
+    const progress = reporter(write);
+
+    progress.report({ page: 1 });
+    vi.advanceTimersByTime(READER_PROGRESS_DEBOUNCE_MS);
+    progress.report({ page: 1 });
+
+    expect(progress.flushPending()).toBe(false);
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancelPending drops a pending report so nothing writes later', () => {
+    const write = vi.fn(() => of(null));
+    const progress = reporter(write);
+
+    progress.report({ page: 1 });
+    progress.cancelPending();
+    vi.advanceTimersByTime(READER_PROGRESS_DEBOUNCE_MS * 2);
+
+    expect(write).not.toHaveBeenCalled();
+    expect(progress.flushPending()).toBe(false);
+  });
+
+  it('markPositionSaved prevents an identical report from writing', () => {
+    const write = vi.fn(() => of(null));
+    const progress = reporter(write);
+
+    progress.markPositionSaved({ page: 4 });
+    progress.report({ page: 4 });
+    vi.advanceTimersByTime(READER_PROGRESS_DEBOUNCE_MS * 2);
+
+    expect(write).not.toHaveBeenCalled();
+
+    progress.report({ page: 5 });
+    vi.advanceTimersByTime(READER_PROGRESS_DEBOUNCE_MS);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledWith({ page: 5 });
+  });
+
+  it('markPositionSaved cancels a pending report', () => {
+    const write = vi.fn(() => of(null));
+    const progress = reporter(write);
+
+    progress.report({ page: 1 });
+    progress.markPositionSaved({ page: 1 });
+    vi.advanceTimersByTime(READER_PROGRESS_DEBOUNCE_MS * 2);
+
+    expect(write).not.toHaveBeenCalled();
+  });
 });

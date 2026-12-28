@@ -87,7 +87,9 @@ describe('NoteItemComponent', () => {
     render({ anchorVerified: false, sourceAnchorKind: 'epub_cfi' });
     const link = () => element.querySelector<HTMLAnchorElement>('a[data-testid="note-repin"]');
 
-    expect(link()?.getAttribute('href')).toBe(`/read/${NOTE.bookId}?sourceNote=${NOTE.id}`);
+    expect(link()?.getAttribute('href')).toBe(
+      `/read/${NOTE.bookId}?sourceNote=${NOTE.id}&intent=lookup`,
+    );
 
     fixture.componentRef.setInput('readOnly', true);
     fixture.detectChanges();
@@ -185,6 +187,7 @@ describe('NoteItemComponent', () => {
     const link = new URL(citation.href);
     expect(link.pathname).toBe('/read/book-1');
     expect(link.searchParams.get('sourcePage')).toBe('30');
+    expect(link.searchParams.get('intent')).toBe('lookup');
     // The date stays, in the small meta line; the book is named once, above.
     const meta = element.querySelector('.note-item-meta')?.textContent ?? '';
     expect(meta).toContain('28 Jul 2026');

@@ -2478,7 +2478,7 @@ describe('WritingStudio kept sources (#491)', () => {
       references: { mode: 'writing', activeLibraryTab: 'brain' },
     });
     expect(navigate).toHaveBeenLastCalledWith(['/read', 'book-2'], {
-      queryParams: { sourcePage: 42 },
+      queryParams: { sourcePage: 42, intent: 'lookup' },
       state: {
         nostosReaderReturnOrigin: { version: 1, kind: 'studio', writingId: 'doc-1' },
       },
@@ -2486,7 +2486,7 @@ describe('WritingStudio kept sources (#491)', () => {
 
     await component.openSource(sourceAlpha as any);
     expect(navigate).toHaveBeenLastCalledWith(['/read', 'book-1'], {
-      queryParams: { sourceCfi: 'epubcfi(/6/2)' },
+      queryParams: { sourceCfi: 'epubcfi(/6/2)', intent: 'lookup' },
       state: {
         nostosReaderReturnOrigin: { version: 1, kind: 'studio', writingId: 'doc-1' },
       },
@@ -2522,13 +2522,13 @@ describe('WritingStudio kept sources (#491)', () => {
     } as any);
 
     expect(navigate).toHaveBeenCalledWith(['/read', 'book-1'], {
-      queryParams: { sourceCfi: 'epubcfi(/8/4)' },
+      queryParams: { sourceCfi: 'epubcfi(/8/4)', intent: 'lookup' },
       state: {
         nostosReaderReturnOrigin: { version: 1, kind: 'studio', writingId: 'doc-1' },
       },
     });
     const readerExtras = (navigate.mock.calls[0] as unknown as [unknown, any])[1];
-    expect(readerExtras.queryParams).toEqual({ sourceCfi: 'epubcfi(/8/4)' });
+    expect(readerExtras.queryParams).toEqual({ sourceCfi: 'epubcfi(/8/4)', intent: 'lookup' });
   });
 
   it('does not leave Studio when there is no active Writing return context', async () => {

@@ -118,7 +118,7 @@
       class="note-item-repin-action"
       data-testid="note-repin"
       [routerLink]="['/read', note().bookId]"
-      [queryParams]="{ sourceNote: note().id }"
+      [queryParams]="repinQueryParams()"
     >Re-pin</a>
     }
     }

@@ -2592,6 +2592,20 @@ describe('EpubReader grounded-source settle protection (PR #582)', () => {
       await vi.advanceTimersByTimeAsync(1100);
       expect(booksService.updateProgress).toHaveBeenCalledWith('book-1', USER_CFI, expect.any(Number));
     });
+
+    it('ignores passive post-open relocations on an unstarted book until the reader moves', async () => {
+      await openReader();
+      emitRelocated(STALE_CFI); // passive reflow/resize after unlock with no user navigation
+      expect(fixture.componentInstance.flushPendingProgress()).toBe(false);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(booksService.updateProgress).not.toHaveBeenCalled();
+
+      // An explicit jump on an unstarted book saves normally as the starting place.
+      fixture.componentInstance.goTo('chapter-5.xhtml');
+      emitRelocated(USER_CFI);
+      await vi.advanceTimersByTimeAsync(1100);
+      expect(booksService.updateProgress).toHaveBeenCalledWith('book-1', USER_CFI, expect.any(Number));
+    });
   });
 });
 

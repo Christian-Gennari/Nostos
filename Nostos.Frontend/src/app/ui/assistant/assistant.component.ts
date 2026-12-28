@@ -29,6 +29,7 @@ import { AssistantStatusService } from './assistant-status.service';
 import { AssistantAllowanceService } from './assistant-allowance.service';
 import type { AssistantFailureAction } from './assistant-failure';
 import { canOpenEvidence } from './assistant-sources';
+import { readerSourceQueryParams, type ReaderSourceParams } from '../../core/reader-link';
 import { IconTileComponent } from '../icon-tile/icon-tile.component';
 import { ASSISTANT_LAUNCHER_ATTR, AssistantLauncherService } from './assistant-launcher.service';
 import { AssistantTranscriptComponent } from './assistant-transcript.component';
@@ -499,24 +500,25 @@ export class AssistantComponent {
     const locator = source.locators[0];
     if (!locator) return;
 
-    const queryParams: Record<string, string | number> = {};
+    const params: ReaderSourceParams = {};
     if (locator.type === 'pdf' && locator.pdfPageIndex !== null && locator.pdfPageIndex !== undefined) {
-      queryParams['sourcePage'] = locator.pdfPageIndex + 1;
-      if (locator.pdfPageLabel) queryParams['sourcePageLabel'] = locator.pdfPageLabel;
+      params.sourcePage = locator.pdfPageIndex + 1;
+      if (locator.pdfPageLabel) params.sourcePageLabel = locator.pdfPageLabel;
     } else if (locator.type === 'epub') {
-      if (locator.epubCfi) queryParams['sourceCfi'] = locator.epubCfi;
-      if (locator.epubResourceHref) queryParams['sourceHref'] = locator.epubResourceHref;
+      if (locator.epubCfi) params.sourceCfi = locator.epubCfi;
+      if (locator.epubResourceHref) params.sourceHref = locator.epubResourceHref;
       if (locator.epubSpineIndex !== null && locator.epubSpineIndex !== undefined) {
-        queryParams['sourceSpine'] = locator.epubSpineIndex;
+        params.sourceSpine = locator.epubSpineIndex;
       }
       if (locator.startTextOffset !== null && locator.startTextOffset !== undefined) {
-        queryParams['sourceOffset'] = locator.startTextOffset;
+        params.sourceOffset = locator.startTextOffset;
       }
-      queryParams['sourceExcerpt'] = source.excerpt.slice(0, 240);
+      params.sourceExcerpt = source.excerpt.slice(0, 240);
     } else {
       return;
     }
 
+    const queryParams = readerSourceQueryParams(params, 'lookup');
     if (this.router) {
       void this.router.navigate(['/read', source.bookId], { queryParams }).then((navigated) => {
         // On phones Ask Nostos owns the full visual viewport. A successful
