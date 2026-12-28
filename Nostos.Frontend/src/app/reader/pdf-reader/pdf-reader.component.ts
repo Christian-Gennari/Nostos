@@ -588,10 +588,12 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
     const anchor = this.internalLinkAnchorOf(event.target);
     if (!anchor) return;
     this.capturedLinkClick = event;
+    this.pendingInternalLinkJump = true;
     this.inReaderJumpRequested.emit();
   };
 
   private capturedLinkClick: MouseEvent | null = null;
+  private pendingInternalLinkJump = false;
 
   private internalLinkAnchorOf(target: EventTarget | null): Element | null {
     const element = target as Element | null;
@@ -628,6 +630,9 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
     this.lastLookupPageRecorded = null;
     this.suppressNextPageSave = null;
     this.returningToSavedPlace = false;
+    this.saveConfirmedLanding = false;
+    this.pendingSearchJump = false;
+    this.pendingInternalLinkJump = false;
     this._currentPage.set(1);
     this.totalPages = 0;
     this.toc.set([]);
@@ -667,6 +672,7 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
   next(): void {
     if (this.currentPage < this.totalPages) {
       this.pendingSearchJump = false;
+      this.pendingInternalLinkJump = false;
       this.navigateToPage(this.currentPage + 1, 'forward');
     }
   }
@@ -674,12 +680,14 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
   previous(): void {
     if (this.currentPage > 1) {
       this.pendingSearchJump = false;
+      this.pendingInternalLinkJump = false;
       this.navigateToPage(this.currentPage - 1, 'backward');
     }
   }
 
   goTo(target: string | number): void {
     this.pendingSearchJump = false;
+    this.pendingInternalLinkJump = false;
     this.navigateToPage(target, 'jump');
   }
 
@@ -781,6 +789,7 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
     this.progressReporter.cancelPending();
     this.saveConfirmedLanding = false;
     this.pendingSearchJump = false;
+    this.pendingInternalLinkJump = false;
     this.suppressNextPageSave = page;
     this.returningToSavedPlace = true;
     try {
@@ -1146,7 +1155,12 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
         : newPage === previousPage - 1
           ? 'backward'
           : 'jump';
+    const internalLinkJump = this.pendingInternalLinkJump;
+    this.pendingInternalLinkJump = false;
     if (newPage !== previousPage) {
+      if (internalLinkJump) {
+        direction = 'jump';
+      }
       if (this.pendingSearchJump) {
         this.pendingSearchJump = false;
         direction = 'jump';

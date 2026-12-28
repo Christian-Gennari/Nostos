@@ -85,6 +85,7 @@
     data-testid="read-along-rate"
   />
 
+  @if (hasMenuItems()) {
   <button
     appIconButton
     icon="dots-three"
@@ -93,6 +94,17 @@
     title="Audiobook options"
     aria-label="Audiobook options"
     data-testid="read-along-options"
+  ></button>
+  }
+
+  <button
+    appIconButton
+    icon="arrow-square-out"
+    [glyphSize]="18"
+    (click)="openInAudioReader.emit()"
+    title="Full audio player"
+    aria-label="Full audio player"
+    data-testid="read-along-open-full"
   ></button>
 
   <button
@@ -112,55 +124,60 @@
     @if (canSyncText()) {
     <button
       nostosMenuItem
-      [icon]="syncMenuIcon()"
-      [disabled]="syncMenuDisabled()"
-      [hint]="syncMenuHint()"
-      (triggered)="prepareSync.emit()"
-      data-testid="read-along-sync-text"
-    >{{ syncMenuLabel() }}</button>
-    <hr nostosMenuSeparator />
+      icon="highlighter"
+      [trailingIcon]="controller.followAndHighlight() ? 'check' : null"
+      (triggered)="controller.toggleFollowAndHighlight()"
+      data-testid="read-along-follow-toggle"
+    >Follow &amp; highlight text</button>
     }
-    @if (canMatchPlace()) {
-    <button
-      nostosMenuItem
-      icon="crosshair"
-      [disabled]="controller.loading() || controller.matching()"
-      hint="Jump the ebook to this moment"
-      (triggered)="matchPageToAudio.emit()"
-      data-testid="read-along-match-page"
-    >Match page to audio</button>
-    <button
-      nostosMenuItem
-      icon="headphones"
-      [disabled]="controller.loading() || controller.matching()"
-      hint="Move the audiobook to this page"
-      (triggered)="matchAudioToPage.emit()"
-      data-testid="read-along-match-audio"
-    >Match audio to page</button>
-    <hr nostosMenuSeparator />
-    }
-    @if (hasMultipleEditions()) {
-    <div class="read-along-menu-heading" role="presentation">Audiobook edition</div>
-    <div nostosMenuGroup>
-      @for (edition of editions(); track edition.id) {
-      <button
-        nostosMenuItemRadio
-        [checked]="controller.audioBookId() === edition.id"
-        (triggered)="editionSelected.emit(edition.id)"
-      >{{ editionLabel(edition) }}</button>
+    @if (hasAudioSource()) {
+      @if (canSyncText()) {
+      <hr nostosMenuSeparator />
       }
-    </div>
-    <hr nostosMenuSeparator />
+      <div class="read-along-menu-heading" role="presentation">Audio source</div>
+      <div nostosMenuGroup>
+        @for (edition of editions(); track edition.id) {
+        <button
+          nostosMenuItemRadio
+          [checked]="controller.audioBookId() === edition.id"
+          (triggered)="editionSelected.emit(edition.id)"
+          [attr.data-testid]="'read-along-edition-' + edition.id"
+        >{{ editionLabel(edition) }}</button>
+        }
+        @if (canSwitchToReadAloud()) {
+        <button
+          nostosMenuItemRadio
+          [checked]="false"
+          (triggered)="switchToReadAloud.emit()"
+          data-testid="read-along-switch-tts"
+        >Read aloud (AI voice)</button>
+        }
+      </div>
     }
-    <button
-      nostosMenuItem
-      icon="arrow-square-out"
-      hint="Switch to the full audiobook view"
-      (triggered)="openInAudioReader.emit()"
-      data-testid="read-along-open-full"
-    >Open in audiobook player</button>
   </nostos-menu>
 </ng-template>
+
+@if (controller.resumeAheadOffer(); as offer) {
+<div class="read-along-follow-pill read-along-ahead-pill" role="region" aria-label="Audiobook resume offer" data-testid="read-along-resume-ahead-pill">
+  <button
+    appButton
+    variant="secondary"
+    size="sm"
+    type="button"
+    (click)="controller.resumeAhead()"
+    data-testid="read-along-resume-ahead"
+  >Resume at {{ offer.label }}</button>
+  <button
+    appIconButton
+    icon="x"
+    size="xs"
+    type="button"
+    (click)="controller.dismissResumeAheadOffer()"
+    aria-label="Dismiss resume offer"
+    data-testid="read-along-resume-ahead-dismiss"
+  ></button>
+</div>
+}
 
 @if (controller.detached()) {
 <div class="read-along-follow-pill" role="region" aria-label="Reading ahead of audio" data-testid="read-along-detached">

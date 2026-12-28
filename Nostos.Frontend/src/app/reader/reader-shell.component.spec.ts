@@ -4620,6 +4620,23 @@ describe('ReaderShell lookup mode (PR 2C)', () => {
 
     expect(fixture.componentInstance.book()?.finishedAt).toBeNull();
     expect(askSpy).not.toHaveBeenCalled();
+
+    // Clicking Go back while the reader's progress signal is still transiently
+    // at 100% (before async returnToSavedPlace updates it) must not flip the
+    // book to finished or open the finish-editions prompt.
+    fixture.componentInstance.lookupGoBack();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.book()?.finishedAt).toBeNull();
+    expect(askSpy).not.toHaveBeenCalled();
+
+    // Once the reader settles back at the saved place (< 100%), later normal
+    // reading to 100% still finishes the book as expected.
+    stub.progress.set({ label: 'Page 4 / 10', percentage: 40 });
+    fixture.detectChanges();
+    stub.progress.set({ label: 'Page 10 / 10', percentage: 100 });
+    fixture.detectChanges();
+    expect(fixture.componentInstance.book()?.finishedAt).not.toBeNull();
+    expect(askSpy).toHaveBeenCalledTimes(1);
     fixture.destroy();
   });
 
@@ -4627,6 +4644,90 @@ describe('ReaderShell lookup mode (PR 2C)', () => {
     const fixture = await openLookup(audiobook, { sourceTime: 120, intent: 'lookup' });
     expect(fixture.componentInstance.lookupSession.active()).toBe(false);
     expect(fixture.nativeElement.querySelector('[data-testid="reader-lookup-bar"]')).toBeNull();
+    fixture.destroy();
+  });
+});
+
+
+describe('ReaderShell seamless listen-along handoff and page start', () => {
+  const epubWithAudio = {
+    ...audiobook,
+    id: 'book-1',
+    type: 'ebook',
+    fileName: 'iliad.epub',
+    otherEditions: [
+      { id: 'audio-2', type: 'audiobook', progressPercent: 0, hasFile: true, narrator: 'Narrator' },
+    ],
+  } as Book;
+
+  beforeEach(() => {
+    booksGetSpy.mockReset();
+    localStorage.clear();
+    document.documentElement.removeAttribute('data-theme');
+    mockMatchMedia();
+  });
+
+  it('auto-starts read-along from ?listenAlong once the paired text reader mounts', async () => {
+    booksGetSpy.mockReturnValue(of(epubWithAudio));
+    const fixture = await configureReaderShell({ listenAlong: 'audio-2' });
+    const start = vi.spyOn(fixture.componentInstance.readAlong, 'start').mockImplementation(() => undefined);
+
+    fixture.detectChanges();
+    await mountReader(fixture);
+    fixture.componentInstance.ready.set(true);
+    fixture.detectChanges();
+    await mountReader(fixture);
+
+    expect(start).toHaveBeenCalledWith('audio-2', expect.objectContaining({ autoPlay: true }));
+    fixture.destroy();
+  });
+
+  it('opens the full audio reader from the live companion player without stopping or pausing it', async () => {
+    booksGetSpy.mockReturnValue(of(epubWithAudio));
+    const fixture = await configureReaderShell();
+    fixture.detectChanges();
+    const shell = fixture.componentInstance;
+    vi.spyOn(shell.readAlong, 'handoffToAudioReader').mockReturnValue({
+      audioBookId: 'audio-2',
+      positionSeconds: 123,
+      live: true,
+    });
+    const stop = vi.spyOn(shell.readAlong, 'stop').mockImplementation(() => undefined);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+
+    shell.openCompanionAudioReader();
+
+    expect(stop).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith(['/read', 'audio-2'], { queryParams: undefined });
+    fixture.destroy();
+  });
+
+  it('jumps to a proportional estimate from the page without snapping the ebook back, and reprioritizes sync', async () => {
+    booksGetSpy.mockReturnValue(of(epubWithAudio));
+    const fixture = await configureReaderShell();
+    fixture.detectChanges();
+    await mountReader(fixture);
+    fixture.componentInstance.ready.set(true);
+    fixture.detectChanges();
+    const shell = fixture.componentInstance;
+    const stub = fixture.debugElement.query(By.directive(EpubReaderStub))
+      .componentInstance as EpubReaderStub;
+    stub.progress.set({ label: 'Halfway', percentage: 50 });
+    shell.readAlong.duration.set(1000);
+    const seek = vi.spyOn(shell.readAlong, 'seekTo').mockImplementation(() => undefined);
+    const reprioritize = vi.spyOn(shell.readAlong, 'reprioritizeSync').mockImplementation(() => undefined);
+    const returnToAudio = vi.spyOn(shell.readAlong, 'returnToAudio').mockImplementation(() => undefined);
+    vi.spyOn(shell, 'matchAudioToPage').mockResolvedValue(false);
+    const triggerBefore = shell.readAlong.returnToAudioTrigger();
+
+    await shell.playReadAlongFromHere();
+
+    expect(seek).toHaveBeenCalledWith(500);
+    expect(shell.readAlong.followState()).toBe('following');
+    expect(shell.readAlong.notice()).toBe('Jumped to estimated chapter position');
+    expect(shell.readAlong.returnToAudioTrigger()).toBe(triggerBefore);
+    expect(returnToAudio).not.toHaveBeenCalled();
+    expect(reprioritize).toHaveBeenCalledWith(500, null);
     fixture.destroy();
   });
 });

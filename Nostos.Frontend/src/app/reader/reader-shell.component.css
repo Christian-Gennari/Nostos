@@ -18,6 +18,7 @@
      clipping under the status bar. */
   --reader-viewport-top: 0px;
   --toolbar-height: 60px;
+  --lookup-bar-clearance: 0px;
   --panel-width: 380px;
 }
 .reader-layout {
@@ -448,6 +449,22 @@
 
 /* Very narrow phones (<=360px): shrink only the progress display, never touch targets */
 @media (max-width: 360px) {
+  /* Five 44px header tools plus the back button must still leave the title a
+     sliver without ever overflowing 320px. */
+  .reader-header {
+    gap: 0.25rem;
+    padding-inline-start: max(0.25rem, env(safe-area-inset-left, 0px));
+    padding-inline-end: max(0.25rem, env(safe-area-inset-right, 0px));
+  }
+  .reader-header-title {
+    gap: 0.25rem;
+  }
+  .reader-header-tools {
+    gap: 0;
+  }
+  .reader-book-title {
+    font-size: 0.85rem;
+  }
   .toolbar-center {
     gap: 2px;
   }
@@ -896,8 +913,18 @@ button.passage-pill-action {
   transition: bottom 180ms ease;
 }
 
+.reader-layout.has-lookup-bar {
+  --lookup-bar-clearance: 56px;
+}
+
 .reader-layout.immersive.chrome-visible .lookup-bar {
   bottom: calc(var(--pager-height, 64px) + 0.75rem + env(safe-area-inset-bottom, 0px));
+}
+
+@media (max-height: 500px) {
+  .reader-layout.has-lookup-bar {
+    --lookup-bar-clearance: 96px;
+  }
 }
 
 .lookup-bar-label {
