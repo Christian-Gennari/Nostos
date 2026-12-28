@@ -158,46 +158,49 @@
 </ng-template>
 
 @if (controller.resumeAheadOffer(); as offer) {
-<div class="read-along-follow-pill read-along-ahead-pill" role="region" aria-label="Audiobook resume offer" data-testid="read-along-resume-ahead-pill">
+<div class="read-along-follow-pill" role="region" aria-label="Audiobook resume offer" data-testid="read-along-resume-ahead-pill">
   <button
-    appButton
-    variant="secondary"
-    size="sm"
+    class="read-along-capsule-action is-primary"
     type="button"
     (click)="controller.resumeAhead()"
     data-testid="read-along-resume-ahead"
-  >Resume at {{ offer.label }}</button>
+  >
+    <nostos-icon name="headphones" [size]="14"></nostos-icon>
+    <span>Resume at {{ offer.label }}</span>
+  </button>
   <button
-    appIconButton
-    icon="x"
-    size="xs"
+    class="read-along-capsule-dismiss"
     type="button"
     (click)="controller.dismissResumeAheadOffer()"
     aria-label="Dismiss resume offer"
     data-testid="read-along-resume-ahead-dismiss"
-  ></button>
+  >
+    <nostos-icon name="x" [size]="14"></nostos-icon>
+  </button>
 </div>
 }
 
 @if (controller.detached()) {
 <div class="read-along-follow-pill" role="region" aria-label="Reading ahead of audio" data-testid="read-along-detached">
   <button
-    appButton
-    variant="primary"
-    size="sm"
+    class="read-along-capsule-action is-primary"
     type="button"
     (click)="returnToAudio.emit()"
     data-testid="read-along-return-to-audio"
-  >Return to audio</button>
+  >
+    <nostos-icon name="headphones" [size]="14"></nostos-icon>
+    <span>Return to audio</span>
+  </button>
   <button
-    appButton
-    variant="secondary"
-    size="sm"
+    class="read-along-capsule-action"
     type="button"
     [disabled]="controller.matching()"
     (click)="playFromHere.emit()"
     data-testid="read-along-play-from-here"
-  >Play from here</button>
+  >
+    <nostos-icon name="play" weight="fill" [size]="11"></nostos-icon>
+    <span>Play from here</span>
+  </button>
 </div>
 }
 

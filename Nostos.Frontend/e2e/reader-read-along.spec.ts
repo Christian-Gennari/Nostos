@@ -255,7 +255,12 @@ test.describe('Read-Along companion player & live EPUB text sync (#1841, #1843)'
       await expectNoHorizontalOverflow(targetPage);
       await waitForLayoutSettled(targetPage, '[data-testid="read-along-detached"]');
 
-      if (cfg.id === 'desktop-light' || cfg.id === 'desktop-dark' || cfg.id === 'phone-dark') {
+      if (
+        cfg.id === 'desktop-light' ||
+        cfg.id === 'desktop-dark' ||
+        cfg.id === 'phone-light' ||
+        cfg.id === 'phone-dark'
+      ) {
         await targetPage.screenshot({ path: path.join(EVIDENCE_DIR, `detached-${cfg.id}.png`) });
       }
 
