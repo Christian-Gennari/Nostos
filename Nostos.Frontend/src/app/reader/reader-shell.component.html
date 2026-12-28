@@ -102,6 +102,29 @@
         data-testid="typo-toggle"
       ></button>
       }
+      @if (canHeaderListen()) {
+      <button
+        appIconButton
+        icon="headphones"
+        [glyphSize]="20"
+        (click)="toggleListen()"
+        title="Listen"
+        aria-label="Listen"
+        [class.active]="readAlong.active() || readAloud.active()"
+        data-testid="reader-header-listen"
+      ></button>
+      }
+      @if (canHeaderRead()) {
+      <button
+        appIconButton
+        icon="book-open"
+        [glyphSize]="20"
+        (click)="switchToPairedEbook()"
+        title="Read"
+        aria-label="Read"
+        data-testid="reader-header-read"
+      ></button>
+      }
       }
 
       @if (hasMoreTools()) {
@@ -493,18 +516,18 @@
     [managed]="!!readAloudServer()?.managed"
     [voiceNote]="readAloudVoiceNote()"
     [resting]="immersiveReader() && !chromeShown()"
+    [audiobookEditions]="companionAudiobooks()"
     (voiceChange)="setReadAloudVoice($event)"
+    (audiobookSelected)="switchFromReadAloudToAudiobook($event)"
   />
 
   <app-read-along-bar
     [editions]="companionAudiobooks()"
     [resting]="immersiveReader() && !chromeShown()"
-    [canMatchPlace]="fileType() === 'epub' || fileType() === 'pdf'"
     [canSyncText]="canSyncReadAlongText()"
+    [canSwitchToReadAloud]="readAloudOffered()"
     (editionSelected)="selectReadAlongEdition($event)"
-    (matchPageToAudio)="matchPageToAudio()"
-    (matchAudioToPage)="matchAudioToPage()"
-    (prepareSync)="prepareReadAlongSync()"
+    (switchToReadAloud)="switchReadAlongToReadAloud()"
     (returnToAudio)="returnToReadAlongAudio()"
     (playFromHere)="playReadAlongFromHere()"
     (openInAudioReader)="openCompanionAudioReader()"

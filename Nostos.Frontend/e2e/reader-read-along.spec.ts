@@ -5,12 +5,12 @@
  * Seeds one work holding both an EPUB (Jonathan Harker's Journal) and a valid
  * MP3 audiobook against the real backend + freshly built Angular production
  * bundle. Verifies:
- *  - "Listen" in the ebook reader menu opens the Listen dialog, and choosing
- *    the paired audiobook there opens the docked companion player.
+ *  - The one-tap Listen button in the reader header starts the paired
+ *    audiobook from the current page and opens the docked companion player.
  *  - A ready sync map highlights the active sentence in the EPUB iframe without
  *    mutating DOM and keeps the bar clear of horizontal overflow.
- *  - Opening the companion options menu shows Sync / Re-sync text, Match page
- *    to audio, Match audio to page, and Open in audiobook player.
+ *  - The companion options menu holds Follow & highlight text and inline audio
+ *    source choices, with a one-tap Full audio player button on the bar.
  *  - Turning a page manually detaches auto-follow without pausing audio and
  *    shows the floating "Return to audio" / "Play from here" pill.
  *
@@ -196,20 +196,13 @@ test.describe('Read-Along companion player & live EPUB text sync (#1841, #1843)'
       // Before activating Read-Along (standard reader view).
       await targetPage.screenshot({ path: path.join(EVIDENCE_DIR, `before-${cfg.id}.png`) });
 
-      // Open More reading tools -> Listen -> choose the paired audiobook.
-      await targetPage.getByTestId('reader-more').click();
-      const listenBtn = targetPage.getByTestId('reader-listen');
+      // One-tap Listen in the reader header starts the paired audiobook from
+      // the current page, with no modal dialog.
+      const listenBtn = targetPage.getByTestId('reader-header-listen');
       await expect(listenBtn).toBeVisible();
-      await expect(listenBtn).toContainText('Listen');
-      await waitForAnimations(targetPage);
-      await targetPage.screenshot({ path: path.join(EVIDENCE_DIR, `more-menu-${cfg.id}.png`) });
+      await expect(listenBtn).toHaveAttribute('title', 'Listen');
       await listenBtn.click();
-      const listenDialog = targetPage.getByTestId('listen-dialog');
-      await expect(listenDialog).toBeVisible();
-      await waitForAnimations(targetPage);
-      await waitForLayoutSettled(targetPage, '[data-testid="listen-dialog"]');
-      await targetPage.screenshot({ path: path.join(EVIDENCE_DIR, `listen-dialog-${cfg.id}.png`) });
-      await targetPage.getByTestId('listen-dialog-audiobook').click();
+      await expect(targetPage.getByTestId('listen-dialog')).toHaveCount(0);
 
       // Wait for companion bar to appear and audio metadata to load.
       const bar = targetPage.getByTestId('read-along-bar');
@@ -235,15 +228,18 @@ test.describe('Read-Along companion player & live EPUB text sync (#1841, #1843)'
       // Capture active Read-Along (companion bar + live sentence highlight).
       await targetPage.screenshot({ path: path.join(EVIDENCE_DIR, `active-${cfg.id}.png`) });
 
+      // The expand button lives on the bar itself.
+      await expect(targetPage.getByTestId('read-along-open-full')).toBeVisible();
+
       // On desktop light, also capture the companion options menu.
       if (cfg.captureMenu) {
         await targetPage.getByTestId('read-along-options').click();
         const menu = targetPage.getByTestId('read-along-menu');
         await expect(menu).toBeVisible();
-        await expect(targetPage.getByTestId('read-along-sync-text')).toBeVisible();
-        await expect(targetPage.getByTestId('read-along-match-page')).toBeVisible();
-        await expect(targetPage.getByTestId('read-along-match-audio')).toBeVisible();
-        await expect(targetPage.getByTestId('read-along-open-full')).toBeVisible();
+        await expect(menu.getByTestId('read-along-follow-toggle')).toBeVisible();
+        await expect(menu.getByTestId('read-along-sync-text')).toHaveCount(0);
+        await expect(menu.getByTestId('read-along-match-page')).toHaveCount(0);
+        await expect(menu.getByTestId('read-along-match-audio')).toHaveCount(0);
         await targetPage.screenshot({ path: path.join(EVIDENCE_DIR, `menu-${cfg.id}.png`) });
         await targetPage.keyboard.press('Escape');
         await expect(menu).toBeHidden();
