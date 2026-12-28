@@ -876,7 +876,11 @@ public sealed class RuelleSyncService(
                     }
                     else if (isFinished)
                     {
-                        book.Progress.FinishedAt ??= incomingUpdatedAt;
+                        // Stamp a new finish with server now so it matches
+                        // PreJumpRecordedAt; restoring an accidental sync jump
+                        // to 100% then clears FinishedAt even when the client
+                        // timestamp is earlier than server time.
+                        book.Progress.FinishedAt ??= now;
                     }
                 }
             }

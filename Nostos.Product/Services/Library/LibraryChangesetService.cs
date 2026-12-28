@@ -1036,8 +1036,12 @@ public sealed class LibraryChangesetService(
                 work.Rating = was.Rating;
                 work.IsFavorite = was.IsFavorite;
                 work.PersonalReview = was.PersonalReview;
+                var progressChanged = book.Progress.FinishedAt != was.FinishedAt
+                    || book.Progress.ProgressPercent != was.ProgressPercent;
                 book.Progress.FinishedAt = was.FinishedAt;
                 book.Progress.ProgressPercent = was.ProgressPercent;
+                if (progressChanged)
+                    ProgressSafetyNet.ClearPreJump(book.Progress);
                 if (was.EditionRating is { } editionRating) book.Progress.Rating = editionRating;
                 restored++;
             }

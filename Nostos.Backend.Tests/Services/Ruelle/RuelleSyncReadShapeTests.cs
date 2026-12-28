@@ -193,6 +193,10 @@ public sealed class RuelleSyncReadShapeTests : IClassFixture<SqliteTestFixture>
     public Task Ruelle_progress_below_threshold_does_not_record_and_unread_clears_it() =>
         OnSqliteAsync(ProgressThresholdAndUnreadAsync);
 
+    [Fact]
+    public Task Ruelle_sync_jump_to_finished_with_earlier_device_timestamp_can_be_restored_to_unfinished() =>
+        OnSqliteAsync(SyncJumpToFinishedRestoreAsync);
+
     private static async Task ProgressJumpSafetyNetAsync(Store store)
     {
         var created = new DateTime(2026, 12, 1, 10, 0, 0, DateTimeKind.Utc);
@@ -303,6 +307,59 @@ public sealed class RuelleSyncReadShapeTests : IClassFixture<SqliteTestFixture>
         cleared.PreJumpLocation.Should().BeNull();
         cleared.PreJumpPercent.Should().BeNull();
         cleared.PreJumpRecordedAt.Should().BeNull();
+    }
+
+    private static async Task SyncJumpToFinishedRestoreAsync(Store store)
+    {
+        var created = new DateTime(2026, 12, 1, 10, 0, 0, DateTimeKind.Utc);
+        var book = NewEBook("Accidental Finish Book", created);
+        book.Progress.LastReadAt = created.AddDays(1);
+        book.Progress.LastLocation = "loc-56";
+        book.Progress.ProgressPercent = 56;
+        await using (var db = await store.Factory.CreateDbContextAsync())
+        {
+            db.Books.Add(book);
+            await db.SaveChangesAsync();
+        }
+
+        // Device clocks and offline syncs routinely send an updated_at earlier than server UtcNow.
+        var deviceUpdatedAt = DateTime.UtcNow.AddMinutes(-5);
+        await store.Service.SyncProgressAsync(
+            "owner",
+            new RuelleProgressSyncRequest(null,
+            [
+                new RuelleProgressEntryDto(book.Id.ToString("D"), "loc-100", 100, "finished", deviceUpdatedAt.ToString("O")),
+            ]),
+            CancellationToken.None);
+
+        var jumped = await ReadBookProgressAsync(store, book.Id);
+        jumped.ProgressPercent.Should().Be(100);
+        jumped.PreJumpPercent.Should().Be(56);
+        jumped.PreJumpLocation.Should().Be("loc-56");
+        jumped.PreJumpRecordedAt.Should().NotBeNull();
+        jumped.FinishedAt.Should().NotBeNull();
+        jumped.FinishedAt!.Value.Should().BeOnOrAfter(jumped.PreJumpRecordedAt!.Value);
+
+        var library = Nostos.Backend.Tests.Support.LibraryServiceGraph.Create(
+            store.Factory,
+            new Nostos.Backend.Services.BookLookupService(
+                new NoopHttpClientFactory(),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<Nostos.Backend.Services.BookLookupService>.Instance));
+        var restored = await library.RestorePreJumpProgressAsync(book.Id);
+        restored.Data.Should().BeOfType<Nostos.Shared.Dtos.BookDto>();
+
+        var after = await ReadBookProgressAsync(store, book.Id);
+        after.ProgressPercent.Should().Be(56);
+        after.LastLocation.Should().Be("loc-56");
+        after.FinishedAt.Should().BeNull("restoring an accidental sync jump to 100% must undo the finish");
+        after.PreJumpLocation.Should().BeNull();
+        after.PreJumpPercent.Should().BeNull();
+        after.PreJumpRecordedAt.Should().BeNull();
+    }
+
+    private sealed class NoopHttpClientFactory : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new();
     }
 
     private static async Task<ReadingProgress> ReadBookProgressAsync(Store store, Guid id)
