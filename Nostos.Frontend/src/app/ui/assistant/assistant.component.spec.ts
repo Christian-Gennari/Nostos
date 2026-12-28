@@ -313,6 +313,7 @@ describe('AssistantComponent (Cmd/Ctrl+J)', () => {
         queryParams: {
           sourcePage: 9,
           sourcePageLabel: '7',
+          intent: 'lookup',
         },
       },
     );
@@ -348,6 +349,7 @@ describe('AssistantComponent (Cmd/Ctrl+J)', () => {
           sourceSpine: 2,
           sourceOffset: 314,
           sourceExcerpt: source.excerpt,
+          intent: 'lookup',
         },
       },
     );

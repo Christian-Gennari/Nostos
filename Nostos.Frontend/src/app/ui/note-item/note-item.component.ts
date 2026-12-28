@@ -19,6 +19,7 @@ import { Router, RouterLink } from '@angular/router';
 
 import { formatAudioTime, isPassage, noteNeedsRepin, passageSizeLabel, type NoteSearchHit } from '../../core/dtos/note.dtos';
 import { noteSourceLink } from '../../core/note-source';
+import { readerSourceQueryParams } from '../../core/reader-link';
 import type { TopicDto } from '../../core/services/topics.service';
 import {
   DEFAULT_HIGHLIGHT_COLOUR,
@@ -301,6 +302,11 @@ export class NoteItemComponent {
     this.long() && !this.expanded() && this.thought().length > LONG_THOUGHT);
 
   readonly source = computed(() => noteSourceLink(this.note()));
+
+  /** Query params for the re-pin link: name the note and ask for a lookup. */
+  readonly repinQueryParams = computed(() =>
+    readerSourceQueryParams({ sourceNote: this.note().id }, 'lookup'),
+  );
 
   readonly audioTimeLabel = computed(() => {
     const seconds = this.audioTime();

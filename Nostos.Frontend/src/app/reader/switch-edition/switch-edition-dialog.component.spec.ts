@@ -43,10 +43,14 @@ describe('SwitchEditionDialog', () => {
   const ebook = (others: EditionSummaryDto[]) =>
     ({ id: 'epub-0', type: 'ebook', fileName: 'own.epub', title: 'A Christmas Carol', otherEditions: others }) as unknown as Book;
 
-  function open(book: Book, inputs: { audio?: number | null; excerpt?: string | null } = {}) {
+  function open(
+    book: Book,
+    inputs: { audio?: number | null; excerpt?: string | null; intent?: 'lookup' | 'continue' } = {},
+  ) {
     fixture.componentRef.setInput('book', book);
     fixture.componentRef.setInput('audioPositionSeconds', inputs.audio ?? null);
     fixture.componentRef.setInput('visibleExcerpt', inputs.excerpt ?? null);
+    fixture.componentRef.setInput('intent', inputs.intent ?? 'continue');
     fixture.componentRef.setInput('isOpen', true);
     fixture.detectChanges();
   }
@@ -149,6 +153,7 @@ describe('SwitchEditionDialog', () => {
         sourceOffset: 2938,
         sourceExcerpt: 'upon his own ramparts',
         sourceMark: 'sentence',
+        intent: 'continue',
       },
     });
   });
@@ -194,7 +199,7 @@ describe('SwitchEditionDialog', () => {
     await settle();
 
     expect(router.navigate).toHaveBeenCalledWith(['/read', 'audio-2'], {
-      queryParams: { sourceTime: 2380.4 },
+      queryParams: { sourceTime: 2380.4, intent: 'continue' },
     });
   });
 
@@ -236,7 +241,7 @@ describe('SwitchEditionDialog', () => {
     expect(router.navigate).not.toHaveBeenCalled();
     byTestId('switch-edition-approximate')!.click();
     expect(router.navigate).toHaveBeenCalledWith(['/read', 'audio-1'], {
-      queryParams: { sourceTime: 5400 },
+      queryParams: { sourceTime: 5400, intent: 'continue' },
     });
   });
 
@@ -275,7 +280,41 @@ describe('SwitchEditionDialog', () => {
         sourcePage: 12,
         sourcePageLabel: '4',
         sourceExcerpt: 'in an easterly wind, upon his own ramparts',
+        intent: 'continue',
       },
+    });
+  });
+
+  it('carries a lookup intent into the located edition instead of continue', async () => {
+    open(audiobook([pdf]), { audio: 180, intent: 'lookup' });
+
+    rows()[0].click();
+    textResponse.next({
+      located: true,
+      score: 0.96,
+      excerpt: 'upon his own ramparts',
+      pdf: { pageIndex: 11, pageNumber: 12, pageLabel: '4', textOffset: 640 },
+      sourceText: 'in an easterly wind, upon his own ramparts',
+    });
+    await settle();
+
+    expect(router.navigate).toHaveBeenCalledWith(['/read', 'pdf-1'], {
+      queryParams: {
+        sourcePage: 12,
+        sourcePageLabel: '4',
+        sourceExcerpt: 'in an easterly wind, upon his own ramparts',
+        intent: 'lookup',
+      },
+    });
+  });
+
+  it('keeps lookup intent when opening where the edition was left', () => {
+    open(audiobook([epub]), { audio: null, intent: 'lookup' });
+
+    rows()[0].click();
+
+    expect(router.navigate).toHaveBeenCalledWith(['/read', 'epub-1'], {
+      queryParams: { intent: 'lookup' },
     });
   });
 

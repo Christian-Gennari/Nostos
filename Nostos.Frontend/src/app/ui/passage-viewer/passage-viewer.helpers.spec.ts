@@ -30,9 +30,16 @@ describe('passage viewer helpers (issue #1014)', () => {
   it('opens the book at the start of the passage, in its own terms', () => {
     expect(passageSourceParams({ anchorKind: 'epub_cfi', start: 'epubcfi(/6/4!/4/2/1:0)' })).toEqual({
       sourceCfi: 'epubcfi(/6/4!/4/2/1:0)',
+      intent: 'lookup',
     });
-    expect(passageSourceParams({ anchorKind: 'pdf_page', start: '241' })).toEqual({ sourcePage: 241 });
-    expect(passageSourceParams({ anchorKind: 'audio_timestamp', start: '3600.5' })).toEqual({ sourceTime: 3600.5 });
+    expect(passageSourceParams({ anchorKind: 'pdf_page', start: '241' })).toEqual({
+      sourcePage: 241,
+      intent: 'lookup',
+    });
+    expect(passageSourceParams({ anchorKind: 'audio_timestamp', start: '3600.5' })).toEqual({
+      sourceTime: 3600.5,
+      intent: 'lookup',
+    });
     expect(passageSourceParams({ anchorKind: 'pdf_page', start: '0' })).toBeNull();
     expect(passageSourceParams({ anchorKind: 'unknown', start: 'x' })).toBeNull();
   });

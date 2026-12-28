@@ -10,6 +10,12 @@ import {
   isAlignmentUnavailableCode,
 } from '../../core/dtos/alignment.dtos';
 import { AlignmentService } from '../../core/services/alignment.service';
+import {
+  readerSourceQueryParams,
+  type ReaderNavigationIntent,
+  type ReaderSourceParams,
+  type ReaderSourceQueryParams,
+} from '../../core/reader-link';
 import { rememberSwitched } from './edition-place-keeper';
 import { ModalShell } from '../../ui/modal-shell/modal-shell.component';
 import { NostosIconComponent } from '../../ui/icon/nostos-icon.component';
@@ -70,6 +76,8 @@ export class SwitchEditionDialog {
   audioPositionSeconds = input<number | null>(null);
   /** The first text on the ebook page when the dialog opened; null when none. */
   visibleExcerpt = input<string | null>(null);
+  /** Why the reader is opening another edition: keep reading, or a lookup landing. */
+  intent = input<ReaderNavigationIntent>('continue');
 
   closed = output<void>();
 
@@ -172,32 +180,32 @@ export class SwitchEditionDialog {
             }
 
             if (result.pdf && Number.isInteger(result.pdf.pageNumber) && result.pdf.pageNumber > 0) {
-              const pdfParams: Record<string, string | number> = {
+              const pdfParams: ReaderSourceParams = {
                 sourcePage: result.pdf.pageNumber,
               };
-              if (result.pdf.pageLabel) pdfParams['sourcePageLabel'] = result.pdf.pageLabel;
+              if (result.pdf.pageLabel) pdfParams.sourcePageLabel = result.pdf.pageLabel;
               // The book's own wording, so the reader's search can mark it.
-              if (result.sourceText) pdfParams['sourceExcerpt'] = result.sourceText;
-              this.open(editionId, pdfParams);
+              if (result.sourceText) pdfParams.sourceExcerpt = result.sourceText;
+              this.open(editionId, readerSourceQueryParams(pdfParams, this.intent()));
               return;
             }
 
             const locator = result.locator;
-            const queryParams: Record<string, string | number> = {};
-            if (locator?.resourceHref) queryParams['sourceHref'] = locator.resourceHref;
-            if (locator?.spineIndex != null) queryParams['sourceSpine'] = locator.spineIndex;
-            if (locator?.textOffset != null) queryParams['sourceOffset'] = locator.textOffset;
-            if (locator?.cfi) queryParams['sourceCfi'] = locator.cfi;
-            if (result.excerpt) queryParams['sourceExcerpt'] = result.excerpt;
+            const params: ReaderSourceParams = {};
+            if (locator?.resourceHref) params.sourceHref = locator.resourceHref;
+            if (locator?.spineIndex != null) params.sourceSpine = locator.spineIndex;
+            if (locator?.textOffset != null) params.sourceOffset = locator.textOffset;
+            if (locator?.cfi) params.sourceCfi = locator.cfi;
+            if (result.excerpt) params.sourceExcerpt = result.excerpt;
             // The reader underlines the sentence it lands in.
-            if (locator?.textOffset != null) queryParams['sourceMark'] = 'sentence';
+            if (locator?.textOffset != null) params.sourceMark = 'sentence';
 
-            if (!queryParams['sourceHref'] && !queryParams['sourceCfi']) {
+            if (!params.sourceHref && !params.sourceCfi) {
               this.decline(editionId, null);
               return;
             }
 
-            this.open(editionId, queryParams);
+            this.open(editionId, readerSourceQueryParams(params, this.intent()));
           },
           error: (failure) => this.fail(editionId, generation, failure),
         });
@@ -230,7 +238,10 @@ export class SwitchEditionDialog {
             return;
           }
 
-          this.open(editionId, { sourceTime: result.positionSeconds });
+          this.open(
+            editionId,
+            readerSourceQueryParams({ sourceTime: result.positionSeconds }, this.intent()),
+          );
         },
         error: (failure) => this.fail(editionId, generation, failure),
       });
@@ -263,7 +274,10 @@ export class SwitchEditionDialog {
   openApproximate(): void {
     const declined = this.declined();
     if (this.busyEditionId() || !declined || declined.approximateSeconds === null) return;
-    this.open(declined.editionId, { sourceTime: declined.approximateSeconds });
+    this.open(
+      declined.editionId,
+      readerSourceQueryParams({ sourceTime: declined.approximateSeconds }, this.intent()),
+    );
   }
 
   iconFor(kind: SwitchKind): 'headphones' | 'book-open' {
@@ -305,14 +319,17 @@ export class SwitchEditionDialog {
     });
   }
 
-  private open(editionId: string, queryParams?: Record<string, string | number>): void {
+  private open(editionId: string, queryParams?: ReaderSourceQueryParams): void {
     const generation = this.generation;
     const bookId = this.book()?.id;
     // A landing on the same sentence: from now on the reader keeps this
     // pair's place known as the text edition is read.
     if (queryParams && bookId) rememberSwitched(bookId, editionId);
+    // Opening with no source target still carries the intent, so a lookup
+    // landing that falls back to "where I left off" stays a lookup.
+    const navigationParams = queryParams ?? (this.intent() === 'lookup' ? { intent: 'lookup' as const } : undefined);
     void this.router
-      .navigate(['/read', editionId], queryParams ? { queryParams } : undefined)
+      .navigate(['/read', editionId], navigationParams ? { queryParams: navigationParams } : undefined)
       .then((navigated) => {
         if (navigated) {
           this.close();

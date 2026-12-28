@@ -320,4 +320,6 @@ export interface UpdateProgressDto {
   percentage: number;
   /** An audiobook's chosen speed; left out, the saved one stays. */
   playbackRate?: number;
+  /** True when a lookup landing asks the server to reopen the book's progress. */
+  reopen?: boolean;
 }
