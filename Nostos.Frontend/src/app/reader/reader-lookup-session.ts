@@ -181,7 +181,12 @@ export class ReaderLookupSession {
   ): 'ended-at-saved-place' | 'emphasized' | 'none' {
     if (!this.active()) return 'none';
 
-    if (this.reason() === 'lookup' && this.hasSavedPlace() && matchesSavedPlace) {
+    if (
+      this.reason() === 'lookup' &&
+      this.hasSavedPlace() &&
+      matchesSavedPlace &&
+      direction !== 'jump'
+    ) {
       this.exitLookup();
       return 'ended-at-saved-place';
     }

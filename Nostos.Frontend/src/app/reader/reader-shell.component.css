@@ -866,8 +866,7 @@ button.passage-pill-action {
 /* --- Lookup mode: persistent place bar, Place moved Undo, resume offer ---
    A compact bar over the foot of the page, above the pager. It stays visible
    while the chrome rests and wraps inside the viewport at 375px. */
-.lookup-bar,
-.lookup-confirm {
+.lookup-bar {
   position: absolute;
   left: 50%;
   bottom: 1rem;
@@ -916,34 +915,6 @@ button.passage-pill-action {
 .lookup-bar-action.is-emphasized {
   outline: 2px solid var(--color-primary);
   outline-offset: 1px;
-}
-
-.lookup-confirm {
-  z-index: 58;
-  width: min(24rem, calc(100% - 1rem));
-  padding: 0.85rem 1rem;
-}
-
-.reader-layout.immersive .lookup-confirm {
-  bottom: calc(var(--pager-height, 64px) + 4.5rem + env(safe-area-inset-bottom, 0px));
-}
-
-.lookup-confirm-title {
-  margin: 0 0 0.25rem;
-  font-size: 0.9rem;
-  font-weight: var(--fw-semibold);
-}
-
-.lookup-confirm-text {
-  margin: 0 0 0.75rem;
-  color: var(--color-text-muted);
-}
-
-.lookup-confirm-actions {
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 0.5rem;
 }
 
 @media (max-width: 560px) {

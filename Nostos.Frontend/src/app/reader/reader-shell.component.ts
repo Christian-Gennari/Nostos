@@ -70,6 +70,7 @@ import { BrainStateService } from '../brain/brain-state.service';
 import { RecentItemsService } from '../ui/command-palette/recent-items.service';
 import { BrainTopicSuggestionsService } from '../brain/brain-topic-suggestions.service';
 import { ModalStack } from '../ui/modal-shell/modal-stack.service';
+import { ConfirmModal } from '../ui/confirm-modal/confirm-modal.component';
 import { NostosIconComponent } from '../ui/icon/nostos-icon.component';
 import { readReaderReturnOrigin } from '../core/navigation/studio-reader-navigation';
 import { ToastService } from '../core/services/toast.service';
@@ -230,6 +231,7 @@ import { EmptyStateComponent } from '../ui/empty-state/empty-state.component';
     MenuSeparatorDirective,
     MenuTriggerDirective,
     EmptyStateComponent,
+    ConfirmModal,
   ],
   providers: [
     ReadAloudController,
@@ -290,7 +292,7 @@ export class ReaderShell implements OnInit, OnDestroy {
     effect(() => {
       const book = this.book() as Book | null;
       const percent = this.progressState()?.percentage;
-      if (!book || typeof percent !== 'number') return;
+      if (!book || typeof percent !== 'number' || this.lookupSession.active()) return;
       untracked(() => this.noteReaderProgress(book, percent));
     });
 
@@ -439,9 +441,13 @@ export class ReaderShell implements OnInit, OnDestroy {
       this.progressState()?.label;
       this.book()?.id;
       const type = this.fileType();
+      const lookupActive = this.lookupSession.active();
       untracked(() => {
-        if (type === 'epub' || type === 'pdf') this.placeKeeper.moved();
-        else this.placeKeeper.stop();
+        if ((type === 'epub' || type === 'pdf') && !lookupActive && this.lookupSession.canRunPlaceKeeper()) {
+          this.placeKeeper.moved();
+        } else {
+          this.placeKeeper.stop();
+        }
       });
     });
 
@@ -1243,12 +1249,10 @@ export class ReaderShell implements OnInit, OnDestroy {
   }
 
   nextSearchResult(): void {
-    this.prepareInReaderJump();
     void this.activeReader()?.nextSearchResult?.();
   }
 
   previousSearchResult(): void {
-    this.prepareInReaderJump();
     void this.activeReader()?.previousSearchResult?.();
   }
 
@@ -1507,10 +1511,12 @@ export class ReaderShell implements OnInit, OnDestroy {
    * the page's book and ask whether to finish its other editions once.
    */
   private noteReaderProgress(book: Book, percent: number): void {
+    if (this.lookupSession.active()) return;
     if (this.finishProgressBookId !== book.id) {
       this.finishProgressBookId = book.id;
       this.finishProgressSawBelow100 = false;
-      this.finishProgressStartedFinished = !!book.finishedAt;
+      this.finishProgressStartedFinished =
+        !!book.finishedAt || bookReadingStatusOf(book, book.otherEditions).status === 'finished';
     }
     // Opened already finished: restoring the saved end position is not a flip.
     if (this.finishProgressStartedFinished) return;
@@ -1608,21 +1614,23 @@ export class ReaderShell implements OnInit, OnDestroy {
 
   /** Enter lookup (or keep it active) before any in-reader jump navigates. */
   private prepareInReaderJump(): void {
+    const type = this.fileType();
+    if (type !== 'epub' && type !== 'pdf') return;
     const reader = this.activeReader();
     if (!reader) return;
     if (this.lookupSession.active()) {
       this.lookupSession.enterFromInReaderJump();
       return;
     }
-    reader.flushPendingProgress?.();
+    const flushed = reader.flushPendingProgress?.() === true;
     const book = this.book();
-    const currentLocation = reader.getCurrentLocation?.() ?? book?.lastLocation ?? null;
-    const currentPercent =
-      this.readerPercent(reader) ?? book?.progressPercent ?? null;
-    const entered = this.lookupSession.enterFromInReaderJump({
-      location: currentLocation,
-      percent: currentPercent,
-    });
+    const flushedPlace = flushed
+      ? {
+          location: reader.getCurrentLocation?.() ?? book?.lastLocation ?? null,
+          percent: this.readerPercent(reader) ?? book?.progressPercent ?? null,
+        }
+      : undefined;
+    const entered = this.lookupSession.enterFromInReaderJump(flushedPlace);
     if (entered) reader.cancelPendingProgress?.();
   }
 
@@ -1632,31 +1640,28 @@ export class ReaderShell implements OnInit, OnDestroy {
    */
   private prepareLookupEntry(options: { forceEvenIfUnstarted?: boolean } = {}): void {
     const book = this.book();
-    if (!book) return;
+    const format = this.formatOfBook(book);
+    if (!book || (format !== 'epub' && format !== 'pdf')) return;
     if (this.lookupSession.active()) {
       this.lookupSession.enterFromInReaderJump();
       return;
     }
     const reader = this.activeReader();
-    reader?.flushPendingProgress?.();
-    if (this.lookupSession.hasSavedPlace()) {
-      const currentLocation = reader?.getCurrentLocation?.() ?? book.lastLocation ?? null;
-      const currentPercent =
-        this.readerPercent(reader) ?? book.progressPercent ?? null;
-      if (
-        this.lookupSession.enterFromInReaderJump({
-          location: currentLocation,
-          percent: currentPercent,
-        })
-      ) {
-        reader?.cancelPendingProgress?.();
-        return;
-      }
+    const flushed = reader?.flushPendingProgress?.() === true;
+    const flushedPlace = flushed
+      ? {
+          location: reader?.getCurrentLocation?.() ?? book.lastLocation ?? null,
+          percent: this.readerPercent(reader) ?? book.progressPercent ?? null,
+        }
+      : undefined;
+    if (this.lookupSession.enterFromInReaderJump(flushedPlace)) {
+      reader?.cancelPendingProgress?.();
+      return;
     }
     if (!options.forceEvenIfUnstarted) return;
     this.lookupSession.initializeForBook({
       bookId: book.id,
-      format: this.formatOfBook(book) ?? 'epub',
+      format,
       location: book.lastLocation ?? null,
       percent: book.progressPercent ?? null,
       finishedAt: book.finishedAt ?? null,
@@ -1813,8 +1818,11 @@ export class ReaderShell implements OnInit, OnDestroy {
     );
   }
 
-  /** A normal progress save landed: clear a continue landing's URL params. */
-  onReaderProgressSaved(_report?: { location: string; percentage: number }): void {
+  /** A normal progress save landed: record the place and clear a continue landing's URL params. */
+  onReaderProgressSaved(report?: { location: string; percentage: number }): void {
+    if (report && !this.lookupSession.active()) {
+      this.lookupSession.recordNormalReadingPlace(report.location, report.percentage);
+    }
     if (!this.pendingContinueStrip) return;
     this.pendingContinueStrip = false;
     this.clearSourceQueryParams();
@@ -1978,21 +1986,27 @@ export class ReaderShell implements OnInit, OnDestroy {
     this.booksService.get(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (b) => {
         if (generation !== this.bookLoadGeneration) return;
+        const format = this.formatOfBook(b);
         const overallStatus = bookReadingStatusOf(b, b.otherEditions).status;
         const params = this.route.snapshot.queryParamMap;
         const hasSourceTarget = hasReaderSourceParams(params);
         const intent = parseReaderNavigationIntent(params);
-        this.lookupSession.initializeForBook({
-          bookId: b.id,
-          format: this.formatOfBook(b) ?? 'epub',
-          location: b.lastLocation ?? null,
-          percent: b.progressPercent ?? null,
-          finishedAt: b.finishedAt ?? null,
-          overallStatus,
-          hasSourceTarget,
-          intent,
-        });
-        this.pendingContinueStrip = intent === 'continue' && !this.lookupSession.active();
+        if (format === 'epub' || format === 'pdf') {
+          this.lookupSession.initializeForBook({
+            bookId: b.id,
+            format,
+            location: b.lastLocation ?? null,
+            percent: b.progressPercent ?? null,
+            finishedAt: b.finishedAt ?? null,
+            overallStatus,
+            hasSourceTarget,
+            intent,
+          });
+          this.pendingContinueStrip = intent === 'continue' && !this.lookupSession.active();
+        } else {
+          this.lookupSession.reset();
+          this.pendingContinueStrip = false;
+        }
         this.book.set(b);
         this.recentItems.recordBook(b);
         this.loading.set(false);

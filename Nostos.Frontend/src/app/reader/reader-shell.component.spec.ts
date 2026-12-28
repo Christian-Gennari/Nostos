@@ -4518,17 +4518,16 @@ describe('ReaderShell lookup mode (PR 2C)', () => {
     (fixture.nativeElement.querySelector('[data-testid="lookup-read-again"]') as HTMLButtonElement).click();
     fixture.detectChanges();
 
-    const panel = fixture.nativeElement.querySelector(
-      '[data-testid="lookup-read-again-confirm"]',
+    const dialog = fixture.nativeElement.querySelector(
+      '[data-testid="lookup-read-again-confirm"] dialog[role="alertdialog"]',
     ) as HTMLElement;
-    expect(panel).not.toBeNull();
-    expect(panel.getAttribute('role')).toBe('alertdialog');
-    expect(panel.textContent).toContain(
+    expect(dialog).not.toBeNull();
+    expect(dialog.textContent).toContain(
       "Read from here again? This clears this edition's finish date.",
     );
 
     (fixture.nativeElement.querySelector(
-      '[data-testid="lookup-read-again-confirm-btn"]',
+      '[data-testid="lookup-read-again-confirm"] .btn-confirm',
     ) as HTMLButtonElement).click();
     fixture.detectChanges();
 
@@ -4586,6 +4585,48 @@ describe('ReaderShell lookup mode (PR 2C)', () => {
 
     expect(fixture.componentInstance.pendingContinueStrip).toBe(false);
     expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ replaceUrl: true }));
+    fixture.destroy();
+  });
+
+  it('does not enter lookup when jumping via TOC on an unstarted book', async () => {
+    const unstarted = readingBook({ lastLocation: null, progressPercent: 0 });
+    const fixture = await openLookup(unstarted);
+    const stub = pdfStubOf(fixture);
+    stub.getCurrentLocation.mockReturnValue(JSON.stringify({ pageNumber: 1, yPercent: 0, rects: [] }));
+    stub.flushPendingProgress.mockReturnValue(false);
+
+    fixture.componentInstance.handleTocClick({ label: 'Chapter 2', target: 10 });
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.lookupSession.active()).toBe(false);
+    expect(stub.goTo).toHaveBeenCalledWith(10);
+    expect(fixture.nativeElement.querySelector('[data-testid="reader-lookup-bar"]')).toBeNull();
+    fixture.destroy();
+  });
+
+  it('does not finish the book or prompt when reaching 100% during lookup', async () => {
+    const book = readingBook({
+      otherEditions: [
+        { id: 'audio-9', type: 'audiobook', progressPercent: 20, finishedAt: null, format: 'm4b' } as any,
+      ],
+    });
+    const fixture = await openLookup(book, { sourcePage: 9, intent: 'lookup' });
+    const stub = pdfStubOf(fixture);
+    const finishEditions = TestBed.inject(FinishEditionsService);
+    const askSpy = vi.spyOn(finishEditions, 'ask');
+
+    stub.progress.set({ label: 'Page 10 / 10', percentage: 100 });
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.book()?.finishedAt).toBeNull();
+    expect(askSpy).not.toHaveBeenCalled();
+    fixture.destroy();
+  });
+
+  it('does not activate lookup bar for audiobooks in PR 2', async () => {
+    const fixture = await openLookup(audiobook, { sourceTime: 120, intent: 'lookup' });
+    expect(fixture.componentInstance.lookupSession.active()).toBe(false);
+    expect(fixture.nativeElement.querySelector('[data-testid="reader-lookup-bar"]')).toBeNull();
     fixture.destroy();
   });
 });

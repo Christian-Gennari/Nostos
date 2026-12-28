@@ -442,7 +442,7 @@
       />
       }
 
-      @if (!loading() && !loadError() && book() && fileType()) {
+      @if (!loading() && !loadError() && book() && immersiveReader()) {
         @if (lookupSession.active()) {
         <div class="lookup-bar" role="region" aria-label="Reading place" data-testid="reader-lookup-bar">
           @if (lookupSession.isFinishedLookup()) {
@@ -481,37 +481,6 @@
           >Read from here</button>
           }
         </div>
-        @if (readAgainConfirmOpen()) {
-        <div
-          class="lookup-confirm"
-          role="alertdialog"
-          aria-modal="true"
-          aria-labelledby="lookup-read-again-title"
-          aria-describedby="lookup-read-again-desc"
-          data-testid="lookup-read-again-confirm"
-        >
-          <p id="lookup-read-again-title" class="lookup-confirm-title">Read again?</p>
-          <p id="lookup-read-again-desc" class="lookup-confirm-text">Read from here again? This clears this edition's finish date.</p>
-          <div class="lookup-confirm-actions">
-            <button
-              appButton
-              variant="secondary"
-              size="sm"
-              type="button"
-              data-testid="lookup-read-again-cancel"
-              (click)="cancelReadAgain()"
-            >Cancel</button>
-            <button
-              appButton
-              variant="primary"
-              size="sm"
-              type="button"
-              data-testid="lookup-read-again-confirm-btn"
-              (click)="confirmReadAgain()"
-            >Read again</button>
-          </div>
-        </div>
-        }
         } @else if (lookupSession.placeMovedUndo()) {
         <div class="lookup-bar lookup-bar-moved" role="status" data-testid="lookup-place-moved-bar">
           <span class="lookup-bar-label">Place moved</span>
@@ -736,7 +705,20 @@
   [book]="book()"
   [audioPositionSeconds]="switchAudioPosition()"
   [visibleExcerpt]="switchVisibleExcerpt()"
+  [intent]="lookupSession.active() ? 'lookup' : 'continue'"
   (closed)="switchEditionOpen.set(false)"
+/>
+
+<app-confirm-modal
+  [isOpen]="readAgainConfirmOpen()"
+  tone="neutral"
+  heading="Read again?"
+  description="Read from here again? This clears this edition's finish date."
+  confirmLabel="Read again"
+  cancelLabel="Cancel"
+  data-testid="lookup-read-again-confirm"
+  (confirm)="confirmReadAgain()"
+  (cancel)="cancelReadAgain()"
 />
 
 <!-- Save a passage (issue #1014). The sheet is its own component (#1607); the

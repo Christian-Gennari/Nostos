@@ -227,6 +227,12 @@ describe('ReaderLookupSession', () => {
       session.initializeForBook(init());
       session.enterFromInReaderJump();
 
+      // Programmatic jump onto the saved place does not auto-end lookup.
+      expect(
+        session.recordPageTurnDuringLookup('jump', 'cfi-saved', 42, true),
+      ).toBe('none');
+      expect(session.active()).toBe(true);
+
       expect(
         session.recordPageTurnDuringLookup('backward', 'cfi-saved', 42, true),
       ).toBe('ended-at-saved-place');

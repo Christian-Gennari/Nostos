@@ -122,8 +122,8 @@ export interface IReader {
   currentLocationTarget?: Signal<string | number | null>;
 
   // Lookup mode. The shell coordinates these so a lookup sends no progress write.
-  /** Writes a debounced reading position now, before a jump into lookup mode. */
-  flushPendingProgress?(): void;
+  /** Writes a debounced reading position now, before a jump into lookup mode. Returns true if a write was started. */
+  flushPendingProgress?(): boolean;
   /** Drops a debounced reading position, so a lookup jump never writes it. */
   cancelPendingProgress?(): void;
   /** Saves the current place immediately (Read from here / Read again). */

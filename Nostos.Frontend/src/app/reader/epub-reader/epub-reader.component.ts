@@ -349,8 +349,10 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
     onWriteError: (error) => console.warn('Could not save reading progress:', error),
   });
 
-  /** The direction of the navigation that caused the next relocation. */
-  private lastNavigationIntent: 'forward' | 'backward' | 'jump' = 'jump';
+  /** The navigation that caused the next relocation; null means a passive reflow/settle. */
+  private pendingNavigationIntent: 'forward' | 'backward' | 'jump' | null = null;
+  /** Last CFI counted during lookup so duplicate settle events do not double-count or reset turns. */
+  private lastLookupCfi: string | null = null;
   /** True while returning from lookup to the saved place; that settle writes nothing. */
   private returningToSavedPlace = false;
   /** True for a normal (continue) landing that must save and report once confirmed. */
@@ -386,7 +388,7 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
     onSurfaceInteracted: () => this.surfaceInteracted.emit(),
     onHighlightActivated: (hits) => this.highlightActivated.emit(hits),
     onInternalLinkClick: () => {
-      this.lastNavigationIntent = 'jump';
+      this.pendingNavigationIntent = 'jump';
       this.inReaderJumpRequested.emit();
     },
   });
@@ -421,7 +423,7 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
     // A search result is a jump within the book: tell the shell to enter lookup
     // before epub.js navigates.
     goToSource: (target) => {
-      this.lastNavigationIntent = 'jump';
+      this.pendingNavigationIntent = 'jump';
       this.inReaderJumpRequested.emit();
       return this.goToSource(target);
     },
@@ -640,7 +642,7 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
    * and another reading app's position, but no location this reader wrote.
    */
   async goToPassage(location: ImportedNoteLocation): Promise<void> {
-    this.lastNavigationIntent = 'jump';
+    this.pendingNavigationIntent = 'jump';
     // A passage jump replaces whatever search was showing, exactly as a new
     // query would.
     this.clearSearch();
@@ -839,7 +841,7 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
   }
 
   next() {
-    this.lastNavigationIntent = 'forward';
+    this.pendingNavigationIntent = 'forward';
     this.returningToSavedPlace = false;
     this.saveConfirmedLanding = false;
     this.groundedNavigator.beginNavigation();
@@ -848,7 +850,7 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
   }
 
   previous() {
-    this.lastNavigationIntent = 'backward';
+    this.pendingNavigationIntent = 'backward';
     this.returningToSavedPlace = false;
     this.saveConfirmedLanding = false;
     this.groundedNavigator.beginNavigation();
@@ -857,7 +859,7 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
   }
 
   goTo(target: string | number) {
-    this.lastNavigationIntent = 'jump';
+    this.pendingNavigationIntent = 'jump';
     this.returningToSavedPlace = false;
     this.saveConfirmedLanding = false;
     this.groundedNavigator.beginNavigation();
@@ -866,7 +868,7 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
   }
 
   async goToSource(target: ReaderSourceTarget): Promise<void> {
-    this.lastNavigationIntent = 'jump';
+    this.pendingNavigationIntent = 'jump';
     this.returningToSavedPlace = false;
     // A normal (continue) landing saves its confirmed place even when the
     // debounced reporter would consider it the same place already saved.
@@ -876,8 +878,8 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
 
   // --- Lookup mode protocol ---
 
-  flushPendingProgress(): void {
-    this.progressReporter.flushPending();
+  flushPendingProgress(): boolean {
+    return this.progressReporter.flushPending();
   }
 
   cancelPendingProgress(): void {
@@ -920,7 +922,8 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
     if (!this.rendition) return;
     this.progressReporter.cancelPending();
     this.saveConfirmedLanding = false;
-    this.lastNavigationIntent = 'jump';
+    this.pendingNavigationIntent = null;
+    this.lastLookupCfi = null;
     this.returningToSavedPlace = true;
     this.groundedNavigator.beginNavigation();
     this.groundedNavigator.clearMessage();
@@ -935,7 +938,7 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
     void Promise.resolve(shown)
       .then(() => {
         if (!this.returningToSavedPlace) return;
-        if (this.getCurrentLocation() === location) this.settleReturningToSavedPlace();
+        this.settleReturningToSavedPlace();
       })
       .catch((error) => {
         this.returningToSavedPlace = false;
@@ -989,14 +992,22 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
     this.saveCurrentPlaceNow();
   }
 
-  private handleLookupRelocation(location: any): void {
+  private handleLookupRelocation(
+    location: any,
+    direction: 'forward' | 'backward' | 'jump' | null,
+  ): void {
     const session = this.lookupSession;
-    if (!session?.active()) return;
+    if (!session?.active()) {
+      this.lastLookupCfi = null;
+      return;
+    }
     const cfi = typeof location?.start?.cfi === 'string' ? location.start.cfi : null;
     if (!cfi) return;
+    // Ignore passive settle/reflow relocations and duplicate events at the same CFI.
+    if (direction === null || cfi === this.lastLookupCfi) return;
+    this.lastLookupCfi = cfi;
     const saved = session.savedPlace()?.location ?? null;
     const matchesSaved = this.cfiRangeMatchesSaved(location, saved);
-    const direction = this.lastNavigationIntent;
     const percentage = this.progress().percentage;
     const outcome = session.recordPageTurnDuringLookup(
       direction,
@@ -1005,6 +1016,7 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
       matchesSaved,
     );
     if (outcome === 'ended-at-saved-place') {
+      this.lastLookupCfi = null;
       this.progressReporter.markPositionSaved({
         generation: this.bookLoadGeneration,
         bookId: this.bookId(),
@@ -1202,7 +1214,8 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
     this.locating = Promise.resolve();
     this.progressUnlocked = false;
     this.positionReported = false;
-    this.lastNavigationIntent = 'jump';
+    this.pendingNavigationIntent = null;
+    this.lastLookupCfi = null;
     this.returningToSavedPlace = false;
     this.saveConfirmedLanding = false;
     this.chapterRanges = [];
@@ -1308,15 +1321,14 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
         page: location.start.displayed?.page ?? null,
         total: location.start.displayed?.total ?? null,
       };
+      const navIntent = this.pendingNavigationIntent;
+      this.pendingNavigationIntent = null;
       this.updateProgressState(location.start.cfi);
       if (this.returningToSavedPlace) {
         this.settleReturningToSavedPlace(location);
       } else if (this.progressUnlocked) {
-        this.handleLookupRelocation(location);
+        this.handleLookupRelocation(location, navIntent);
       }
-      // A relocation consumes the navigation that caused it; reflows arriving
-      // before the next user navigation must not count as another turn.
-      this.lastNavigationIntent = 'jump';
     });
 
     // Open on the saved page, not on the cover and then a jump to it. A position

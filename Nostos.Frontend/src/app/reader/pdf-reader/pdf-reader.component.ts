@@ -460,10 +460,21 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
   private suppressNextPageSave: number | null = null;
   /** True while Go back restores the saved page; that move writes nothing. */
   private returningToSavedPlace = false;
+  /** True when a non-lookup continue landing should save its confirmed page once load finishes. */
+  private saveConfirmedLanding = false;
+  /** True while a PDF search may jump to a matching page; cleared on non-search moves or zero matches. */
+  private pendingSearchJump = false;
 
   constructor() {
     this.destroyRef.onDestroy(() => {
       this.ngOnDestroy();
+    });
+
+    effect(() => {
+      const status = this.searchState().status;
+      if (status === 'idle' || status === 'not-found') {
+        this.pendingSearchJump = false;
+      }
     });
 
     effect(() => {
@@ -479,21 +490,28 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
   }
 
   search(query: string): void {
-    if (query.trim().length > 0) this.inReaderJumpRequested.emit();
+    this.pendingSearchJump = query.trim().length > 0;
     this.searchController.search(query);
   }
 
   nextSearchResult(): void {
-    this.inReaderJumpRequested.emit();
+    if (this.searchState().total > 0) {
+      this.pendingSearchJump = true;
+      this.inReaderJumpRequested.emit();
+    }
     this.searchController.nextResult();
   }
 
   previousSearchResult(): void {
-    this.inReaderJumpRequested.emit();
+    if (this.searchState().total > 0) {
+      this.pendingSearchJump = true;
+      this.inReaderJumpRequested.emit();
+    }
     this.searchController.previousResult();
   }
 
   clearSearch(): void {
+    this.pendingSearchJump = false;
     this.searchController.clear();
   }
 
@@ -648,17 +666,27 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
 
   next(): void {
     if (this.currentPage < this.totalPages) {
-      this.goTo(this.currentPage + 1);
+      this.pendingSearchJump = false;
+      this.navigateToPage(this.currentPage + 1, 'forward');
     }
   }
 
   previous(): void {
     if (this.currentPage > 1) {
-      this.goTo(this.currentPage - 1);
+      this.pendingSearchJump = false;
+      this.navigateToPage(this.currentPage - 1, 'backward');
     }
   }
 
   goTo(target: string | number): void {
+    this.pendingSearchJump = false;
+    this.navigateToPage(target, 'jump');
+  }
+
+  private navigateToPage(
+    target: string | number,
+    direction: 'forward' | 'backward' | 'jump',
+  ): void {
     let targetPage = this.currentPage;
     let targetYPercent: number | null = null;
 
@@ -699,7 +727,7 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
       }
       this.currentPage = targetPage;
       this.updateProgressState(targetPage);
-      if (targetPage !== previousPage) this.recordLookupPageMove(targetPage, previousPage);
+      if (targetPage !== previousPage) this.recordLookupPageMove(targetPage, previousPage, direction);
       if (targetYPercent !== null) {
         this.scrollToWithinPage(targetPage, targetYPercent);
       } else {
@@ -710,8 +738,8 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
 
   // --- Lookup mode protocol ---
 
-  flushPendingProgress(): void {
-    this.progressReporter.flushPending();
+  flushPendingProgress(): boolean {
+    return this.progressReporter.flushPending();
   }
 
   cancelPendingProgress(): void {
@@ -725,8 +753,8 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
   saveCurrentPlaceNow(
     options?: { reopen?: boolean },
   ): { location: string; percentage: number } | null {
-    const location = this.getCurrentLocation();
-    if (!location) return null;
+    if (this.currentPage <= 0) return null;
+    const location = this.locationForPage(this.currentPage);
     const percentage = this.getCurrentProgressPercent();
     this.progressReporter.cancelPending();
     this.booksService
@@ -737,7 +765,7 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
       });
     this.progressReporter.markPositionSaved({
       bookId: this.bookId(),
-      location: this.locationForPage(this.currentPage),
+      location,
       percentage,
     });
     this.progressSaved.emit({ location, percentage });
@@ -751,10 +779,12 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
   returnToSavedPlace(location: string): void {
     const page = this.savedPageNumber(location) ?? this.currentPage;
     this.progressReporter.cancelPending();
+    this.saveConfirmedLanding = false;
+    this.pendingSearchJump = false;
     this.suppressNextPageSave = page;
     this.returningToSavedPlace = true;
     try {
-      this.goTo(page);
+      this.navigateToPage(location, 'jump');
     } finally {
       this.returningToSavedPlace = false;
     }
@@ -789,7 +819,11 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
     return Number.isFinite(page) && page > 0 ? page : null;
   }
 
-  private recordLookupPageMove(page: number, previousPage: number): void {
+  private recordLookupPageMove(
+    page: number,
+    previousPage: number,
+    direction: 'forward' | 'backward' | 'jump',
+  ): void {
     if (this.returningToSavedPlace) return;
     const session = this.lookupSession;
     if (!session?.active()) {
@@ -799,14 +833,12 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
     if (this.suppressLookupRecording) return;
     if (this.lastLookupPageRecorded === page && page === previousPage) return;
     this.lastLookupPageRecorded = page;
-    const direction: 'forward' | 'backward' | 'jump' =
-      page === previousPage + 1 ? 'forward' : page === previousPage - 1 ? 'backward' : 'jump';
     const savedLocation = session.savedPlace()?.location ?? null;
     const matchesSaved = this.savedPageNumber(savedLocation) === page;
     const percentage = this.progress().percentage;
     const outcome = session.recordPageTurnDuringLookup(
       direction,
-      String(page),
+      this.locationForPage(page),
       percentage,
       matchesSaved,
     );
@@ -848,19 +880,35 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
       this.sourcePageLabels.set(target.pdfPage, sourceLabel);
     }
 
+    const shouldSaveContinueLanding = !!this.lookupSession && !this.lookupSession.active();
+
     // ReaderShell can receive a grounded citation before pdf.js has emitted
     // pagesLoaded. goTo() rejects pages above totalPages=0, so remember this
     // exact physical page until the document is ready rather than consuming
     // the source link and silently staying on page 1.
     if (this.totalPages <= 0) {
       this.pendingGroundedSourcePage = target.pdfPage;
+      this.saveConfirmedLanding = shouldSaveContinueLanding;
       this.highlightSourcePassage(target.excerpt);
       return;
     }
 
     this.pendingGroundedSourcePage = null;
+    this.saveConfirmedLanding = shouldSaveContinueLanding;
     this.goTo(target.pdfPage);
+    if (this.initialLoadComplete) this.saveConfirmedLandingIfNeeded();
     this.highlightSourcePassage(target.excerpt);
+  }
+
+  private saveConfirmedLandingIfNeeded(): void {
+    if (this.lookupSession?.active()) {
+      this.saveConfirmedLanding = false;
+      return;
+    }
+    if (!this.saveConfirmedLanding) return;
+    this.saveConfirmedLanding = false;
+    const saved = this.saveCurrentPlaceNow();
+    if (saved) this.lookupSession?.recordNormalReadingPlace(saved.location, saved.percentage);
   }
 
   getCurrentLocation(): string {
@@ -987,7 +1035,14 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
       } finally {
         this.suppressLookupRecording = false;
       }
-      this.timers.replaceTimeout('initialLoad', () => (this.initialLoadComplete = true), 500);
+      this.timers.replaceTimeout(
+        'initialLoad',
+        () => {
+          this.initialLoadComplete = true;
+          this.saveConfirmedLandingIfNeeded();
+        },
+        500,
+      );
     } else if (!this.initialLoadComplete) {
       const startLoc = this.initialLocation();
 
@@ -1002,7 +1057,14 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
         this.suppressLookupRecording = false;
       }
 
-      this.timers.replaceTimeout('initialLoad', () => (this.initialLoadComplete = true), 500);
+      this.timers.replaceTimeout(
+        'initialLoad',
+        () => {
+          this.initialLoadComplete = true;
+          this.saveConfirmedLandingIfNeeded();
+        },
+        500,
+      );
     }
   }
 
@@ -1078,14 +1140,25 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
     // undefined means no document page yet, which is not a move.
     if (newPage === undefined) return;
     const previousPage = this.currentPage;
+    let direction: 'forward' | 'backward' | 'jump' =
+      newPage === previousPage + 1
+        ? 'forward'
+        : newPage === previousPage - 1
+          ? 'backward'
+          : 'jump';
     if (newPage !== previousPage) {
+      if (this.pendingSearchJump) {
+        this.pendingSearchJump = false;
+        direction = 'jump';
+        this.inReaderJumpRequested.emit();
+      }
       this.clearNativeSelection();
       this.highlightWarning.set(null);
       this.notifyReaderMoved();
     }
     this.currentPage = newPage;
     this.updateProgressState(newPage);
-    if (newPage !== previousPage) this.recordLookupPageMove(newPage, previousPage);
+    if (newPage !== previousPage) this.recordLookupPageMove(newPage, previousPage, direction);
   }
 
   onTextLayerRendered(event: TextLayerRenderedEvent): void {
