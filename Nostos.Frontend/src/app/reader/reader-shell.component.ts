@@ -1088,8 +1088,9 @@ export class ReaderShell implements OnInit, OnDestroy {
 
   returnToReadAlongAudio(): void {
     // Leaving the detached page: end lookup without committing the browsed
-    // page, then follow the live audio position again.
-    if (this.lookupSession.active()) {
+    // page, then follow the live audio position again. Finished books remain
+    // in finished lookup until the reader explicitly confirms Read again.
+    if (this.lookupSession.active() && this.lookupSession.reason() === 'lookup') {
       this.lookupSession.endViaGoBack();
       this.clearSourceQueryParams();
     }
@@ -1099,7 +1100,9 @@ export class ReaderShell implements OnInit, OnDestroy {
   async playReadAlongFromHere(): Promise<void> {
     // Commit the current ebook page as the new reading place (like Read from
     // here, ending lookup mode) before seeking the audiobook to match it.
-    if (this.lookupSession.active()) {
+    // Finished books never silently clear finishedAt; keep finished lookup
+    // active so the reader must still confirm Read again to reopen the ebook.
+    if (this.lookupSession.active() && this.lookupSession.reason() === 'lookup') {
       this.lookupReadFromHere();
     }
     const spineIndex = this.readAlongSpineIndex();
@@ -1979,6 +1982,7 @@ export class ReaderShell implements OnInit, OnDestroy {
     if (!book) return;
     const reader = this.activeReader();
     let saved = reader?.saveCurrentPlaceNow?.() ?? null;
+    if (!saved && this.fileType() === 'audio' && reader) return;
     if (!saved) {
       const location =
         reader?.getCurrentLocation?.() ?? book.lastLocation ?? '';
@@ -2016,6 +2020,7 @@ export class ReaderShell implements OnInit, OnDestroy {
     const book = this.book();
     const reader = this.activeReader();
     const saved = reader?.saveCurrentPlaceNow?.({ reopen: true }) ?? null;
+    if (!saved && this.fileType() === 'audio' && reader) return;
     const location =
       saved?.location ??
       reader?.getCurrentLocation?.() ??
@@ -2136,6 +2141,10 @@ export class ReaderShell implements OnInit, OnDestroy {
    */
   private clearSourceQueryParams(): void {
     if (this.lookupSession.active()) return;
+    this.sourceNavigationGeneration++;
+    this.pendingGroundedSourceTarget = null;
+    this.pendingSourceNoteId = null;
+    this.observedGroundedSourceKey = null;
     const snapshot = this.route.snapshot.queryParamMap;
     const latest = this.latestQueryParams;
     const hasParams = (params: ParamMap | null | undefined): boolean =>
@@ -2148,7 +2157,6 @@ export class ReaderShell implements OnInit, OnDestroy {
       queryParamsHandling: 'merge',
       replaceUrl: true,
     });
-    this.observedGroundedSourceKey = null;
   }
 
   // --- INITIALIZATION ---
@@ -2244,7 +2252,9 @@ export class ReaderShell implements OnInit, OnDestroy {
     // Clear transient format state while the previous mounted reader is still
     // reachable. Once ready=false, activeReader() deliberately disappears.
     this.closeSearch(false);
-    this.readAlong.stop();
+    this.readAlong.stop({
+      persist: parseReaderNavigationIntent(this.route.snapshot.queryParamMap) !== 'lookup',
+    });
     this.readAlong.clearPrefetchCache();
     this.pendingListenAlongAudioId.set(null);
     this.lastListenAlongParam = null;

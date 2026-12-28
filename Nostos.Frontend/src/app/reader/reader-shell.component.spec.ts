@@ -5347,4 +5347,86 @@ describe('ReaderShell EditionPlaceKeeper lookup gating (PR 3)', () => {
     expect(locateAudio).not.toHaveBeenCalled();
     fixture.destroy();
   });
+
+  it('cancels pending source landing when Go back runs before the reader mounts', async () => {
+    const { fixture } = await prepare({
+      sourceCfi: 'epubcfi(/6/4!/4/2/6:0)',
+      intent: 'lookup',
+    });
+    const shell = fixture.componentInstance;
+    const stub = stubOf(fixture);
+    stub.goToSource.mockClear();
+
+    // Queue a fresh grounded source target, then Go back before it lands.
+    (shell as any).pendingGroundedSourceTarget = { type: 'epub', cfi: 'epubcfi(/6/8!/4/2/2:0)' };
+    const beforeGen = (shell as any).sourceNavigationGeneration;
+    shell.lookupGoBack();
+
+    expect((shell as any).pendingGroundedSourceTarget).toBeNull();
+    expect((shell as any).sourceNavigationGeneration).toBeGreaterThan(beforeGen);
+    (shell as any).navigateGroundedSource(beforeGen);
+    expect(stub.goToSource).not.toHaveBeenCalled();
+    fixture.destroy();
+  });
+
+  it('keeps finished lookup active on detached read-along Return to audio and Play from here', async () => {
+    const { fixture } = await prepare(
+      {},
+      keeperBook({ finishedAt: '2026-11-01T00:00:00Z', progressPercent: 100 }),
+    );
+    const shell = fixture.componentInstance;
+    const stub = stubOf(fixture);
+    const updateProgressSpy = vi.spyOn((shell as any).booksService, 'updateProgress');
+    shell.readAlong.active.set(true);
+    shell.readAlong.syncMap.set({
+      cues: [
+        {
+          startMs: 12_000,
+          endMs: 18_000,
+          spineIndex: 0,
+          resourceHref: 'chapter1.xhtml',
+          startOffset: 0,
+          endOffset: 20,
+          globalStartOffset: 0,
+          globalEndOffset: 20,
+          confidence: 0.98,
+        },
+      ],
+    } as any);
+    shell.readAlong.followAndHighlight.set(true);
+    shell.readAlong.followState.set('detached');
+    const returnSpy = vi.spyOn(shell.readAlong, 'returnToAudio');
+    const seekCueSpy = vi.spyOn(shell.readAlong, 'seekToSyncedCue');
+    (stub.readAlongSync.cueAtVisiblePage as ReturnType<typeof vi.fn>).mockReturnValue(shell.readAlong.syncMap()!.cues[0]);
+
+    expect(shell.lookupSession.isFinishedLookup()).toBe(true);
+
+    shell.returnToReadAlongAudio();
+    expect(returnSpy).toHaveBeenCalledTimes(1);
+    expect(shell.lookupSession.active()).toBe(true);
+    expect(shell.lookupSession.isFinishedLookup()).toBe(true);
+    expect(updateProgressSpy).not.toHaveBeenCalled();
+
+    await shell.playReadAlongFromHere();
+    expect(seekCueSpy).toHaveBeenCalledTimes(1);
+    expect(shell.lookupSession.active()).toBe(true);
+    expect(shell.lookupSession.isFinishedLookup()).toBe(true);
+    expect(shell.book()?.finishedAt).toBe('2026-11-01T00:00:00Z');
+    expect(updateProgressSpy).not.toHaveBeenCalled();
+    fixture.destroy();
+  });
+
+  it('stops read-along without persisting when switching to a book with intent=lookup', async () => {
+    const { fixture } = await prepare();
+    const shell = fixture.componentInstance;
+    const stopSpy = vi.spyOn(shell.readAlong, 'stop');
+    // Simulate route snapshot carrying intent=lookup during loadBook.
+    vi.spyOn((shell as any).route.snapshot.queryParamMap, 'get').mockImplementation((key: unknown) =>
+      key === 'intent' ? 'lookup' : null,
+    );
+
+    (shell as any).loadBook('book-2');
+    expect(stopSpy).toHaveBeenCalledWith({ persist: false });
+    fixture.destroy();
+  });
 });

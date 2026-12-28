@@ -393,10 +393,10 @@ export class ReadAlongController implements OnDestroy {
     });
   }
 
-  /** Stops read-along, saves final position, and releases audio + Media Session resources. */
-  stop(): void {
+  /** Stops read-along, optionally saves final position, and releases audio + Media Session resources. */
+  stop(options?: { persist?: boolean }): void {
     this.startGeneration++;
-    if (this.active()) {
+    if (this.active() && options?.persist !== false) {
       this.saveProgressImmediately();
     }
     this.unloadPlayer();

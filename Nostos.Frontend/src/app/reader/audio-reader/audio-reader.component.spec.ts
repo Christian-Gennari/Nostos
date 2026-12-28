@@ -1,5 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
+import {of, Subject} from 'rxjs';
 
 import { AudioReader, PLAYING_SAVE_INTERVAL_MS, parseTimeString } from './audio-reader.component';
 import { BooksService } from '../../core/services/books.service';
@@ -2006,5 +2006,99 @@ describe('AudioReader lookup mode (PR 3: Cases 13–14)', () => {
     expect(booksServiceMock.updateProgress).toHaveBeenCalledTimes(1);
     expect(booksServiceMock.updateProgress.mock.calls[0][1]).toBe('175');
     expect(component.flushPendingProgress()).toBe(false);
+  });
+
+  it('clears pending source landing when Go back runs before audio finishes loading', async () => {
+    await createReader({ intent: 'lookup', hasSourceTarget: true, location: '120', percent: 10 });
+    // Recreate before onload fires, queue a lookup source landing, then Go back.
+    fixture.destroy();
+    fixture = TestBed.createComponent(AudioReader);
+    component = fixture.componentInstance;
+    session.initializeForBook({
+      bookId: 'book-1',
+      format: 'audio',
+      location: '120',
+      percent: 10,
+      finishedAt: null,
+      overallStatus: 'reading',
+      hasSourceTarget: true,
+      intent: 'lookup',
+    });
+    booksServiceMock.updateProgress.mockClear();
+    fixture.componentRef.setInput('bookId', 'book-1');
+    fixture.componentRef.setInput('book', makeBook({ lastLocation: '120', progressPercent: 10 }));
+    fixture.detectChanges();
+    player = mockPlayer(component);
+    player.seek.mockImplementation((seconds?: number) => {
+      if (seconds === undefined) return playerPosition;
+      playerPosition = seconds;
+      return player;
+    });
+
+    component.goToSource({ type: 'audio', audioTime: 420 });
+    session.endViaGoBack();
+    component.returnToSavedPlace('120');
+
+    // Audio finishes loading after Go back: must stay at saved 120s, not jump back to 420s.
+    player.config.onload();
+    expect(component.currentTime()).toBe(120);
+    expect(booksServiceMock.updateProgress).not.toHaveBeenCalled();
+  });
+
+  it('refuses saveCurrentPlaceNow before audio player initializes', async () => {
+    await createReader({ intent: 'lookup', hasSourceTarget: true, location: '120', percent: 10 });
+    fixture.destroy();
+    fixture = TestBed.createComponent(AudioReader);
+    component = fixture.componentInstance;
+    session.initializeForBook({
+      bookId: 'book-1',
+      format: 'audio',
+      location: '120',
+      percent: 10,
+      finishedAt: null,
+      overallStatus: 'reading',
+      hasSourceTarget: true,
+      intent: 'lookup',
+    });
+    booksServiceMock.updateProgress.mockClear();
+    fixture.componentRef.setInput('bookId', 'book-1');
+    fixture.componentRef.setInput('book', makeBook({ lastLocation: '120', progressPercent: 10 }));
+    fixture.detectChanges();
+
+    expect(component.saveCurrentPlaceNow()).toBeNull();
+    expect(component.saveCurrentPlaceNow({ reopen: true })).toBeNull();
+    expect(booksServiceMock.updateProgress).not.toHaveBeenCalled();
+  });
+
+  it('ignores stale save responses after destroy so they cannot corrupt a new book session', async () => {
+    const response$ = new Subject<void>();
+    await createReader({ intent: null, hasSourceTarget: false, location: '120', percent: 10 });
+    booksServiceMock.updateProgress.mockReturnValueOnce(response$.asObservable());
+
+    const savedEvents: Array<{ location: string; percentage: number }> = [];
+    component.progressSaved.subscribe((event) => savedEvents.push(event));
+
+    component.seek({ target: { value: '300' } });
+    expect(booksServiceMock.updateProgress).toHaveBeenCalledTimes(1);
+
+    // Switch to another book before the prior HTTP response settles.
+    fixture.destroy();
+    session.initializeForBook({
+      bookId: 'book-2',
+      format: 'audio',
+      location: '600',
+      percent: 50,
+      finishedAt: null,
+      overallStatus: 'reading',
+      hasSourceTarget: false,
+      intent: null,
+    });
+
+    response$.next();
+    response$.complete();
+
+    expect(savedEvents).toEqual([]);
+    expect(session.savedPlace()?.bookId).toBe('book-2');
+    expect(session.savedPlace()?.location).toBe('600');
   });
 });

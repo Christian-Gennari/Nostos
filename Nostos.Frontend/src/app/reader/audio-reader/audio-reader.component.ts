@@ -239,6 +239,7 @@ export class AudioReader implements OnDestroy, IReader {
   /** True once the listener picked a speed on this book; it then travels with every position save. */
   private rateChosen = false;
   private isInitialized = false;
+  private destroyed = false;
   private onVisibilityChange = this.handleVisibilityChange.bind(this);
   private onBeforeUnload = this.saveProgressImmediately.bind(this);
   private onPageHide = this.saveProgressImmediately.bind(this);
@@ -774,6 +775,7 @@ export class AudioReader implements OnDestroy, IReader {
     }
     request.pipe(
       tap(() => {
+        if (this.destroyed || this.book()?.id !== id) return;
         this.lookupSession?.recordNormalReadingPlace(location, percentage);
         this.progressSaved.emit({ location, percentage });
       }),
@@ -812,6 +814,9 @@ export class AudioReader implements OnDestroy, IReader {
   saveCurrentPlaceNow(
     options?: { reopen?: boolean },
   ): { location: string; percentage: number } | null {
+    if (!this.isInitialized || !this.player) return null;
+    this.pendingSourceTime = null;
+    this.saveConfirmedLanding = false;
     const location = Math.floor(this.currentTime()).toString();
     const percentage = this.getCurrentProgressPercent();
     this.cancelPendingProgress();
@@ -825,6 +830,8 @@ export class AudioReader implements OnDestroy, IReader {
   returnToSavedPlace(location: string): void {
     const seconds = parseFloat(location);
     if (!Number.isFinite(seconds)) return;
+    this.pendingSourceTime = null;
+    this.saveConfirmedLanding = false;
     this.cancelPendingProgress();
     if (this.player) this.player.seek(seconds);
     this.currentTime.set(seconds);
@@ -1353,6 +1360,7 @@ export class AudioReader implements OnDestroy, IReader {
   }
 
   ngOnDestroy() {
+    this.destroyed = true;
     this.unregisterAssistantContext?.();
     this.unregisterAssistantContext = null;
     this.accrueLookupPlayback();

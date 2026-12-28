@@ -826,4 +826,20 @@ describe('ReadAlongController', () => {
     expect(controller.syncInProgress()).toBe(false);
     expect(controller.notice()).toContain('partial coverage');
   });
+
+  it('skips saving companion audio when stop({ persist: false }) is called during lookup switch', async () => {
+    controller.bindTextBook('epub-1', true);
+    controller.prefetch('audio-1');
+    await Promise.resolve();
+    controller.start('audio-1');
+    fakeFactory.handles[0].triggerLoad(600);
+    await Promise.resolve();
+    controller.seekTo(180);
+    booksService.updateProgress.mockClear();
+
+    controller.stop({ persist: false });
+
+    expect(controller.active()).toBe(false);
+    expect(booksService.updateProgress).not.toHaveBeenCalled();
+  });
 });
