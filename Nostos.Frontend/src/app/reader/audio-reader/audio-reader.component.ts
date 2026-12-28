@@ -24,7 +24,13 @@ import { BooksService } from '../../core/services/books.service';
 import { AssistantContextService } from '../../ui/assistant/assistant-context.service';
 import { IReader, ReaderProgress, ReaderSourceTarget, RepinAnchor, TocItem } from '../reader.interface';
 import { Book } from '../../core/dtos/book.dtos';
-import { AUDIO_PLAYER_FACTORY, AudioPlayer, PlaylistTrack } from '../../core/media/track-playlist-player';
+import {
+  AUDIO_PLAYER_FACTORY,
+  AudioPlayer,
+  PlaylistCallbacks,
+  PlaylistTrack,
+} from '../../core/media/track-playlist-player';
+import { AudioHandoff, AudioHandoffService } from '../read-along/audio-handoff.service';
 import { bookFileUrl, bookTrackUrl } from '../../core/book-url';
 
 import { BookCoverComponent } from '../../ui/book-cover/book-cover.component';
@@ -78,6 +84,7 @@ export class AudioReader implements OnDestroy, IReader {
 
   private booksService = inject(BooksService);
   private assistantContext = inject(AssistantContextService);
+  private readonly handoffService = inject(AudioHandoffService);
 
   /**
    * Published to the assistant context registry (issue #261): the in-app audio
@@ -85,6 +92,8 @@ export class AudioReader implements OnDestroy, IReader {
    */
   private unregisterAssistantContext: (() => void) | null = null;
   private pendingSourceTime: number | null = null;
+  /** True once the live player left for the ebook reader; its new owner owns Media Session. */
+  private handedOffPlayer = false;
 
   // IReader Interface
   toc = signal<TocItem[]>([]);
@@ -307,6 +316,12 @@ export class AudioReader implements OnDestroy, IReader {
 
   // --- Audio Logic ---
   initPlayer(id: string, recovering = false) {
+    const handoff = !recovering ? this.handoffService.claim(id) : null;
+    if (handoff) {
+      this.adoptLivePlayer(handoff);
+      return;
+    }
+
     if (this.player) this.player.unload();
 
     if (!recovering) this.resetRecovery();
@@ -324,7 +339,22 @@ export class AudioReader implements OnDestroy, IReader {
     // and a refreshed book object (a saved position, say) must not restart
     // playback.
     const tracks = untracked(() => this.book())?.tracks ?? [];
-    const callbacks = {
+
+    // A single file's length is read from the file itself once it loads.
+    const playlist: PlaylistTrack[] =
+      tracks.length > 0
+        ? tracks.map((track) => ({
+            url: bookTrackUrl(id, track.number),
+            duration: track.duration,
+          }))
+        : [{ url: bookFileUrl(id), duration: 0 }];
+    // Load the track the listener is actually in, not track 1 first.
+    const startAt = this.resumeAt ?? this.pendingSourceTime ?? this.savedPosition();
+    this.player = this.createPlayer(playlist, this.buildCallbacks(), startAt);
+  }
+
+  private buildCallbacks(): PlaylistCallbacks {
+    return {
       onload: () => {
         this.loading.set(false);
         this.duration.set(this.player?.duration() || 0);
@@ -370,18 +400,69 @@ export class AudioReader implements OnDestroy, IReader {
         this.updateMediaSessionPlaybackState('none');
       },
     };
+  }
 
-    // A single file's length is read from the file itself once it loads.
-    const playlist: PlaylistTrack[] =
-      tracks.length > 0
-        ? tracks.map((track) => ({
-            url: bookTrackUrl(id, track.number),
-            duration: track.duration,
-          }))
-        : [{ url: bookFileUrl(id), duration: 0 }];
-    // Load the track the listener is actually in, not track 1 first.
-    const startAt = this.resumeAt ?? this.pendingSourceTime ?? this.savedPosition();
-    this.player = this.createPlayer(playlist, callbacks, startAt);
+  /** Adopt a live player handed over from the ebook reader without a gap. */
+  private adoptLivePlayer(handoff: AudioHandoff): void {
+    if (this.player && this.player !== handoff.player) this.player.unload();
+    this.resetRecovery();
+    this.player = handoff.player;
+    this.loading.set(false);
+    this.loadError.set(null);
+    this.reconnecting.set(false);
+    this.rateChosen = handoff.rate !== this.initialRate();
+    this.currentRate.set(this.clampRate(handoff.rate));
+    this.player.rate(this.currentRate());
+    const position = Math.max(
+      0,
+      Number.isFinite(handoff.positionSeconds) ? handoff.positionSeconds : 0,
+    );
+    this.duration.set(this.player.duration() || 0);
+    this.currentTime.set(position);
+    this.isPlaying.set(this.player.playing());
+    this.hasLoaded = true;
+    this.isInitialized = true;
+    this.resumeAt = position;
+    this.resumeAfterReload = handoff.wasPlaying;
+    this.player.setCallbacks?.(this.buildCallbacks());
+    this.updateProgressState();
+    this.updateMediaSessionMetadata();
+    if (this.player.playing()) this.startProgressTracking();
+  }
+
+  /** The live playback position without pausing or mutating the player. */
+  playbackPosition(): number {
+    const position = this.recoverLostPosition();
+    return Math.max(0, position ?? this.currentTime());
+  }
+
+  /**
+   * Hand the live player to the ebook reader without pausing or unloading it.
+   * Returns the handoff for callers that need the book id or position.
+   */
+  handoffPlayer(): AudioHandoff | null {
+    const id = this.bookId();
+    const book = this.book();
+    const player = this.player;
+    if (!id || !book || !player) return null;
+
+    const position = this.playbackPosition();
+    const wasPlaying = player.playing() || this.isPlaying();
+    const rate = this.currentRate();
+    this.saveProgressImmediately();
+    const handoff: AudioHandoff = {
+      audioBookId: id,
+      player,
+      book,
+      positionSeconds: position,
+      wasPlaying,
+      rate,
+    };
+    this.player = null;
+    this.handedOffPlayer = true;
+    this.stopProgressTracking();
+    this.handoffService.offer(handoff);
+    return handoff;
   }
 
   /**
@@ -1118,8 +1199,8 @@ export class AudioReader implements OnDestroy, IReader {
     window.removeEventListener('online', this.onOnline);
     this.clearReloadTimer();
 
-    // Clean up Media Session
-    if ('mediaSession' in navigator) {
+    // Clean up Media Session unless a live handoff gave this ownership away.
+    if (!this.handedOffPlayer && 'mediaSession' in navigator) {
       navigator.mediaSession.metadata = null;
       navigator.mediaSession.playbackState = 'none';
       for (const action of [

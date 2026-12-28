@@ -6,6 +6,7 @@ import { BooksService } from '../../core/services/books.service';
 import { Book } from '../../core/dtos/book.dtos';
 import type { Note } from '../../core/dtos/note.dtos';
 import { AUDIO_PLAYER_FACTORY, PlaylistCallbacks, PlaylistTrack } from '../../core/media/track-playlist-player';
+import { AudioHandoffService } from '../read-along/audio-handoff.service';
 
 // A fake player so specs can drive the player lifecycle (onload / onloaderror)
 // without real media loading. `config` holds the callbacks the reader passed.
@@ -1560,5 +1561,117 @@ describe('AudioReader add note at the current moment', () => {
 
     expect(requested).toHaveBeenCalledTimes(1);
     expect(player.pause).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('AudioReader live player handoff', () => {
+  let fixture: ComponentFixture<AudioReader>;
+  let component: AudioReader;
+  const booksServiceMock = {
+    get: vi.fn(),
+    updateProgress: vi.fn(() => of(null)),
+  };
+
+  function makeLivePlayer(overrides: Record<string, unknown> = {}) {
+    const callbacks: { current: PlaylistCallbacks | null } = { current: null };
+    const player = {
+      play: vi.fn(),
+      pause: vi.fn(),
+      playing: vi.fn(() => true),
+      seek: vi.fn((seconds?: number) => (seconds === undefined ? 321 : player)),
+      rate: vi.fn(() => player),
+      duration: vi.fn(() => 1000),
+      unload: vi.fn(),
+      setCallbacks: vi.fn((next: PlaylistCallbacks) => {
+        callbacks.current = next;
+      }),
+      ...overrides,
+    };
+    return { player, callbacks };
+  }
+
+  beforeEach(async () => {
+    playerState.instances.length = 0;
+    booksServiceMock.get.mockReset();
+    booksServiceMock.updateProgress.mockReset();
+
+    await TestBed.configureTestingModule({
+      imports: [AudioReader],
+      providers: [{ provide: BooksService, useValue: booksServiceMock }, FAKE_PLAYER],
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(AudioReader);
+    component = fixture.componentInstance;
+    TestBed.inject(AudioHandoffService).clear();
+  });
+
+  it('adopts a handed-off live player with zero gap and syncs reactive signals', () => {
+    const book = makeBook({ id: 'audio-handoff', lastLocation: '10' });
+    const { player, callbacks } = makeLivePlayer();
+    const service = TestBed.inject(AudioHandoffService);
+    service.offer({
+      audioBookId: 'audio-handoff',
+      player: player as never,
+      book,
+      positionSeconds: 321,
+      wasPlaying: true,
+      rate: 1.5,
+    });
+
+    fixture.componentRef.setInput('bookId', 'audio-handoff');
+    fixture.componentRef.setInput('book', book);
+    fixture.detectChanges();
+
+    expect(component.player).toBe(player as never);
+    // No second player was built; the live one keeps playing uninterrupted.
+    expect(playerState.instances).toHaveLength(0);
+    expect(player.play).not.toHaveBeenCalled();
+    expect(player.pause).not.toHaveBeenCalled();
+    expect(player.unload).not.toHaveBeenCalled();
+    expect(player.rate).toHaveBeenCalledWith(1.5);
+    expect(player.setCallbacks).toHaveBeenCalledTimes(1);
+    expect(callbacks.current).not.toBeNull();
+    expect(component.loading()).toBe(false);
+    expect(component.isPlaying()).toBe(true);
+    expect(component.currentTime()).toBe(321);
+    expect(component.duration()).toBe(1000);
+    expect(component.currentRate()).toBe(1.5);
+    expect(service.claim('audio-handoff')).toBeNull();
+
+    // Swapped callbacks drive the new owner like any live player.
+    callbacks.current!.onpause();
+    expect(component.isPlaying()).toBe(false);
+  });
+
+  it('hands the live player to the service without pausing or unloading it', () => {
+    const book = makeBook({ id: 'audio-out', lastLocation: '50' });
+    fixture.componentRef.setInput('bookId', 'audio-out');
+    fixture.componentRef.setInput('book', book);
+    fixture.detectChanges();
+    const player = mockPlayer(component);
+    player.seek.mockReturnValue(425);
+    player.playing.mockReturnValue(true);
+    component.currentTime.set(425);
+    component.duration.set(1000);
+    component.currentRate.set(1.25);
+
+    const handoff = component.handoffPlayer();
+
+    expect(handoff).not.toBeNull();
+    expect(player.pause).not.toHaveBeenCalled();
+    expect(player.unload).not.toHaveBeenCalled();
+    expect(component.player).toBeNull();
+    const claimed = TestBed.inject(AudioHandoffService).claim('audio-out');
+    expect(claimed).not.toBeNull();
+    expect(claimed!.player).toBe(player);
+    expect(claimed!.positionSeconds).toBe(425);
+    expect(claimed!.wasPlaying).toBe(true);
+    expect(claimed!.rate).toBe(1.25);
+    expect(claimed!.book.id).toBe('audio-out');
+
+    // Destroying the reader no longer unloads the handed-off player.
+    fixture.destroy();
+    expect(player.unload).not.toHaveBeenCalled();
   });
 });

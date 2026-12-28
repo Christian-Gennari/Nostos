@@ -110,6 +110,31 @@ describe('ReadAloudBarComponent', () => {
     expect(bar().getAttribute('aria-hidden')).toBe('true');
   });
 
+  it('shows paired audiobooks at the top of the voice menu and emits the chosen edition', () => {
+    const { fixture } = render();
+    fixture.componentRef.setInput('audiobookEditions', [
+      { id: 'audio-1', type: 'audiobook', hasFile: true, progressPercent: 0, narrator: 'Narrator A', duration: '10:00:00' },
+    ]);
+    fixture.detectChanges();
+    const selected = vi.fn();
+    fixture.componentInstance.audiobookSelected.subscribe(selected);
+
+    const trigger = fixture.nativeElement.querySelector('[data-testid="read-aloud-voice"]') as HTMLButtonElement;
+    trigger.click();
+    fixture.detectChanges();
+
+    const menu = document.querySelector('[data-testid="read-aloud-voice-menu"]') as HTMLElement;
+    expect(menu).not.toBeNull();
+    const headings = Array.from(menu.querySelectorAll('.read-aloud-menu-heading'), (el) => el.textContent?.trim());
+    expect(headings[0]).toBe('Audiobook');
+    const switchBtn = menu.querySelector('[data-testid="read-aloud-switch-audiobook"]') as HTMLButtonElement;
+    expect(switchBtn).not.toBeNull();
+    expect(switchBtn.textContent).toContain('Audiobook');
+    switchBtn.click();
+    expect(selected).toHaveBeenCalledWith('audio-1');
+    document.querySelectorAll('.cdk-overlay-container').forEach((el) => el.remove());
+  });
+
   it('chooses the speed in the shared playback-speed menu, its range the voices support (issue #1200)', () => {
     const { fixture } = render();
     const controller = TestBed.inject(ReadAloudController) as unknown as { setRate: (r: number) => void };

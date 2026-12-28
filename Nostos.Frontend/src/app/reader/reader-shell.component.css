@@ -448,6 +448,22 @@
 
 /* Very narrow phones (<=360px): shrink only the progress display, never touch targets */
 @media (max-width: 360px) {
+  /* Five 44px header tools plus the back button must still leave the title a
+     sliver without ever overflowing 320px. */
+  .reader-header {
+    gap: 0.25rem;
+    padding-inline-start: max(0.25rem, env(safe-area-inset-left, 0px));
+    padding-inline-end: max(0.25rem, env(safe-area-inset-right, 0px));
+  }
+  .reader-header-title {
+    gap: 0.25rem;
+  }
+  .reader-header-tools {
+    gap: 0;
+  }
+  .reader-book-title {
+    font-size: 0.85rem;
+  }
   .toolbar-center {
     gap: 2px;
   }
