@@ -615,14 +615,6 @@ public static class MobileProtocolEndpoints
             await using var db = await directory.OpenOwnerAsync(
                 CompanionProtocolEndpoints.OwnerOf(http),
                 ct);
-            if (request.BookId is { } bookId
-                && !await db.Books.AnyAsync(book => book.Id == bookId, ct))
-            {
-                return Results.Json(
-                    new RuelleErrorResponse("Book not found."),
-                    statusCode: StatusCodes.Status404NotFound);
-            }
-
             var list = new ReadingListService(db);
             var result = await list.CreateAsync(
                 new SaveReadingListEntryDto(
@@ -632,20 +624,13 @@ public static class MobileProtocolEndpoints
                     request.PublishedDate,
                     request.Notes ?? request.Why,
                     request.RecommendedBy,
-                    request.IsNextUp ?? request.ReadNext ?? false),
+                    request.IsNextUp ?? request.ReadNext ?? false,
+                    BookId: request.BookId),
                 ct);
             if (!result.Success)
                 return ReadingListError(result);
 
             var entry = result.Value!;
-            if (request.BookId is { } linkBookId)
-            {
-                var linked = await list.LinkAsync(entry.Id, linkBookId, ct);
-                if (!linked.Success)
-                    return ReadingListError(linked);
-                entry = linked.Value!;
-            }
-
             return Results.Created(
                 $"{Route}/reading-list/{entry.Id:D}",
                 ToMobileReadingListEntry(entry));

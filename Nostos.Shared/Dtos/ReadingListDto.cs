@@ -43,7 +43,9 @@ public sealed record ReadingListSuggestedBookDto(
 /// <summary>
 /// Create or fully replace an entry's own fields. <paramref name="ReadNext"/>
 /// only applies on create; the shelf is otherwise set with
-/// <see cref="SetReadingListNextDto"/>.
+/// <see cref="SetReadingListNextDto"/>. <paramref name="BookId"/> only applies
+/// on create: when set, the entry is explicitly linked to that library book
+/// and any missing title, author, ISBN or published date is filled from it.
 /// </summary>
 public sealed record SaveReadingListEntryDto(
     string? Title,
@@ -52,7 +54,8 @@ public sealed record SaveReadingListEntryDto(
     string? PublishedDate = null,
     string? Why = null,
     string? RecommendedBy = null,
-    bool ReadNext = false
+    bool ReadNext = false,
+    Guid? BookId = null
 );
 
 /// <summary>

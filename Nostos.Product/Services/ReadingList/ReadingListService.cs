@@ -88,6 +88,31 @@ public sealed class ReadingListService(NostosDbContext db, INoteService? notes =
     public async Task<ReadingListResult<ReadingListEntryDto>> CreateAsync(
         SaveReadingListEntryDto dto, CancellationToken ct = default)
     {
+        BookModel? linkedBook = null;
+        if (dto.BookId is { } bookId)
+        {
+            linkedBook = await db.Books.AsNoTracking().SingleOrDefaultAsync(b => b.Id == bookId, ct);
+            if (linkedBook is null)
+                return ReadingListResult<ReadingListEntryDto>.Fail(
+                    ReadingListErrorCodes.BookNotFound, $"Book {bookId} not found.");
+
+            var bookIsbn = linkedBook switch
+            {
+                PhysicalBookModel physical => physical.Isbn,
+                EBookModel ebook => ebook.Isbn,
+                _ => null,
+            };
+            // Explicit fields sent by the caller win; only what is missing
+            // comes from the library book.
+            dto = dto with
+            {
+                Title = Clean(dto.Title) ?? Clean(linkedBook.Title),
+                Author = Clean(dto.Author) ?? Clean(linkedBook.Author),
+                PublishedDate = Clean(dto.PublishedDate) ?? Clean(linkedBook.Metadata.PublishedDate),
+                Isbn = Clean(dto.Isbn) ?? BookIdentityNormalizer.NormalizeIsbn(bookIsbn),
+            };
+        }
+
         if (Validate(dto, out var fields) is { } invalid)
             return invalid;
 
@@ -98,6 +123,11 @@ public sealed class ReadingListService(NostosDbContext db, INoteService? notes =
 
         var entry = new ReadingListEntryModel();
         fields.ApplyTo(entry);
+        if (linkedBook is not null)
+        {
+            entry.LinkedBookId = linkedBook.Id;
+            entry.AutoLinkSuppressed = false;
+        }
 
         if (dto.ReadNext)
         {
