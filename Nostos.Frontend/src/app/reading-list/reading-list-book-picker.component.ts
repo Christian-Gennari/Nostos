@@ -30,10 +30,11 @@ export interface ReadingListBookPick {
 
 /**
  * Search picker over the user's library, used to link a To read entry to a
- * book they already own — whatever its edition or title variant.
+ * book they already own — whatever its edition or title variant — or to add
+ * an owned book to the list.
  *
- * Presentation and search only: the caller owns which entry is being linked
- * and posts the link to the server.
+ * Presentation and search only: the caller owns the entry or the add and
+ * posts it to the server.
  */
 @Component({
   selector: 'app-reading-list-book-picker',
@@ -56,11 +57,13 @@ export interface ReadingListBookPick {
         closeLabel="Close book picker"
         [maxWidth]="'520px'"
         [maxHeight]="'min(680px, calc(100dvh - 2.5rem))'"
-        ariaLabelledBy="reading-list-link-title"
+        ariaLabelledBy="reading-list-picker-title"
         (closed)="closed.emit()"
       >
         <header class="picker-head" shellHeader>
-          <h2 id="reading-list-link-title" class="picker-title">Link to a library book</h2>
+          <h2 id="reading-list-picker-title" class="picker-title">
+            {{ mode() === 'add' ? 'Add from your library' : 'Link to a library book' }}
+          </h2>
           @if (entryTitle()) {
             <p class="picker-subtitle">{{ entryTitle() }}</p>
           }
@@ -68,14 +71,18 @@ export interface ReadingListBookPick {
 
         <div class="picker-body">
           <p class="picker-hint">
-            Pick the book this entry is, even if its title differs.
+            @if (mode() === 'add') {
+              Pick a book already in your library to add it to your reading list.
+            } @else {
+              Pick the book this entry is, even if its title differs.
+            }
           </p>
 
           <nostos-search-field class="picker-search" size="sm">
             <input
               appInput
               controlSize="compact"
-              id="reading-list-link-search"
+              id="reading-list-picker-search"
               type="search"
               placeholder="Search your library…"
               aria-label="Search your library"
@@ -103,8 +110,9 @@ export interface ReadingListBookPick {
                     type="button"
                     appChoiceRow
                     class="picker-row"
-                    [selected]="book.id === currentBookId()"
-                    (click)="picked.emit({ id: book.id, title: book.title })"
+                    [selected]="mode() === 'link' && book.id === currentBookId()"
+                    [disabled]="isListed(book)"
+                    (click)="pick(book)"
                   >
                     <nostos-book-cover
                       class="picker-cover"
@@ -120,7 +128,16 @@ export interface ReadingListBookPick {
                       }
                       <span class="nostos-choice-row__meta">{{ formatLabel(book) }}</span>
                     </span>
-                    @if (book.id === currentBookId()) {
+                    @if (mode() === 'add') {
+                      @if (isListed(book)) {
+                        <span class="picker-current">On your list</span>
+                      } @else {
+                        <span class="picker-pick">
+                          <nostos-icon name="plus" [size]="12" aria-hidden="true"></nostos-icon>
+                          Add
+                        </span>
+                      }
+                    } @else if (book.id === currentBookId()) {
                       <span class="picker-current">Linked</span>
                     } @else {
                       <span class="picker-pick">
@@ -144,8 +161,12 @@ export class ReadingListBookPicker {
   private readonly destroyRef = inject(DestroyRef);
 
   readonly isOpen = input.required<boolean>();
+  /** `link` links a To read entry to a book; `add` adds an owned book to the list. */
+  readonly mode = input<'link' | 'add'>('link');
   readonly entryTitle = input<string>('');
   readonly currentBookId = input<string | null>(null);
+  /** Library books already on the list: shown as "On your list" and not pickable in add mode. */
+  readonly listedBookIds = input<readonly string[]>([]);
 
   readonly closed = output<void>();
   readonly picked = output<ReadingListBookPick>();
@@ -192,6 +213,15 @@ export class ReadingListBookPicker {
     const value = (event.target as HTMLInputElement).value;
     this.query.set(value);
     this.searches.next(value.trim());
+  }
+
+  isListed(book: Book): boolean {
+    return this.mode() === 'add' && this.listedBookIds().includes(book.id);
+  }
+
+  pick(book: Book): void {
+    if (this.isListed(book)) return;
+    this.picked.emit({ id: book.id, title: book.title });
   }
 
   coverUrl(book: Book): string | null {

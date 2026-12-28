@@ -145,6 +145,20 @@ export class ReadingList implements OnInit {
   readonly linkPickerChunkRequested = signal(false);
   readonly dismissedSuggestions = signal<ReadonlySet<string>>(new Set());
 
+  // --- Add from your library ---
+  readonly addFromLibraryOpen = signal(false);
+  /** Latched on first open so the deferred picker loads on first use. */
+  readonly addPickerChunkRequested = signal(false);
+  readonly addingFromLibrary = signal(false);
+  /** Library books already on the list, so the add picker cannot add one twice. */
+  readonly listedBookIds = computed(() => {
+    const ids = new Set<string>();
+    for (const entry of this.list.entries()) {
+      if (entry.ownedBookId) ids.add(entry.ownedBookId);
+    }
+    return [...ids];
+  });
+
   // --- Add to library ---
   readonly acquireTarget = signal<ReadingListEntry | null>(null);
   /** Latched on first open so the deferred Add Book sheet loads on first use. */
@@ -262,6 +276,34 @@ export class ReadingList implements OnInit {
 
   isBusy(entry: ReadingListEntry): boolean {
     return this.busyIds().has(entry.id);
+  }
+
+  // ---------------------------------------------------------------- add from library
+
+  openAddFromLibrary(): void {
+    this.addPickerChunkRequested.set(true);
+    this.addFromLibraryOpen.set(true);
+  }
+
+  closeAddFromLibrary(): void {
+    if (this.addingFromLibrary()) return;
+    this.addFromLibraryOpen.set(false);
+  }
+
+  addFromLibrary(pick: ReadingListBookPick): void {
+    if (this.addingFromLibrary() || this.listedBookIds().includes(pick.id)) return;
+
+    this.addingFromLibrary.set(true);
+    this.list
+      .add({ title: pick.title, bookId: pick.id })
+      .pipe(finalize(() => this.addingFromLibrary.set(false)))
+      .subscribe({
+        next: () => {
+          this.addFromLibraryOpen.set(false);
+          this.toast.success(`Added “${pick.title}” to your reading list`);
+        },
+        error: (error) => this.toast.error(this.describe(error, 'Could not add the book')),
+      });
   }
 
   // ---------------------------------------------------------------- linking

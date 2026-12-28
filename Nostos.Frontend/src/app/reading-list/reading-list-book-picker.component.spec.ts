@@ -28,11 +28,15 @@ describe('ReadingListBookPicker', () => {
 
   const pause = (ms = 240): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-  async function open(): Promise<void> {
+  async function open(
+    options: { mode?: 'link' | 'add'; listedBookIds?: string[] } = {},
+  ): Promise<void> {
     fixture = TestBed.createComponent(ReadingListBookPicker);
     component = fixture.componentInstance;
     fixture.componentRef.setInput('isOpen', true);
-    fixture.componentRef.setInput('entryTitle', 'Essays');
+    if (options.mode) fixture.componentRef.setInput('mode', options.mode);
+    if (options.listedBookIds) fixture.componentRef.setInput('listedBookIds', options.listedBookIds);
+    fixture.componentRef.setInput('entryTitle', options.mode === 'add' ? '' : 'Essays');
     fixture.detectChanges();
     await fixture.whenStable();
     await Promise.resolve();
@@ -99,6 +103,38 @@ describe('ReadingListBookPicker', () => {
     fixture.detectChanges();
 
     expect(host().textContent).toContain('No matching books in your library.');
+  });
+
+  it('adds a library book in add mode, marking books already on the list as On your list', async () => {
+    books.list.mockReturnValue(
+      of(
+        page([
+          book('b1', 'Selected Essays', 'Michel de Montaigne'),
+          book('b2', 'Being and Time', 'Martin Heidegger'),
+        ]),
+      ),
+    );
+    await open({ mode: 'add', listedBookIds: ['b1'] });
+
+    expect(host().textContent).toContain('Add from your library');
+    expect(host().textContent).toContain(
+      'Pick a book already in your library to add it to your reading list.',
+    );
+    expect(host().textContent).not.toContain('Link to a library book');
+
+    const rows = Array.from(host().querySelectorAll('.picker-row')) as HTMLButtonElement[];
+    expect(rows[0].disabled).toBe(true);
+    expect(rows[0].querySelector('.picker-current')?.textContent).toContain('On your list');
+    expect(rows[1].disabled).toBe(false);
+    expect(rows[1].querySelector('.picker-pick')?.textContent).toContain('Add');
+    expect(rows[1].querySelector('.picker-pick nostos-icon')).toBeTruthy();
+
+    const picked: unknown[] = [];
+    component.picked.subscribe((value) => picked.push(value));
+    rows[0].click();
+    expect(picked).toEqual([]);
+    rows[1].click();
+    expect(picked).toEqual([{ id: 'b2', title: 'Being and Time' }]);
   });
 
   it('says when the library could not be loaded', async () => {
