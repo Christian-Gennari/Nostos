@@ -107,17 +107,13 @@ jobs:
           "$RUNNER_TEMP/app-stores/bin/pip" install --quiet PyYAML
           "$RUNNER_TEMP/app-stores/bin/python" deploy/app-stores/check.py
 
-  public-boundary-and-backend:
-    name: Public boundary and backend regression
+  public-boundary:
+    name: Public boundary checks
     needs: changes
     # Runs even if change detection failed; then everything runs.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      NOSTOS_POSTGRES_SPIKE_CONNECTION: ""
-      GH_TOKEN: ""
-      NOSTOS_CLOUD_GH_TOKEN: ""
+    timeout-minutes: 10
 
     steps:
       - name: Checkout
@@ -129,8 +125,145 @@ jobs:
       - name: Release notes generator tests
         run: python3 -m unittest discover -s scripts/tests -v
 
+      - name: Guard Product source ownership
+        run: python3 scripts/guard-product-source-ownership.py
+
+  # The backend suite is one xunit project of about 6000 tests. Some test
+  # collections disable parallelization for the whole process, and xunit runs
+  # the tests of one class one after another, so one `dotnet test` took about
+  # 21 minutes on main and crossed the 30-minute job timeout on PR #2040.
+  # Each shard runs in its own process on its own runner, so the shards run
+  # beside each other. Every test matches exactly one matrix filter.
+  backend-regression:
+    name: Backend regression (${{ matrix.shard }})
+    needs: changes
+    # Runs even if change detection failed; then everything runs.
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NOSTOS_POSTGRES_SPIKE_CONNECTION: ""
+      GH_TOKEN: ""
+      NOSTOS_CLOUD_GH_TOKEN: ""
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: exclusive-activation-a
+            filter: >-
+              FullyQualifiedName~Nostos.Backend.Tests.Portability.MigrationActivationHttpTests. |
+              FullyQualifiedName~Nostos.Backend.Tests.Portability.ActivationCoordinatorCrashMatrixTests. |
+              FullyQualifiedName~Nostos.Backend.Tests.Portability.ActivationCoordinatorHostTests. |
+              FullyQualifiedName~Nostos.Backend.Tests.Portability.ActivationCoordinatorTopicKindsTests. |
+              FullyQualifiedName~Nostos.Backend.Tests.Portability.ActivationCoordinatorRestartResumeTests.
+          - shard: exclusive-activation-b
+            filter: >-
+              FullyQualifiedName~Nostos.Backend.Tests.Portability.RecoveryRestore |
+              FullyQualifiedName~Nostos.Backend.Tests.Portability.SelfHostedLibrarySwitchOperationOrderTests. |
+              FullyQualifiedName~Nostos.Backend.Tests.Portability.MigrationOrphanSweepHttpTests. |
+              FullyQualifiedName~Nostos.Backend.Tests.Portability.ActivationCoordinatorFailureTests. |
+              FullyQualifiedName~Nostos.Backend.Tests.Portability.ActivationCoordinatorAdmissionTests. |
+              FullyQualifiedName~Nostos.Backend.Tests.Portability.ActivationCoordinatorConcurrencyTests. |
+              FullyQualifiedName~Nostos.Backend.Tests.Portability.ActivationCoordinatorHappyPathTests. |
+              FullyQualifiedName~Nostos.Backend.Tests.Portability.ActivationRealHostDrillTests.
+          - shard: exclusive-other
+            filter: >-
+              FullyQualifiedName~Nostos.Backend.Tests.Portability.PortableLibraryVerifier |
+              FullyQualifiedName~Nostos.Backend.Tests.Assistant.QualityBed.QualityBedDeterministicTests. |
+              FullyQualifiedName~Nostos.Backend.Tests.Assistant.QualityBed.QualityBedIsolationTests. |
+              FullyQualifiedName~Nostos.Backend.Tests.Backup.BackupServiceTests. |
+              FullyQualifiedName~Nostos.Backend.Tests.BookText.PdfSharedFontMemoryTests. |
+              FullyQualifiedName~Nostos.Backend.Tests.Portability.LibraryMaintenanceHostTests. |
+              FullyQualifiedName~Nostos.Backend.Tests.Portability.ActivationLiveFileIsolationTests. |
+              FullyQualifiedName~Nostos.Backend.Tests.Portability.PortableArchiveLargeMeasurementTests. |
+              FullyQualifiedName~Nostos.Backend.Tests.Portability.PortableImportIntegrityVerifierTests. |
+              FullyQualifiedName~Nostos.Backend.Tests.Portability.SelfHostedActivationCandidateMediaBuilderTests.
+          - shard: endpoints-a
+            filter: >-
+              FullyQualifiedName~Nostos.Backend.Tests.Endpoints.AlignmentEndpointTests. |
+              FullyQualifiedName~Nostos.Backend.Tests.Endpoints.DiscoverEndpointTests. |
+              FullyQualifiedName~Nostos.Backend.Tests.Endpoints.NoteProcessingEndpointTests.
+          - shard: endpoints-b
+            filter: >-
+              (FullyQualifiedName~Nostos.Backend.Tests.Endpoints.) &
+              FullyQualifiedName!~Nostos.Backend.Tests.Endpoints.AlignmentEndpointTests. &
+              FullyQualifiedName!~Nostos.Backend.Tests.Endpoints.DiscoverEndpointTests. &
+              FullyQualifiedName!~Nostos.Backend.Tests.Endpoints.NoteProcessingEndpointTests.
+          - shard: portability
+            filter: >-
+              (FullyQualifiedName~Nostos.Backend.Tests.Portability.) &
+              FullyQualifiedName!~Nostos.Backend.Tests.Portability.ActivationCoordinator &
+              FullyQualifiedName!~Nostos.Backend.Tests.Portability.RecoveryRestore &
+              FullyQualifiedName!~Nostos.Backend.Tests.Portability.MigrationActivationHttpTests &
+              FullyQualifiedName!~Nostos.Backend.Tests.Portability.MigrationOrphanSweepHttpTests &
+              FullyQualifiedName!~Nostos.Backend.Tests.Portability.SelfHostedLibrarySwitchOperationOrderTests &
+              FullyQualifiedName!~Nostos.Backend.Tests.Portability.ActivationRealHostDrillTests &
+              FullyQualifiedName!~Nostos.Backend.Tests.Portability.PortableLibraryVerifier &
+              FullyQualifiedName!~Nostos.Backend.Tests.Portability.PortableImportIntegrityVerifierTests &
+              FullyQualifiedName!~Nostos.Backend.Tests.Portability.SelfHostedActivationCandidateMediaBuilderTests &
+              FullyQualifiedName!~Nostos.Backend.Tests.Portability.LibraryMaintenanceHostTests &
+              FullyQualifiedName!~Nostos.Backend.Tests.Portability.ActivationLiveFileIsolationTests &
+              FullyQualifiedName!~Nostos.Backend.Tests.Portability.PortableArchiveLargeMeasurementTests
+          - shard: services
+            filter: >-
+              FullyQualifiedName~Nostos.Backend.Tests.Services. |
+              FullyQualifiedName~Nostos.Backend.Tests.Data. |
+              ((FullyQualifiedName~Nostos.Backend.Tests.BookText.)&FullyQualifiedName!~Nostos.Backend.Tests.BookText.PdfSharedFontMemoryTests) |
+              FullyQualifiedName~Nostos.Backend.Tests.BookUpload. |
+              FullyQualifiedName~Nostos.Backend.Tests.Architecture. |
+              FullyQualifiedName~Nostos.Backend.Tests.Backup.BackupSettingsLocationTests.
+          - shard: assistant
+            filter: >-
+              (FullyQualifiedName~Nostos.Backend.Tests.Assistant.|FullyQualifiedName~Nostos.Backend.Tests.Providers.|FullyQualifiedName~Nostos.Backend.Tests.Knowledge.|FullyQualifiedName~Nostos.Backend.Tests.Configuration.|FullyQualifiedName~Nostos.Backend.Tests.Http.|FullyQualifiedName~Nostos.Backend.Tests.Tracks.|FullyQualifiedName~Nostos.Backend.Tests.Composition.|FullyQualifiedName~Nostos.Backend.Tests.Contracts.|FullyQualifiedName~Nostos.Backend.Tests.Search.|FullyQualifiedName~Nostos.Backend.Tests.Mapping.|FullyQualifiedName~Nostos.Backend.Tests.Workers.) &
+              FullyQualifiedName!~QualityBedDeterministicTests & FullyQualifiedName!~QualityBedIsolationTests
+          - shard: mcp
+            filter: >-
+              (FullyQualifiedName~Nostos.Backend.Tests.Mcp.) &
+              FullyQualifiedName!~Nostos.Backend.Tests.Mcp.McpOAuthTests.
+          - shard: mcp-oauth-a
+            filter: >-
+              FullyQualifiedName~Nostos.Backend.Tests.Mcp.McpOAuthTests.A_code_tried_again_while_its_grant_is_written_is_caught |
+              FullyQualifiedName~Nostos.Backend.Tests.Mcp.McpOAuthTests.A_denied_request_sends_the_app_back_with_access_denied |
+              FullyQualifiedName~Nostos.Backend.Tests.Mcp.McpOAuthTests.A_grant_idle_past_the_refresh_lifetime_is_no_longer_listed |
+              FullyQualifiedName~Nostos.Backend.Tests.Mcp.McpOAuthTests.A_request_forwarded_for_the_public_host_or_through_funnel_is_public_too |
+              FullyQualifiedName~Nostos.Backend.Tests.Mcp.McpOAuthTests.A_wrong_redirect_uri_or_client_at_the_token_endpoint_fails |
+              FullyQualifiedName~Nostos.Backend.Tests.Mcp.McpOAuthTests.An_unknown_client_gets_an_error_page_and_no_redirect |
+              FullyQualifiedName~Nostos.Backend.Tests.Mcp.McpOAuthTests.Approve_and_deny_need_a_json_body_from_this_site |
+              FullyQualifiedName~Nostos.Backend.Tests.Mcp.McpOAuthTests.Claude_connects_after_the_owner_approves_and_appears_in_connected_apps |
+              FullyQualifiedName~Nostos.Backend.Tests.Mcp.McpOAuthTests.Everything_outside_the_allowlist_is_404_on_the_public_host |
+              FullyQualifiedName~Nostos.Backend.Tests.Mcp.McpOAuthTests.Other_grant_types_are_refused |
+              FullyQualifiedName~Nostos.Backend.Tests.Mcp.McpOAuthTests.Refresh_rotates_and_reusing_an_old_refresh_token_revokes_the_grant |
+              FullyQualifiedName~Nostos.Backend.Tests.Mcp.McpOAuthTests.Revoking_in_settings_stops_the_next_refresh_and_the_next_mcp_call |
+              FullyQualifiedName~Nostos.Backend.Tests.Mcp.McpOAuthTests.The_allowed_paths_answer_on_the_public_host |
+              FullyQualifiedName~Nostos.Backend.Tests.Mcp.McpOAuthTests.The_requested_scope_maps_to_what_settings_offers
+          - shard: mcp-oauth-b
+            filter: >-
+              (FullyQualifiedName~Nostos.Backend.Tests.Mcp.McpOAuthTests.) &
+              FullyQualifiedName!~Nostos.Backend.Tests.Mcp.McpOAuthTests.A_code_tried_again_while_its_grant_is_written_is_caught &
+              FullyQualifiedName!~Nostos.Backend.Tests.Mcp.McpOAuthTests.A_denied_request_sends_the_app_back_with_access_denied &
+              FullyQualifiedName!~Nostos.Backend.Tests.Mcp.McpOAuthTests.A_grant_idle_past_the_refresh_lifetime_is_no_longer_listed &
+              FullyQualifiedName!~Nostos.Backend.Tests.Mcp.McpOAuthTests.A_request_forwarded_for_the_public_host_or_through_funnel_is_public_too &
+              FullyQualifiedName!~Nostos.Backend.Tests.Mcp.McpOAuthTests.A_wrong_redirect_uri_or_client_at_the_token_endpoint_fails &
+              FullyQualifiedName!~Nostos.Backend.Tests.Mcp.McpOAuthTests.An_unknown_client_gets_an_error_page_and_no_redirect &
+              FullyQualifiedName!~Nostos.Backend.Tests.Mcp.McpOAuthTests.Approve_and_deny_need_a_json_body_from_this_site &
+              FullyQualifiedName!~Nostos.Backend.Tests.Mcp.McpOAuthTests.Claude_connects_after_the_owner_approves_and_appears_in_connected_apps &
+              FullyQualifiedName!~Nostos.Backend.Tests.Mcp.McpOAuthTests.Everything_outside_the_allowlist_is_404_on_the_public_host &
+              FullyQualifiedName!~Nostos.Backend.Tests.Mcp.McpOAuthTests.Other_grant_types_are_refused &
+              FullyQualifiedName!~Nostos.Backend.Tests.Mcp.McpOAuthTests.Refresh_rotates_and_reusing_an_old_refresh_token_revokes_the_grant &
+              FullyQualifiedName!~Nostos.Backend.Tests.Mcp.McpOAuthTests.Revoking_in_settings_stops_the_next_refresh_and_the_next_mcp_call &
+              FullyQualifiedName!~Nostos.Backend.Tests.Mcp.McpOAuthTests.The_allowed_paths_answer_on_the_public_host &
+              FullyQualifiedName!~Nostos.Backend.Tests.Mcp.McpOAuthTests.The_requested_scope_maps_to_what_settings_offers
+          - shard: external-calibre-alignment
+            filter: >-
+              FullyQualifiedName~Nostos.Backend.Tests.ExternalMedia. |
+              FullyQualifiedName~Nostos.Backend.Tests.Calibre. |
+              FullyQualifiedName~Nostos.Backend.Tests.Alignment.
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: Setup .NET 10
-        if: needs.changes.outputs.code != 'false'
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: "10.0.x"
@@ -141,7 +274,6 @@ jobs:
       # newest cache for this runner, and the package folder only grows, so a
       # partial hit still avoids most downloads.
       - name: Cache NuGet packages
-        if: needs.changes.outputs.code != 'false'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
@@ -150,25 +282,50 @@ jobs:
             nuget-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Restore
-        if: needs.changes.outputs.code != 'false'
         run: dotnet restore Nostos.sln
 
-      - name: Guard Product source ownership
-        if: needs.changes.outputs.code != 'false'
-        run: python3 scripts/guard-product-source-ownership.py
-
       - name: Build solution
-        if: needs.changes.outputs.code != 'false'
         run: dotnet build Nostos.sln --configuration Debug --no-restore
 
-      - name: Run ordinary backend regression
-        if: needs.changes.outputs.code != 'false'
+      - name: Run backend regression shard
         run: >-
           dotnet test Nostos.Backend.Tests/Nostos.Backend.Tests.csproj
           --configuration Debug
           --no-build
           --no-restore
+          --filter "${{ matrix.filter }}"
+          --blame-hang
+          --blame-hang-timeout 3m
+          --blame-hang-dump-type none
           --logger "console;verbosity=minimal"
+
+  public-boundary-and-backend:
+    name: Public boundary and backend regression
+    needs: [changes, public-boundary, backend-regression]
+    # Always run so the required check reports the result of the shards.
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require the boundary checks and every backend shard to pass
+        env:
+          CODE_CHANGED: ${{ needs.changes.outputs.code }}
+          BOUNDARY_RESULT: ${{ needs.public-boundary.result }}
+          BACKEND_RESULT: ${{ needs.backend-regression.result }}
+        run: |
+          set -euo pipefail
+          if [ "$BOUNDARY_RESULT" != "success" ]; then
+            echo "Boundary checks did not pass: $BOUNDARY_RESULT" >&2
+            exit 1
+          fi
+          if [ "$CODE_CHANGED" = "false" ]; then
+            echo "Documentation-only change: the backend shards were skipped on purpose."
+            exit 0
+          fi
+          if [ "$BACKEND_RESULT" != "success" ]; then
+            echo "Backend regression did not pass: $BACKEND_RESULT" >&2
+            exit 1
+          fi
 
   selfhosted:
     name: SelfHosted / SQLite

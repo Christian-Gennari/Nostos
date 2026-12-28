@@ -289,6 +289,44 @@
             <span class="page-stepper-hint">Add a page count in Book details to see how far.</span>
             }
             }
+            <!-- A large progress jump left a remembered earlier place: offer a
+                 calm, inline way to go back or dismiss it. -->
+            @if (preJumpOffer(); as offer) {
+            <div
+              appNotice
+              tone="neutral"
+              class="pre-jump-banner"
+              role="status"
+              data-testid="pre-jump-banner"
+            >
+              <p class="pre-jump-copy">You were at {{ offer.percent }}%.</p>
+              <div class="pre-jump-actions">
+                <button
+                  appButton
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  data-testid="pre-jump-restore"
+                  [busy]="store.preJumpBusy() === 'restore'"
+                  [disabled]="store.preJumpBusy() !== null"
+                  (click)="store.restorePreJump()"
+                >
+                  Restore
+                </button>
+                <button
+                  appButton
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  data-testid="pre-jump-dismiss"
+                  [disabled]="store.preJumpBusy() !== null"
+                  (click)="store.dismissPreJump()"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+            }
             <!-- When this edition was last read; the Library card leaves it out. -->
             @if (lastReadLabel(); as lastRead) {
             <span class="finished-date last-read" data-testid="book-last-read">Last read {{ lastRead }}</span>

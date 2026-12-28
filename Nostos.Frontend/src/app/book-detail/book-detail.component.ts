@@ -81,6 +81,7 @@ import { ExternalMediaBookStatus, ExternalMediaService } from '../core/services/
 import { NostosIconComponent } from '../ui/icon/nostos-icon.component';
 import { LoadingIndicatorComponent } from '../ui/loading-indicator/loading-indicator.component';
 import { EmptyStateComponent } from '../ui/empty-state/empty-state.component';
+import { NoticeComponent } from '../ui/notice/notice.component';
 import { ButtonComponent } from '../ui/button/button.component';
 import { IconButtonComponent } from '../ui/icon-button/icon-button.component';
 import { BadgeComponent } from '../ui/badge/badge.component';
@@ -90,6 +91,7 @@ import { EditionSwitcherComponent, type EditionRatingAction } from '../ui/editio
 import { buildEditionSwitchOptions, editionRatingNoun } from './edition-switch-options';
 import { coverImageUrl, editionCoverImageUrl } from '../core/cover-url';
 import { parsePaperPage, readPaperPage } from './paper-page-progress';
+import { preJumpOfferOf } from './pre-jump-offer';
 import { UNKNOWN_AUTHOR, UNKNOWN_BOOK, formatOf, formatOfConcept, type BookFormat } from '../core/book-format';
 import { isDownloadOnlyBook } from '../core/book-readability';
 
@@ -204,6 +206,7 @@ interface StatusConfirmCopy {
     EditionSwitcherComponent,
     EmptyStateComponent,
     TopicChipComponent,
+    NoticeComponent,
   ],
   providers: [BookDetailStore, BrainNoteActionsService, BrainTopicSuggestionsService],
   templateUrl: './book-detail.component.html',
@@ -819,6 +822,9 @@ export class BookDetail implements OnInit, OnDestroy {
     const { status, percent } = this.bookStatus();
     return status === 'reading' && percent ? `${percent}%` : null;
   });
+
+  /** The restore offer after a large progress jump, or null when none/expired. */
+  readonly preJumpOffer = computed(() => preJumpOfferOf(this.store.book()));
 
   /** When this edition was last opened ("3 Nov 2026") while it is being read,
    *  else null. The Library card leaves this out; this page carries it. */

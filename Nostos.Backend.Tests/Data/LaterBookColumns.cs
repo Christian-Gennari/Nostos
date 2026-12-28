@@ -33,6 +33,7 @@ internal static class LaterBookColumns
         await RestoreWritingPageSetupAsync(db);
         await RestoreBookValuesAsync(db);
         await RestorePlaybackRateAsync(db);
+        await RestorePreJumpColumnsAsync(db);
         await RestoreTopicKindColumnsAsync(db);
         await DropLegacyFavouriteAsync(db);
     }
@@ -95,6 +96,29 @@ internal static class LaterBookColumns
         if (Convert.ToInt32(await command.ExecuteScalarAsync()) == 0)
             await db.Database.ExecuteSqlRawAsync(
                 "ALTER TABLE \"Books\" ADD COLUMN \"Progress_PlaybackRate\" REAL NULL");
+    }
+
+    /// <summary>
+    /// AddProgressPreJumpPlace: the transient pre-jump safety-net columns the
+    /// current model reads and writes on every book. Older migration tests that
+    /// roll back past it still read and write books through the current model.
+    /// </summary>
+    public static async Task RestorePreJumpColumnsAsync(NostosDbContext db)
+    {
+        foreach (var (column, ddl) in new[]
+        {
+            ("Progress_PreJumpLocation", "ALTER TABLE \"Books\" ADD COLUMN \"Progress_PreJumpLocation\" TEXT NULL"),
+            ("Progress_PreJumpPercent", "ALTER TABLE \"Books\" ADD COLUMN \"Progress_PreJumpPercent\" INTEGER NULL"),
+            ("Progress_PreJumpRecordedAt", "ALTER TABLE \"Books\" ADD COLUMN \"Progress_PreJumpRecordedAt\" TEXT NULL"),
+        })
+        {
+            await using var connection = new Microsoft.Data.Sqlite.SqliteConnection(db.Database.GetConnectionString()!);
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"SELECT COUNT(*) FROM pragma_table_info('Books') WHERE name = '{column}'";
+            if (Convert.ToInt32(await command.ExecuteScalarAsync()) == 0)
+                await db.Database.ExecuteSqlRawAsync(ddl);
+        }
     }
 
     /// <summary>

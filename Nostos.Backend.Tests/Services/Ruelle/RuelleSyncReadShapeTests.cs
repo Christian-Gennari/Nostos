@@ -182,6 +182,193 @@ public sealed class RuelleSyncReadShapeTests : IClassFixture<SqliteTestFixture>
     };
 
     // ------------------------------------------------------------------
+    // Progress jump safety net (Ruelle / mobile sync share this path)
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public Task Ruelle_progress_jump_records_pre_jump_and_later_saves_keep_it() =>
+        OnSqliteAsync(ProgressJumpSafetyNetAsync);
+
+    [Fact]
+    public Task Ruelle_progress_below_threshold_does_not_record_and_unread_clears_it() =>
+        OnSqliteAsync(ProgressThresholdAndUnreadAsync);
+
+    [Fact]
+    public Task Ruelle_sync_jump_to_finished_with_earlier_device_timestamp_can_be_restored_to_unfinished() =>
+        OnSqliteAsync(SyncJumpToFinishedRestoreAsync);
+
+    private static async Task ProgressJumpSafetyNetAsync(Store store)
+    {
+        var created = new DateTime(2026, 12, 1, 10, 0, 0, DateTimeKind.Utc);
+        var book = NewEBook("Jump Book", created);
+        book.Progress.LastReadAt = created.AddDays(1);
+        book.Progress.LastLocation = "loc-56";
+        book.Progress.ProgressPercent = 56;
+        await using (var db = await store.Factory.CreateDbContextAsync())
+        {
+            db.Books.Add(book);
+            await db.SaveChangesAsync();
+        }
+
+        var now = DateTime.UtcNow;
+        await store.Service.SyncProgressAsync(
+            "owner",
+            new RuelleProgressSyncRequest(null,
+            [
+                new RuelleProgressEntryDto(book.Id.ToString("D"), "loc-12", 12, "reading", now.ToString("O")),
+            ]),
+            CancellationToken.None);
+
+        var afterJump = await ReadBookProgressAsync(store, book.Id);
+        afterJump.LastLocation.Should().Be("loc-12");
+        afterJump.ProgressPercent.Should().Be(12);
+        afterJump.PreJumpLocation.Should().Be("loc-56");
+        afterJump.PreJumpPercent.Should().Be(56);
+        afterJump.PreJumpRecordedAt.Should().NotBeNull();
+
+        // Later saves near the new position keep the first pre-jump place.
+        await store.Service.SyncProgressAsync(
+            "owner",
+            new RuelleProgressSyncRequest(null,
+            [
+                new RuelleProgressEntryDto(book.Id.ToString("D"), "loc-13", 13, "reading", now.AddMinutes(1).ToString("O")),
+                new RuelleProgressEntryDto(book.Id.ToString("D"), "loc-21", 21, "reading", now.AddMinutes(2).ToString("O")),
+            ]),
+            CancellationToken.None);
+
+        var drifted = await ReadBookProgressAsync(store, book.Id);
+        drifted.ProgressPercent.Should().Be(21);
+        drifted.PreJumpLocation.Should().Be("loc-56");
+        drifted.PreJumpPercent.Should().Be(56);
+
+        // Returning within 5 points of the remembered place clears the safety net.
+        await store.Service.SyncProgressAsync(
+            "owner",
+            new RuelleProgressSyncRequest(null,
+            [
+                new RuelleProgressEntryDto(book.Id.ToString("D"), "loc-53", 53, "reading", now.AddMinutes(3).ToString("O")),
+            ]),
+            CancellationToken.None);
+
+        var returned = await ReadBookProgressAsync(store, book.Id);
+        returned.ProgressPercent.Should().Be(53);
+        returned.PreJumpLocation.Should().BeNull();
+        returned.PreJumpPercent.Should().BeNull();
+        returned.PreJumpRecordedAt.Should().BeNull();
+    }
+
+    private static async Task ProgressThresholdAndUnreadAsync(Store store)
+    {
+        var created = new DateTime(2026, 12, 1, 10, 0, 0, DateTimeKind.Utc);
+        var book = NewEBook("Small Move Book", created);
+        book.Progress.LastReadAt = created.AddDays(1);
+        book.Progress.LastLocation = "loc-56";
+        book.Progress.ProgressPercent = 56;
+        await using (var db = await store.Factory.CreateDbContextAsync())
+        {
+            db.Books.Add(book);
+            await db.SaveChangesAsync();
+        }
+
+        var now = DateTime.UtcNow;
+        await store.Service.SyncProgressAsync(
+            "owner",
+            new RuelleProgressSyncRequest(null,
+            [
+                new RuelleProgressEntryDto(book.Id.ToString("D"), "loc-52", 52, "reading", now.ToString("O")),
+            ]),
+            CancellationToken.None);
+
+        var small = await ReadBookProgressAsync(store, book.Id);
+        small.ProgressPercent.Should().Be(52);
+        small.PreJumpRecordedAt.Should().BeNull("less than 5 points is not a jump");
+
+        // A real jump, then an unread reset clears it just like Start over.
+        await store.Service.SyncProgressAsync(
+            "owner",
+            new RuelleProgressSyncRequest(null,
+            [
+                new RuelleProgressEntryDto(book.Id.ToString("D"), "loc-10", 10, "reading", now.AddMinutes(1).ToString("O")),
+            ]),
+            CancellationToken.None);
+        (await ReadBookProgressAsync(store, book.Id)).PreJumpPercent.Should().Be(52);
+
+        await store.Service.SyncProgressAsync(
+            "owner",
+            new RuelleProgressSyncRequest(null,
+            [
+                new RuelleProgressEntryDto(book.Id.ToString("D"), "", 0, "unread", now.AddMinutes(2).ToString("O")),
+            ]),
+            CancellationToken.None);
+
+        var cleared = await ReadBookProgressAsync(store, book.Id);
+        cleared.ProgressPercent.Should().Be(0);
+        cleared.LastLocation.Should().BeNull();
+        cleared.PreJumpLocation.Should().BeNull();
+        cleared.PreJumpPercent.Should().BeNull();
+        cleared.PreJumpRecordedAt.Should().BeNull();
+    }
+
+    private static async Task SyncJumpToFinishedRestoreAsync(Store store)
+    {
+        var created = new DateTime(2026, 12, 1, 10, 0, 0, DateTimeKind.Utc);
+        var book = NewEBook("Accidental Finish Book", created);
+        book.Progress.LastReadAt = created.AddDays(1);
+        book.Progress.LastLocation = "loc-56";
+        book.Progress.ProgressPercent = 56;
+        await using (var db = await store.Factory.CreateDbContextAsync())
+        {
+            db.Books.Add(book);
+            await db.SaveChangesAsync();
+        }
+
+        // Device clocks and offline syncs routinely send an updated_at earlier than server UtcNow.
+        var deviceUpdatedAt = DateTime.UtcNow.AddMinutes(-5);
+        await store.Service.SyncProgressAsync(
+            "owner",
+            new RuelleProgressSyncRequest(null,
+            [
+                new RuelleProgressEntryDto(book.Id.ToString("D"), "loc-100", 100, "finished", deviceUpdatedAt.ToString("O")),
+            ]),
+            CancellationToken.None);
+
+        var jumped = await ReadBookProgressAsync(store, book.Id);
+        jumped.ProgressPercent.Should().Be(100);
+        jumped.PreJumpPercent.Should().Be(56);
+        jumped.PreJumpLocation.Should().Be("loc-56");
+        jumped.PreJumpRecordedAt.Should().NotBeNull();
+        jumped.FinishedAt.Should().NotBeNull();
+        jumped.FinishedAt!.Value.Should().BeOnOrAfter(jumped.PreJumpRecordedAt!.Value);
+
+        var library = Nostos.Backend.Tests.Support.LibraryServiceGraph.Create(
+            store.Factory,
+            new Nostos.Backend.Services.BookLookupService(
+                new NoopHttpClientFactory(),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<Nostos.Backend.Services.BookLookupService>.Instance));
+        var restored = await library.RestorePreJumpProgressAsync(book.Id);
+        restored.Data.Should().BeOfType<Nostos.Shared.Dtos.BookDto>();
+
+        var after = await ReadBookProgressAsync(store, book.Id);
+        after.ProgressPercent.Should().Be(56);
+        after.LastLocation.Should().Be("loc-56");
+        after.FinishedAt.Should().BeNull("restoring an accidental sync jump to 100% must undo the finish");
+        after.PreJumpLocation.Should().BeNull();
+        after.PreJumpPercent.Should().BeNull();
+        after.PreJumpRecordedAt.Should().BeNull();
+    }
+
+    private sealed class NoopHttpClientFactory : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new();
+    }
+
+    private static async Task<ReadingProgress> ReadBookProgressAsync(Store store, Guid id)
+    {
+        await using var db = await store.Factory.CreateDbContextAsync();
+        return (await db.Books.AsNoTracking().SingleAsync(b => b.Id == id)).Progress;
+    }
+
+    // ------------------------------------------------------------------
     // Support
     // ------------------------------------------------------------------
 

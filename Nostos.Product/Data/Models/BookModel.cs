@@ -122,6 +122,16 @@ public class ReadingProgress
     /// preference, so it is not part of the portable archive.
     /// </summary>
     public double? PlaybackRate { get; set; }
+
+    /// <summary>
+    /// Safety net for a large progress jump (>= 5 percentage points): the saved
+    /// place before the jump, kept for 14 days so a stale client or accidental
+    /// sync can be undone. Hidden after 14 days and never part of the portable
+    /// archive.
+    /// </summary>
+    public string? PreJumpLocation { get; set; }
+    public int? PreJumpPercent { get; set; }
+    public DateTime? PreJumpRecordedAt { get; set; }
 }
 
 [Owned]

@@ -436,6 +436,36 @@
   gap: 0.5rem;
   margin-top: -0.25rem;
 }
+/* Progress-jump safety net: a quiet inline notice inside the state strip. */
+.pre-jump-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem 0.8rem;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+}
+.pre-jump-copy {
+  margin: 0;
+  font-family: var(--font-reading);
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  color: var(--color-text-main);
+}
+.pre-jump-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+@media (max-width: 900px) {
+  .pre-jump-banner {
+    justify-content: center;
+  }
+}
+
 .strip-rule {
   width: 1px;
   height: 18px;

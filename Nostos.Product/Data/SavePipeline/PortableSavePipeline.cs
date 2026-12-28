@@ -24,6 +24,9 @@ internal sealed class PortableSavePipeline
         nameof(ReadingProgress.ProgressPercent),
         nameof(ReadingProgress.LastReadAt),
         nameof(ReadingProgress.PlaybackRate),
+        nameof(ReadingProgress.PreJumpLocation),
+        nameof(ReadingProgress.PreJumpPercent),
+        nameof(ReadingProgress.PreJumpRecordedAt),
     };
 
     /// <summary>The transaction that already advanced the revision, if any.</summary>

@@ -2358,6 +2358,15 @@ namespace Nostos.Backend.Migrations
                             b1.Property<double?>("PlaybackRate")
                                 .HasColumnType("REAL");
 
+                            b1.Property<string>("PreJumpLocation")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<int?>("PreJumpPercent")
+                                .HasColumnType("INTEGER");
+
+                            b1.Property<DateTime?>("PreJumpRecordedAt")
+                                .HasColumnType("TEXT");
+
                             b1.Property<int>("ProgressPercent")
                                 .HasColumnType("INTEGER");
 

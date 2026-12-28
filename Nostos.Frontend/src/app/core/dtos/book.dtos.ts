@@ -159,6 +159,14 @@ export interface Book {
   editionTitle?: string | null;
   firstPublished?: string | null;
   editionCoverUrl?: string | null;
+
+  /**
+   * Append-only progress-jump safety net: the saved place before a large jump,
+   * while it is unexpired (14 days). Null when there is nothing to offer.
+   */
+  preJumpLocation?: string | null;
+  preJumpPercent?: number | null;
+  preJumpRecordedAt?: string | null;
 }
 
 /**

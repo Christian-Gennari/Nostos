@@ -206,6 +206,27 @@ public interface ILibraryService
     Task<LibraryCommandResultDto> ResetProgressAsync(Guid bookId, bool allEditions = false, CancellationToken ct = default);
 
     /// <summary>
+    /// Restores the place remembered before a large progress jump (unexpired
+    /// within 14 days), clears the remembered values and returns the updated
+    /// book DTO. Fails with <c>pre_jump_not_found</c> when none is active.
+    /// </summary>
+    Task<LibraryCommandResultDto> RestorePreJumpProgressAsync(Guid bookId, CancellationToken ct = default) =>
+        Task.FromResult(new LibraryCommandResultDto(
+            LibraryReplyFormatter.PreJumpNotFound,
+            new LibraryErrorDto("pre_jump_not_found"),
+            "0"));
+
+    /// <summary>
+    /// Clears the remembered pre-jump place and returns the updated book DTO.
+    /// Fails with <c>pre_jump_not_found</c> when none is active.
+    /// </summary>
+    Task<LibraryCommandResultDto> DismissPreJumpProgressAsync(Guid bookId, CancellationToken ct = default) =>
+        Task.FromResult(new LibraryCommandResultDto(
+            LibraryReplyFormatter.PreJumpNotFound,
+            new LibraryErrorDto("pre_jump_not_found"),
+            "0"));
+
+    /// <summary>
     /// Deletes the library row first (reading/notes FKs reject in-use books
     /// with book_in_use before any file is touched); the caller removes
     /// storage files only after this succeeds.

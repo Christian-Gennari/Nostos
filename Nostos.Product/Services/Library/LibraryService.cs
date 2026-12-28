@@ -180,6 +180,16 @@ public sealed class LibraryService : ILibraryService, ILibraryChangesetService
         CancellationToken ct = default) =>
         _progress.ResetProgressAsync(bookId, allEditions, ct);
 
+    public Task<LibraryCommandResultDto> RestorePreJumpProgressAsync(
+        Guid bookId,
+        CancellationToken ct = default) =>
+        _progress.RestorePreJumpProgressAsync(bookId, ct);
+
+    public Task<LibraryCommandResultDto> DismissPreJumpProgressAsync(
+        Guid bookId,
+        CancellationToken ct = default) =>
+        _progress.DismissPreJumpProgressAsync(bookId, ct);
+
     public Task<LibraryCommandResultDto> SetBookStatusAsync(
         Guid bookId,
         BookStatus status,

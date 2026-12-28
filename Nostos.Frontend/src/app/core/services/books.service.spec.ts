@@ -80,6 +80,30 @@ describe('BooksService — progress', () => {
     request.flush(null);
   });
 
+  it('posts to restore-pre-jump and answers the updated book', () => {
+    let received: unknown;
+    service.restorePreJumpProgress('b1').subscribe((book) => (received = book));
+
+    const request = http.expectOne('/api/books/b1/progress/restore-pre-jump');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toBeNull();
+    const updated = { id: 'b1', progressPercent: 56 };
+    request.flush(updated);
+    expect(received).toEqual(updated);
+  });
+
+  it('posts to dismiss-pre-jump and answers the updated book', () => {
+    let received: unknown;
+    service.dismissPreJumpProgress('b1').subscribe((book) => (received = book));
+
+    const request = http.expectOne('/api/books/b1/progress/dismiss-pre-jump');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toBeNull();
+    const updated = { id: 'b1', progressPercent: 12 };
+    request.flush(updated);
+    expect(received).toEqual(updated);
+  });
+
   it('includes reopen only when explicitly true', () => {
     service.updateProgress('b1', 'epubcfi(/6/4)', 40, 1.5, { reopen: true }).subscribe();
     const withReopen = http.expectOne('/api/books/b1/progress');
