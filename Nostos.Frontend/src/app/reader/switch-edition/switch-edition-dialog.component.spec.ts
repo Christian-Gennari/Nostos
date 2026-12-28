@@ -226,6 +226,55 @@ describe('SwitchEditionDialog', () => {
     expect(hasSwitched('epub-1')).toBe(false);
   });
 
+  it('does not remember a pair switched during lookup on an exact match', async () => {
+    localStorage.clear();
+    open(ebook([audioA]), { excerpt: 'It was not an agreeable idea.', intent: 'lookup' });
+
+    rows()[0].click();
+    audioResponse.next({ located: true, positionSeconds: 2380.4, probes: 2, score: 1, anchorStored: true });
+    await settle();
+
+    expect(router.navigate).toHaveBeenCalledWith(['/read', 'audio-1'], {
+      queryParams: { sourceTime: 2380.4, intent: 'lookup' },
+    });
+    expect(hasSwitched('epub-0')).toBe(false);
+    expect(hasSwitched('audio-1')).toBe(false);
+  });
+
+  it('does not remember a pair for an approximate lookup landing and keeps lookup intent', async () => {
+    localStorage.clear();
+    open(ebook([audioA]), { excerpt: 'Stave three.', intent: 'lookup' });
+
+    rows()[0].click();
+    audioResponse.next({
+      located: false,
+      reason: 'probe_budget_exhausted',
+      approximatePositionSeconds: 5400,
+      probes: 5,
+    });
+    await settle();
+
+    byTestId('switch-edition-approximate')!.click();
+    expect(router.navigate).toHaveBeenCalledWith(['/read', 'audio-1'], {
+      queryParams: { sourceTime: 5400, intent: 'lookup' },
+    });
+    expect(hasSwitched('epub-0')).toBe(false);
+    expect(hasSwitched('audio-1')).toBe(false);
+  });
+
+  it('does not remember a pair opened where it was left during lookup', () => {
+    localStorage.clear();
+    open(audiobook([epub]), { audio: null, intent: 'lookup' });
+
+    rows()[0].click();
+
+    expect(router.navigate).toHaveBeenCalledWith(['/read', 'epub-1'], {
+      queryParams: { intent: 'lookup' },
+    });
+    expect(hasSwitched('audio-0')).toBe(false);
+    expect(hasSwitched('epub-1')).toBe(false);
+  });
+
   it('offers an explicitly approximate jump when only an estimate is available', async () => {
     open(ebook([audioA]), { excerpt: 'Stave three.' });
 

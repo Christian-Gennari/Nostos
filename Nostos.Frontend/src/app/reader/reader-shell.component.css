@@ -917,8 +917,48 @@ button.passage-pill-action {
   --lookup-bar-clearance: 56px;
 }
 
+/* Audio keeps the lookup bar in the player column below the transport, so it
+   never covers the controls or the chapter line at any height. */
+.reader-layout.audio-immersive app-audio-reader {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+}
+
+/* Give the bar its own strip under the player without pushing the transport
+   controls below the fold on a 1280×800 desktop. */
+.reader-layout.audio-immersive.has-lookup-bar {
+  --audio-cover-max: 260px;
+  --audio-container-gap: 2rem;
+}
+
+.reader-layout.audio-immersive .lookup-bar {
+  position: static;
+  left: auto;
+  bottom: auto;
+  transform: none;
+  flex: 0 0 auto;
+  align-self: center;
+  width: auto;
+  max-width: calc(100% - 1rem);
+  margin: 0 0.5rem calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  z-index: 10;
+}
+
 .reader-layout.immersive.chrome-visible .lookup-bar {
   bottom: calc(var(--pager-height, 64px) + 0.75rem + env(safe-area-inset-bottom, 0px));
+}
+
+/* When Read along is present its transport already owns the bottom edge;
+   raise the lookup bar clear of the transport and the detached pill. */
+@media (max-width: 1479px) {
+  .reader-layout.immersive.read-along-active.has-lookup-bar .lookup-bar {
+    bottom: calc(64px + 0.75rem + 4.75rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .reader-layout.immersive.read-along-detached.has-lookup-bar .lookup-bar {
+    bottom: calc(64px + 0.75rem + 11.5rem + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 @media (max-height: 500px) {

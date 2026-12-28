@@ -5,6 +5,8 @@
   [class.audio-immersive]="fileType() === 'audio'"
   [class.chrome-visible]="chromeShown()"
   [class.has-lookup-bar]="lookupBarVisible()"
+  [class.read-along-active]="readAlong.active()"
+  [class.read-along-detached]="readAlong.detached()"
   [class.ask-capsule]="askNostosAvailable()"
   [class.selection-docked]="immersiveReader() && chromeShown() && !headerShown()"
   data-testid="reader-layout"
@@ -308,7 +310,7 @@
       }
       } @case ('audio') {
       @defer (on immediate) {
-      <app-audio-reader #audioReader [bookId]="book()!.id" [book]="book()" (contentsRequested)="openContents()" (noteRequested)="addNoteAtCurrentMoment()" />
+      <app-audio-reader #audioReader [bookId]="book()!.id" [book]="book()" (contentsRequested)="openContents()" (noteRequested)="addNoteAtCurrentMoment()" (progressSaved)="onReaderProgressSaved($event)" />
       } @placeholder {
       <nostos-loading-indicator class="reader-loading" label="Opening book" />
       } @error {
@@ -466,7 +468,7 @@
       />
       }
 
-      @if (!loading() && !loadError() && book() && immersiveReader()) {
+      @if (!loading() && !loadError() && book() && (immersiveReader() || fileType() === 'audio')) {
         @if (lookupSession.active()) {
         <div class="lookup-bar" role="region" aria-label="Reading place" data-testid="reader-lookup-bar">
           @if (lookupSession.isFinishedLookup()) {
