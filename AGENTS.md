@@ -197,10 +197,13 @@ For a UI change, add a `## Before / after` section with the images embedded (see
 
 Keep it factual. `Closes #N` links the issue — include it when one exists.
 
-### Do not merge your own PR
+### Merging your PR
 
-Open it and stop. The human reviews and merges. Do not merge, and do not
-enable auto-merge.
+Open the pull request as soon as your branch is verified and pushed. Once all
+required checks are green and review feedback is resolved, squash-merge it
+yourself (`gh pr merge --squash --delete-branch --admin` when branch protection
+requires a review) without asking. Releases and deploys that a merge does not
+start still need owner approval.
 
 ---
 
