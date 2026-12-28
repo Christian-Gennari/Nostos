@@ -607,6 +607,102 @@ public sealed class LibraryEndpointTests : IClassFixture<LibraryEndpointFactory>
         second.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
+    [Fact]
+    public async Task Progress_jump_records_pre_jump_and_restore_endpoint_restores_it()
+    {
+        var created = await Client.PostAsJsonAsync("/api/books", new
+        {
+            type = "ebook",
+            title = $"PreJump Restore {Guid.NewGuid():N}",
+        });
+        var book = (await created.Content.ReadFromJsonAsync<BookDto>())!;
+
+        (await Client.PutAsJsonAsync($"/api/books/{book.Id}/progress",
+            new { location = "loc-56", percentage = 56 })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await Client.PutAsJsonAsync($"/api/books/{book.Id}/progress",
+            new { location = "loc-12", percentage = 12 })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var jumped = (await Client.GetFromJsonAsync<BookDto>($"/api/books/{book.Id}"))!;
+        jumped.ProgressPercent.Should().Be(12);
+        jumped.PreJumpLocation.Should().Be("loc-56");
+        jumped.PreJumpPercent.Should().Be(56);
+        jumped.PreJumpRecordedAt.Should().NotBeNull();
+
+        var restore = await Client.PostAsync($"/api/books/{book.Id}/progress/restore-pre-jump", null);
+        restore.StatusCode.Should().Be(HttpStatusCode.OK);
+        var restored = (await restore.Content.ReadFromJsonAsync<BookDto>())!;
+        restored.ProgressPercent.Should().Be(56);
+        restored.LastLocation.Should().Be("loc-56");
+        restored.PreJumpLocation.Should().BeNull();
+        restored.PreJumpPercent.Should().BeNull();
+        restored.PreJumpRecordedAt.Should().BeNull();
+
+        var again = await Client.PostAsync($"/api/books/{book.Id}/progress/restore-pre-jump", null);
+        again.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Progress_jump_to_finished_is_undone_by_restore_endpoint()
+    {
+        var created = await Client.PostAsJsonAsync("/api/books", new
+        {
+            type = "ebook",
+            title = $"PreJump Finish {Guid.NewGuid():N}",
+        });
+        var book = (await created.Content.ReadFromJsonAsync<BookDto>())!;
+
+        await Client.PutAsJsonAsync($"/api/books/{book.Id}/progress",
+            new { location = "loc-56", percentage = 56 });
+        await Client.PutAsJsonAsync($"/api/books/{book.Id}/progress",
+            new { location = "end", percentage = 100 });
+
+        var restore = await Client.PostAsync($"/api/books/{book.Id}/progress/restore-pre-jump", null);
+        restore.StatusCode.Should().Be(HttpStatusCode.OK);
+        var restored = (await restore.Content.ReadFromJsonAsync<BookDto>())!;
+        restored.ProgressPercent.Should().Be(56);
+        restored.LastLocation.Should().Be("loc-56");
+        restored.FinishedAt.Should().BeNull();
+        restored.PreJumpPercent.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Dismiss_pre_jump_endpoint_clears_the_banner_without_moving_progress()
+    {
+        var created = await Client.PostAsJsonAsync("/api/books", new
+        {
+            type = "ebook",
+            title = $"PreJump Dismiss {Guid.NewGuid():N}",
+        });
+        var book = (await created.Content.ReadFromJsonAsync<BookDto>())!;
+
+        await Client.PutAsJsonAsync($"/api/books/{book.Id}/progress",
+            new { location = "loc-56", percentage = 56 });
+        await Client.PutAsJsonAsync($"/api/books/{book.Id}/progress",
+            new { location = "loc-12", percentage = 12 });
+
+        var dismiss = await Client.PostAsync($"/api/books/{book.Id}/progress/dismiss-pre-jump", null);
+        dismiss.StatusCode.Should().Be(HttpStatusCode.OK);
+        var dismissed = (await dismiss.Content.ReadFromJsonAsync<BookDto>())!;
+        dismissed.ProgressPercent.Should().Be(12);
+        dismissed.LastLocation.Should().Be("loc-12");
+        dismissed.PreJumpLocation.Should().BeNull();
+        dismissed.PreJumpPercent.Should().BeNull();
+        dismissed.PreJumpRecordedAt.Should().BeNull();
+
+        var again = await Client.PostAsync($"/api/books/{book.Id}/progress/dismiss-pre-jump", null);
+        again.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Pre_jump_endpoints_return_404_for_a_missing_book()
+    {
+        var restore = await Client.PostAsync($"/api/books/{Guid.NewGuid()}/progress/restore-pre-jump", null);
+        restore.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        var dismiss = await Client.PostAsync($"/api/books/{Guid.NewGuid()}/progress/dismiss-pre-jump", null);
+        dismiss.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
     // ------------------------------------------------------------------
     // Work membership (issue #143) — the manual override over automatic
     // grouping. The shape under test is the HTTP contract; the merge/split

@@ -228,7 +228,8 @@ public static class BookUpdateMapping
             if (patch.IsFinished.Value)
             {
                 model.Progress.FinishedAt ??= now;
-                model.Progress.ProgressPercent = 100;
+                if (model.Progress.ProgressPercent != 100)
+                    ProgressSafetyNet.ApplyUpdate(model.Progress, model.Progress.LastLocation, 100, now);
                 model.Progress.LastReadAt ??= model.Progress.FinishedAt;
             }
             else

@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using Nostos.Backend.Data;
 using Nostos.Backend.Data.Models;
 using Nostos.Backend.Services.Carrel;
+using Nostos.Backend.Services.Library;
 using Nostos.Backend.Services.Notes;
 using Nostos.Product.Alignment;
 using Nostos.Product.BookText;
@@ -832,6 +833,7 @@ public sealed class RuelleSyncService(
                         book.Progress.ProgressPercent = 0;
                         book.Progress.FinishedAt = null;
                         book.Progress.LastReadAt = null;
+                        ProgressSafetyNet.ClearPreJump(book.Progress);
                         continue;
                     }
 
@@ -854,8 +856,11 @@ public sealed class RuelleSyncService(
                     }
 
                     var clampedPercent = Math.Clamp((int)Math.Round(requestedPercent), 0, 100);
-                    book.Progress.LastLocation = entry.Locator;
-                    book.Progress.ProgressPercent = clampedPercent;
+                    ProgressSafetyNet.ApplyUpdate(
+                        book.Progress,
+                        string.IsNullOrWhiteSpace(entry.Locator) ? null : entry.Locator,
+                        clampedPercent,
+                        now);
                     book.Progress.LastReadAt = incomingUpdatedAt;
                     if (entry.PlaybackRate is { } rate && double.IsFinite(rate))
                         book.Progress.PlaybackRate = Math.Round(Math.Clamp(rate, 0.5, 3), 2);

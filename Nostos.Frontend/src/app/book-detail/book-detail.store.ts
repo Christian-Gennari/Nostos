@@ -117,6 +117,9 @@ export class BookDetailStore {
   /** True while a reset-progress command is in flight (duplicate-click guard). */
   readonly resettingProgress = signal(false);
 
+  /** Which pre-jump action is in flight, if any (duplicate-click guard). */
+  readonly preJumpBusy = signal<'restore' | 'dismiss' | null>(null);
+
   /** True while a cover-remove command is in flight (keeps its confirm open). */
   readonly removingCover = signal(false);
 
@@ -657,6 +660,100 @@ export class BookDetailStore {
           onSuccess?.();
         },
         error: () => this.toast.error('Could not reset progress'),
+      });
+  }
+
+  /**
+   * Restores the saved place remembered before a large progress jump. Applies
+   * the restored progress immediately, then replaces it with the server's
+   * authoritative book (which also hides the banner).
+   */
+  restorePreJump() {
+    const b = this.book();
+    if (!b || this.preJumpBusy()) return;
+    const before = b;
+    const recorded = b.preJumpRecordedAt ? Date.parse(b.preJumpRecordedAt) : NaN;
+    const finished = b.finishedAt ? Date.parse(b.finishedAt) : NaN;
+    const restorePercent = b.preJumpPercent ?? b.progressPercent;
+    const clearsFinish =
+      b.finishedAt != null &&
+      Number.isFinite(recorded) &&
+      Number.isFinite(finished) &&
+      finished >= recorded &&
+      restorePercent < 98;
+
+    this.book.update((curr) =>
+      curr && curr.id === b.id
+        ? {
+            ...curr,
+            lastLocation: b.preJumpLocation ?? null,
+            progressPercent: restorePercent,
+            finishedAt: clearsFinish ? null : curr.finishedAt,
+            lastReadAt: new Date().toISOString(),
+            preJumpLocation: null,
+            preJumpPercent: null,
+            preJumpRecordedAt: null,
+          }
+        : curr,
+    );
+
+    this.preJumpBusy.set('restore');
+    this.booksService
+      .restorePreJumpProgress(b.id)
+      .pipe(finalize(() => this.preJumpBusy.set(null)))
+      .subscribe({
+        next: (updated) => {
+          if (this.book()?.id !== b.id) return;
+          this.book.set({
+            ...updated,
+            preJumpLocation: updated.preJumpLocation ?? null,
+            preJumpPercent: updated.preJumpPercent ?? null,
+            preJumpRecordedAt: updated.preJumpRecordedAt ?? null,
+          });
+          this.toast.success('Reading place restored');
+        },
+        error: () => {
+          if (this.book()?.id === b.id) this.book.set(before);
+          this.toast.error('Could not restore your place');
+        },
+      });
+  }
+
+  /** Dismisses the remembered pre-jump place; the saved progress does not move. */
+  dismissPreJump() {
+    const b = this.book();
+    if (!b || this.preJumpBusy()) return;
+    const before = b;
+
+    this.book.update((curr) =>
+      curr && curr.id === b.id
+        ? {
+            ...curr,
+            preJumpLocation: null,
+            preJumpPercent: null,
+            preJumpRecordedAt: null,
+          }
+        : curr,
+    );
+
+    this.preJumpBusy.set('dismiss');
+    this.booksService
+      .dismissPreJumpProgress(b.id)
+      .pipe(finalize(() => this.preJumpBusy.set(null)))
+      .subscribe({
+        next: (updated) => {
+          if (this.book()?.id !== b.id) return;
+          this.book.set({
+            ...updated,
+            preJumpLocation: null,
+            preJumpPercent: null,
+            preJumpRecordedAt: null,
+          });
+        },
+        error: () => {
+          if (this.book()?.id === b.id) this.book.set(before);
+          this.toast.error('Could not dismiss this earlier place');
+        },
       });
   }
 

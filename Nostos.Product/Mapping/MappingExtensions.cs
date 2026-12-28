@@ -43,6 +43,7 @@ public static class MappingExtensions
         // alongside as appended exceptions.
         var workBooks = WorkDetails.AllEditions(model, editions);
         var details = WorkDetails.Resolve(work, workBooks);
+        var preJump = ProgressSafetyNet.VisiblePreJump(model.Progress, DateTime.UtcNow);
 
         // 1. Access FileDetails for file-related info
         string? coverUrl = model.FileDetails.CoverFileName is null
@@ -177,7 +178,10 @@ public static class MappingExtensions
                 ? null
                 : model.Title,
             FirstPublished: details.FirstPublished,
-            EditionCoverUrl: coverUrl
+            EditionCoverUrl: coverUrl,
+            PreJumpLocation: preJump.Location,
+            PreJumpPercent: preJump.Percent,
+            PreJumpRecordedAt: preJump.RecordedAt
         );
     }
 

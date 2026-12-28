@@ -139,7 +139,12 @@ public record BookDto(
     string? EditionSubtitle = null,
     string? EditionTitle = null,
     string? FirstPublished = null,
-    string? EditionCoverUrl = null
+    string? EditionCoverUrl = null,
+    // APPENDED. Safety net for a large progress jump: where the book was before
+    // the jump, while that place is unexpired (14 days). Null when none.
+    string? PreJumpLocation = null,
+    int? PreJumpPercent = null,
+    DateTime? PreJumpRecordedAt = null
 );
 
 /// <summary>

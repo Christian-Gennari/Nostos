@@ -251,6 +251,26 @@ public static class BooksEndpoints
             }
         );
 
+        // RESTORE the place remembered before a large progress jump.
+        group.MapPost(
+            "/{id}/progress/restore-pre-jump",
+            async (Guid id, ILibraryService library, CancellationToken ct) =>
+            {
+                var result = await library.RestorePreJumpProgressAsync(id, ct);
+                return LibraryHttpMapper.MapError(result) ?? Results.Ok(result.Data);
+            }
+        );
+
+        // DISMISS the remembered pre-jump place without moving progress.
+        group.MapPost(
+            "/{id}/progress/dismiss-pre-jump",
+            async (Guid id, ILibraryService library, CancellationToken ct) =>
+            {
+                var result = await library.DismissPreJumpProgressAsync(id, ct);
+                return LibraryHttpMapper.MapError(result) ?? Results.Ok(result.Data);
+            }
+        );
+
         // GET Epub cached locations (Cached)
         group.MapGet(
             "/{id}/locations",

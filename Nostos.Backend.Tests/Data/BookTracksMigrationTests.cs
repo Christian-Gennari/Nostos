@@ -111,6 +111,7 @@ public sealed class BookTracksMigrationTests : IDisposable
             await LaterBookColumns.RestoreCoverVersionAsync(db);
             await LaterBookColumns.RestoreBookValuesAsync(db);
             await LaterBookColumns.RestorePlaybackRateAsync(db);
+            await LaterBookColumns.RestorePreJumpColumnsAsync(db);
             var books = await db.Books.AsNoTracking().OrderBy(b => b.Title).ToListAsync();
             books.Should().OnlyContain(b => b.FileDetails.TracksJson == null);
             books.Select(b => b.FileDetails.FileName).Should().Equal("book.epub", "book.m4b");

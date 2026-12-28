@@ -39,6 +39,7 @@ public sealed class MoveBookValuesToWorkMigrationTests : IClassFixture<SqliteTes
         {
             await db.Database.MigrateAsync();
             await LaterBookColumns.RestorePlaybackRateAsync(db);
+            await LaterBookColumns.RestorePreJumpColumnsAsync(db);
         }
 
         await using var after = Open(path);
@@ -77,6 +78,7 @@ public sealed class MoveBookValuesToWorkMigrationTests : IClassFixture<SqliteTes
         {
             await db.Database.MigrateAsync();
             await LaterBookColumns.RestorePlaybackRateAsync(db);
+            await LaterBookColumns.RestorePreJumpColumnsAsync(db);
         }
         var firstUp = await StateAsync(path);
 
@@ -103,6 +105,7 @@ public sealed class MoveBookValuesToWorkMigrationTests : IClassFixture<SqliteTes
         {
             await db.Database.MigrateAsync();
             await LaterBookColumns.RestorePlaybackRateAsync(db);
+            await LaterBookColumns.RestorePreJumpColumnsAsync(db);
         }
         (await StateAsync(path)).Should().BeEquivalentTo(firstUp, "up, down and up again is stable");
     }

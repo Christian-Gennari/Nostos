@@ -66,6 +66,7 @@ public sealed class NoteHighlightColourMigrationTests : IDisposable
             await LaterBookColumns.RestoreCoverVersionAsync(db);
             await LaterBookColumns.RestoreBookValuesAsync(db);
             await LaterBookColumns.RestorePlaybackRateAsync(db);
+            await LaterBookColumns.RestorePreJumpColumnsAsync(db);
             await LaterBookColumns.DropLegacyFavouriteAsync(db);
             var work = new WorkModel
             {

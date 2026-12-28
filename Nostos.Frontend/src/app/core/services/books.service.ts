@@ -137,6 +137,16 @@ export class BooksService {
     return this.http.post(`/api/books/${id}/progress/reset`, null, allEditions ? { params: { allEditions: true } } : {});
   }
 
+  /** Restore the place remembered before a large progress jump; answers the updated book. */
+  restorePreJumpProgress(bookId: string): Observable<Book> {
+    return this.http.post<Book>(`/api/books/${bookId}/progress/restore-pre-jump`, null);
+  }
+
+  /** Dismiss the remembered pre-jump place without moving progress; answers the updated book. */
+  dismissPreJumpProgress(bookId: string): Observable<Book> {
+    return this.http.post<Book>(`/api/books/${bookId}/progress/dismiss-pre-jump`, null);
+  }
+
   /**
    * Merge this book into another book's work, so both become editions of one
    * work. Deliberately metadata-blind — differing title/author is exactly the

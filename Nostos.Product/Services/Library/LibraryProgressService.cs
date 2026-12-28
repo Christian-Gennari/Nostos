@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Nostos.Backend.Data;
 using Nostos.Backend.Data.Models;
+using Nostos.Backend.Mapping;
 using Nostos.Shared.Dtos;
 using Nostos.Shared.Enums;
 
@@ -41,7 +42,16 @@ public sealed class LibraryProgressService(LibraryMutationExecutor mutations)
             // few seconds of reading and a book row can carry a large locations cache.
             var book = await db.Books.AsNoTracking()
                 .Where(b => b.Id == bookId)
-                .Select(b => new { b.Title, b.Progress.FinishedAt })
+                .Select(b => new
+                {
+                    b.Title,
+                    b.Progress.FinishedAt,
+                    b.Progress.LastLocation,
+                    b.Progress.ProgressPercent,
+                    b.Progress.PreJumpLocation,
+                    b.Progress.PreJumpPercent,
+                    b.Progress.PreJumpRecordedAt,
+                })
                 .SingleOrDefaultAsync(token);
             if (book is null)
                 return (false, LibraryCommandResults.Failure(
@@ -50,6 +60,14 @@ public sealed class LibraryProgressService(LibraryMutationExecutor mutations)
             var clamped = Math.Clamp(percentage, 0, 100);
             var lastLocation = string.IsNullOrWhiteSpace(location) ? null : location;
             var now = Now;
+            var preJump = ProgressSafetyNet.Decide(
+                book.LastLocation,
+                book.ProgressPercent,
+                clamped,
+                book.PreJumpLocation,
+                book.PreJumpPercent,
+                book.PreJumpRecordedAt,
+                now);
             double? rate = playbackRate is { } requested && double.IsFinite(requested)
                 ? Math.Round(Math.Clamp(requested, 0.5, 3), 2)
                 : null;
@@ -81,6 +99,9 @@ public sealed class LibraryProgressService(LibraryMutationExecutor mutations)
                     {
                         setters.SetProperty(b => b.Progress.LastLocation, lastLocation);
                         setters.SetProperty(b => b.Progress.ProgressPercent, clamped);
+                        setters.SetProperty(b => b.Progress.PreJumpLocation, preJump.Location);
+                        setters.SetProperty(b => b.Progress.PreJumpPercent, preJump.Percent);
+                        setters.SetProperty(b => b.Progress.PreJumpRecordedAt, preJump.RecordedAt);
                         setters.SetProperty(b => b.Progress.LastReadAt, now);
                         if (rate is not null)
                             setters.SetProperty(b => b.Progress.PlaybackRate, rate);
@@ -128,7 +149,10 @@ public sealed class LibraryProgressService(LibraryMutationExecutor mutations)
                 progress.LastLocation is null
                 && progress.ProgressPercent == 0
                 && progress.FinishedAt is null
-                && progress.LastReadAt is null;
+                && progress.LastReadAt is null
+                && progress.PreJumpLocation is null
+                && progress.PreJumpPercent is null
+                && progress.PreJumpRecordedAt is null;
 
             var toReset = targets.Where(b => !AlreadyReset(b.Progress)).ToList();
             if (toReset.Count == 0)
@@ -141,6 +165,7 @@ public sealed class LibraryProgressService(LibraryMutationExecutor mutations)
                 target.Progress.ProgressPercent = 0;
                 target.Progress.FinishedAt = null;
                 target.Progress.LastReadAt = null;
+                ProgressSafetyNet.ClearPreJump(target.Progress);
             }
 
             var version = await LibraryRevision.AdvanceAndGetAsync(db, token);
@@ -149,6 +174,106 @@ public sealed class LibraryProgressService(LibraryMutationExecutor mutations)
             return (true, LibraryCommandResults.Result(
                 LibraryReplyFormatter.ProgressReset(book.Title), new { updated = true }, version));
         }, ct);
+
+    /// <summary>
+    /// Restores the place remembered before a large progress jump and clears
+    /// the remembered values. If finishing happened at or after the jump and
+    /// the remembered place was below 98%, the finish is undone too so an
+    /// accidental jump to 100% can be restored cleanly.
+    /// </summary>
+    public Task<LibraryCommandResultDto> RestorePreJumpProgressAsync(
+        Guid bookId,
+        CancellationToken ct = default) =>
+        mutations.RunInTransactionAsync<LibraryCommandResultDto>(async (db, token) =>
+        {
+            var state = await LibraryStateGuard.EnsureAsync(db, token);
+
+            var book = await db.Books.SingleOrDefaultAsync(b => b.Id == bookId, token);
+            if (book is null)
+                return (false, LibraryCommandResults.Failure(
+                    "book_not_found", LibraryReplyFormatter.BookNotFound, state.StateVersion));
+
+            var now = Now;
+            if (!ProgressSafetyNet.IsActive(book.Progress.PreJumpRecordedAt, now))
+                return (false, LibraryCommandResults.Failure(
+                    "pre_jump_not_found", LibraryReplyFormatter.PreJumpNotFound, state.StateVersion));
+
+            var recordedAt = book.Progress.PreJumpRecordedAt!.Value;
+            var restorePercent = Math.Clamp(book.Progress.PreJumpPercent ?? 0, 0, 100);
+            var restoreLocation = book.Progress.PreJumpLocation;
+
+            // Undo an accidental jump to 100%: a finish stamped at or after the
+            // jump is younger than the remembered place and is cleared.
+            if (book.Progress.FinishedAt is { } finishedAt
+                && finishedAt >= recordedAt
+                && restorePercent < 98)
+            {
+                book.Progress.FinishedAt = null;
+            }
+
+            book.Progress.LastLocation = restoreLocation;
+            book.Progress.ProgressPercent = restorePercent;
+            book.Progress.LastReadAt = now;
+            ProgressSafetyNet.ClearPreJump(book.Progress);
+
+            var version = await LibraryRevision.AdvanceAndGetAsync(db, token);
+            await db.SaveChangesAsync(token);
+
+            var dto = await BuildBookDtoAsync(db, bookId, token);
+            return (true, LibraryCommandResults.Result(
+                LibraryReplyFormatter.PreJumpRestored(book.Title), dto, version));
+        }, ct);
+
+    /// <summary>Clears the remembered pre-jump place without moving progress.</summary>
+    public Task<LibraryCommandResultDto> DismissPreJumpProgressAsync(
+        Guid bookId,
+        CancellationToken ct = default) =>
+        mutations.RunInTransactionAsync<LibraryCommandResultDto>(async (db, token) =>
+        {
+            var state = await LibraryStateGuard.EnsureAsync(db, token);
+
+            var book = await db.Books.SingleOrDefaultAsync(b => b.Id == bookId, token);
+            if (book is null)
+                return (false, LibraryCommandResults.Failure(
+                    "book_not_found", LibraryReplyFormatter.BookNotFound, state.StateVersion));
+
+            var now = Now;
+            if (!ProgressSafetyNet.IsActive(book.Progress.PreJumpRecordedAt, now))
+                return (false, LibraryCommandResults.Failure(
+                    "pre_jump_not_found", LibraryReplyFormatter.PreJumpNotFound, state.StateVersion));
+
+            ProgressSafetyNet.ClearPreJump(book.Progress);
+
+            var version = await LibraryRevision.AdvanceAndGetAsync(db, token);
+            await db.SaveChangesAsync(token);
+
+            var dto = await BuildBookDtoAsync(db, bookId, token);
+            return (true, LibraryCommandResults.Result(
+                LibraryReplyFormatter.PreJumpDismissed(book.Title), dto, version));
+        }, ct);
+
+    /// <summary>The single book read shape, matching <c>GetBookAsync</c>.</summary>
+    private static async Task<BookDto> BuildBookDtoAsync(
+        NostosDbContext db, Guid bookId, CancellationToken token)
+    {
+        var book = await db.Books.AsNoTracking()
+            .Where(b => b.Id == bookId)
+            .Select(BookReadShapes.WithoutLocations)
+            .SingleAsync(token);
+        var siblings = await db.Books.AsNoTracking()
+            .Where(b => b.WorkId == book.WorkId)
+            .Select(BookReadShapes.WithoutLocations)
+            .ToListAsync(token);
+        return book.ToDto(editions: siblings) with
+        {
+            WorkId = book.WorkId,
+            EditionCount = siblings.Count,
+            OtherEditions = siblings
+                .Where(s => s.Id != book.Id)
+                .Select(MappingExtensions.ToEditionSummary)
+                .ToList(),
+        };
+    }
 
     /// <summary>
     /// Updates the life-cycle status of an in-flight or completed book import.

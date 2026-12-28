@@ -120,6 +120,15 @@ public sealed class PortableCompletenessInventoryTests
                     Excluded(
                         "PlaybackRate",
                         "The speed an audiobook plays at, saved with its position; a listening preference, not library content, so an archive does not carry it."),
+                    Excluded(
+                        "PreJumpLocation",
+                        "Transient 14-day progress-jump safety net (the place before a large jump); server-side recovery state, not library content, so an archive does not carry it."),
+                    Excluded(
+                        "PreJumpPercent",
+                        "Transient 14-day progress-jump safety net (the percentage before a large jump); server-side recovery state, not library content, so an archive does not carry it."),
+                    Excluded(
+                        "PreJumpRecordedAt",
+                        "Transient 14-day progress-jump safety net timestamp; server-side recovery state, not library content, so an archive does not carry it."),
                 ]),
 
             ["FileInfoDetails"] = PortableEntity(
