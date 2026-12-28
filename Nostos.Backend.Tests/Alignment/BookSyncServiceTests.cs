@@ -463,37 +463,218 @@ public sealed class BookSyncServiceTests
             new BookSyncWorkSignal(),
             NullLogger<BookSyncService>.Instance);
 
-        // No STT provider is configured, yet the SMIL EPUB is available locally.
+        // No STT provider is configured and no sync row exists yet. The SMIL
+        // EPUB embeds exact Media Overlays, so the first status open builds and
+        // persists the Ready map on the spot without any manual prepare.
         var status = await service.GetStatusAsync(epub, audio);
-        status.Status.Should().Be("NotStarted");
+        status.Status.Should().Be("Ready");
         status.SttAvailable.Should().BeTrue();
-
-        var (queued, accepted) = await service.PrepareAsync(epub, audio, new PrepareBookSyncRequest());
-        accepted.Should().BeTrue();
-        queued.Status.Should().Be("Queued");
-
-        (await service.ProcessNextQueuedAsync(TimeSpan.FromMinutes(15))).Should().BeTrue();
+        status.CompletedChunks.Should().Be(1);
+        status.TotalChunks.Should().Be(1);
+        status.CueCount.Should().Be(3);
+        status.ETag.Should().NotBeNullOrWhiteSpace();
         transcriber.Calls.Should().Be(0);
+        chunkCutter.Calls.Should().Be(0);
 
-        var ready = await service.GetStatusAsync(epub, audio);
-        ready.Status.Should().Be("Ready");
-        ready.CueCount.Should().Be(3);
+        var row = await db.BookSyncAlignments.AsNoTracking().SingleAsync();
+        row.Status.Should().Be(BookSyncStatus.Ready);
+        row.CompletedChunks.Should().Be(1);
+        row.CueCount.Should().Be(3);
+        row.CompletedAtUtc.Should().NotBeNull();
+        row.ArtifactETag.Should().Be(status.ETag);
 
         var map = await service.GetMapAsync(epub, audio);
         map.Should().NotBeNull();
         map!.Document.Cues.Should().HaveCount(3);
         map.Document.Cues[0].StartMs.Should().Be(1_000);
         map.Document.Cues[2].EndMs.Should().Be(70_000);
+        map.Document.IsPartial.Should().BeFalse();
+
+        // A second status read reuses the persisted row and stays Ready.
+        var again = await service.GetStatusAsync(epub, audio);
+        again.Status.Should().Be("Ready");
+        (await db.BookSyncAlignments.CountAsync()).Should().Be(1);
+
+        // Prepare without force sees the Ready map and does not re-queue.
+        var (existing, accepted) = await service.PrepareAsync(epub, audio, new PrepareBookSyncRequest());
+        accepted.Should().BeFalse();
+        existing.Status.Should().Be("Ready");
+        (await service.ProcessNextQueuedAsync(TimeSpan.FromMinutes(15))).Should().BeFalse();
+        transcriber.Calls.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(BookSyncStatus.Processing)]
+    [InlineData(BookSyncStatus.Partial)]
+    public async Task BookSyncService_Prepare_updates_priority_on_in_progress_row_and_persists(BookSyncStatus status)
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var dbOptions = new DbContextOptionsBuilder<NostosDbContext>().UseSqlite(connection).Options;
+        await using var db = new NostosDbContext(dbOptions);
+        await db.Database.EnsureCreatedAsync();
+
+        var work = new WorkModel { Title = "Emma", NormalizedTitle = "emma", NormalizedAuthor = "austen" };
+        var epub = new EBookModel { WorkId = work.Id, Title = "Emma", Author = "Jane Austen" };
+        epub.FileDetails.FileName = "emma.epub";
+        epub.FileDetails.HasFile = true;
+        var audio = new AudioBookModel { WorkId = work.Id, Title = "Emma", Author = "Jane Austen", Duration = "0:10:00" };
+        audio.FileDetails.FileName = "emma.m4b";
+        audio.FileDetails.HasFile = true;
+        db.Works.Add(work);
+        db.Books.AddRange(epub, audio);
+        await db.SaveChangesAsync();
+
+        var textInfo = new StoredAssetInfo("emma.epub", "application/epub+zip", 1024, "etag-emma", DateTimeOffset.UtcNow);
+        var blockText = "Emma Woodhouse, handsome, clever, and rich.";
+        var doc = new BookTextExtractedDocument(
+            BookTextSourceFormat.Epub,
+            [
+                new BookTextArtifactBlock(
+                    0,
+                    blockText,
+                    [],
+                    [new BookTextSourceSegment(0, blockText.Length, new EpubBookTextSourceLocator(0, "ch1.xhtml", null, 0, blockText.Length))]),
+            ]);
+        var textRevision = AlignmentRevisions.Text(epub.Id, textInfo)!;
+        var service = new BookSyncService(
+            db,
+            new FakeAssetStorage(textInfo),
+            [new EpubBookTextExtractor()],
+            new FakeDocProvider(new AlignmentDocumentSnapshot(doc, textRevision)),
+            new FakeAudioRevisionProvider("audio-rev-v1"),
+            new FakeSyncMapGenerator(),
+            new InMemorySyncArtifactStorage(),
+            new BookSyncWorkSignal(),
+            NullLogger<BookSyncService>.Instance);
+
+        var originalUpdated = DateTime.UtcNow.AddMinutes(-5);
+        db.BookSyncAlignments.Add(new BookSyncAlignmentModel
+        {
+            TextBookId = epub.Id,
+            AudioBookId = audio.Id,
+            TextRevision = textRevision,
+            AudioRevision = "audio-rev-v1",
+            GeneratorVersion = SyncMapSchema.CurrentGeneratorVersion,
+            Status = status,
+            PriorityAudioSeconds = 15,
+            PrioritySpineIndex = 0,
+            UpdatedAtUtc = originalUpdated,
+        });
+        await db.SaveChangesAsync();
+
+        var (result, accepted) = await service.PrepareAsync(
+            epub,
+            audio,
+            new PrepareBookSyncRequest(PriorityAudioSeconds: 75, PrioritySpineIndex: 2));
+
+        accepted.Should().BeTrue();
+        result.Status.Should().Be(status.ToString());
+        var stored = await db.BookSyncAlignments.AsNoTracking().SingleAsync();
+        stored.PriorityAudioSeconds.Should().Be(75);
+        stored.PrioritySpineIndex.Should().Be(2);
+        stored.UpdatedAtUtc.Should().BeAfter(originalUpdated);
+
+        var (result2, accepted2) = await service.PrepareAsync(
+            epub,
+            audio,
+            new PrepareBookSyncRequest(PrioritySpineIndex: 4));
+        accepted2.Should().BeTrue();
+        result2.Status.Should().Be(status.ToString());
+        stored = await db.BookSyncAlignments.AsNoTracking().SingleAsync();
+        stored.PriorityAudioSeconds.Should().BeNull();
+        stored.PrioritySpineIndex.Should().Be(4);
+        stored.UpdatedAtUtc.Should().BeAfter(originalUpdated);
+    }
+
+    [Fact]
+    public async Task BookSyncService_wires_dynamic_priority_callback_to_latest_row_values()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var dbOptions = new DbContextOptionsBuilder<NostosDbContext>().UseSqlite(connection).Options;
+        await using var db = new NostosDbContext(dbOptions);
+        await db.Database.EnsureCreatedAsync();
+
+        var work = new WorkModel { Title = "Two Chapters", NormalizedTitle = "two chapters", NormalizedAuthor = "tester" };
+        var epub = new EBookModel { WorkId = work.Id, Title = "Two Chapters", Author = "Tester" };
+        epub.FileDetails.FileName = "two.epub";
+        epub.FileDetails.HasFile = true;
+        var audio = new AudioBookModel { WorkId = work.Id, Title = "Two Chapters", Author = "Tester", Duration = "0:02:00" };
+        audio.FileDetails.FileName = "two.m4b";
+        audio.FileDetails.HasFile = true;
+        db.Works.Add(work);
+        db.Books.AddRange(epub, audio);
+        await db.SaveChangesAsync();
+
+        var textInfo = new StoredAssetInfo("two.epub", "application/epub+zip", 1024, "etag-two", DateTimeOffset.UtcNow);
+        var firstText = new string('a', 100);
+        var secondText = new string('b', 100);
+        var doc = new BookTextExtractedDocument(
+            BookTextSourceFormat.Epub,
+            [
+                new BookTextArtifactBlock(
+                    0,
+                    firstText,
+                    [],
+                    [new BookTextSourceSegment(0, firstText.Length, new EpubBookTextSourceLocator(0, "ch1.xhtml", null, 0, firstText.Length))]),
+                new BookTextArtifactBlock(
+                    1,
+                    secondText,
+                    [],
+                    [new BookTextSourceSegment(0, secondText.Length, new EpubBookTextSourceLocator(1, "ch2.xhtml", null, 0, secondText.Length))]),
+            ]);
+        var textRevision = AlignmentRevisions.Text(epub.Id, textInfo)!;
+
+        double? fromAudio = null;
+        double? fromSpine = null;
+        var generator = new FakeSyncMapGenerator(
+            onContext: async context =>
+            {
+                context.GetCurrentPriorityAudioSeconds.Should().NotBeNull();
+
+                await db.BookSyncAlignments.ExecuteUpdateAsync(s => s
+                    .SetProperty(r => r.PriorityAudioSeconds, 321.0)
+                    .SetProperty(r => r.PrioritySpineIndex, (int?)null));
+                fromAudio = await context.GetCurrentPriorityAudioSeconds!(default);
+
+                await db.BookSyncAlignments.ExecuteUpdateAsync(s => s
+                    .SetProperty(r => r.PriorityAudioSeconds, (double?)null)
+                    .SetProperty(r => r.PrioritySpineIndex, 1));
+                fromSpine = await context.GetCurrentPriorityAudioSeconds!(default);
+            });
+
+        var service = new BookSyncService(
+            db,
+            new FakeAssetStorage(textInfo),
+            [new EpubBookTextExtractor()],
+            new FakeDocProvider(new AlignmentDocumentSnapshot(doc, textRevision)),
+            new FakeAudioRevisionProvider("audio-rev"),
+            generator,
+            new InMemorySyncArtifactStorage(),
+            new BookSyncWorkSignal(),
+            NullLogger<BookSyncService>.Instance);
+
+        await service.PrepareAsync(epub, audio, new PrepareBookSyncRequest(PriorityAudioSeconds: 15));
+        (await service.ProcessNextQueuedAsync(TimeSpan.FromMinutes(15))).Should().BeTrue();
+
+        fromAudio.Should().Be(321.0);
+        fromSpine.Should().BeApproximately(60.0, 0.01);
     }
 
     private sealed class ThrowingSyncChunkCutter : ISyncAudioChunkCutter
     {
+        public int Calls { get; private set; }
+
         public Task<AudioClip> CutRangeAsync(
             AudioBookModel book,
             double startSeconds,
             double durationSeconds,
-            CancellationToken ct = default) =>
+            CancellationToken ct = default)
+        {
+            Calls++;
             throw new InvalidOperationException("Sync chunk cutter must not be called for SMIL maps.");
+        }
     }
 
     private static SyncMapDocument SmallMap(Guid text, Guid audio) => new(
@@ -756,7 +937,9 @@ public sealed class BookSyncServiceTests
         public Task DeleteForBookAsync(Guid bookId, CancellationToken ct = default) => Task.CompletedTask;
     }
 
-    private sealed class FakeSyncMapGenerator(Func<Task>? beforeFirstProgress = null) : ISyncMapGenerator
+    private sealed class FakeSyncMapGenerator(
+        Func<Task>? beforeFirstProgress = null,
+        Func<SyncMapGenerationContext, Task>? onContext = null) : ISyncMapGenerator
     {
         public string GeneratorVersion => SyncMapSchema.CurrentGeneratorVersion;
         public Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(true);
@@ -781,6 +964,9 @@ public sealed class BookSyncServiceTests
 
             if (beforeFirstProgress is not null)
                 await beforeFirstProgress();
+
+            if (onContext is not null)
+                await onContext(context);
 
             await onProgress(new SyncMapProgressUpdate(1, 2, partialDoc), ct);
 

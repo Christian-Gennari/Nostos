@@ -220,6 +220,206 @@ public sealed class MobileReadAlongEndpointTests
             .StatusCode.Should().Be(HttpStatusCode.NotFound);
         var unmappedDelete = await mobile.DeleteAsync($"/mobile/v1/books/{textId}/sync/{audioId}");
         ((int)unmappedDelete.StatusCode).Should().BeOneOf(404, 405);
+        var unmappedLocateAudio = await mobile.PostAsJsonAsync(
+            $"/mobile/v1/books/{textId}/alignment/locate-audio",
+            new { target_book_id = audioId.ToString(), excerpt = Passage });
+        ((int)unmappedLocateAudio.StatusCode).Should().BeOneOf(404, 405);
+        var unmappedLocateText = await mobile.PostAsJsonAsync(
+            $"/mobile/v1/books/{audioId}/alignment/locate-text",
+            new { target_book_id = textId.ToString(), position_seconds = 10 });
+        ((int)unmappedLocateText.StatusCode).Should().BeOneOf(404, 405);
+    }
+
+    [Fact]
+    public async Task Mobile_alignment_routes_return_exact_camel_case_payloads()
+    {
+        using var harness = new Harness();
+        var (epubId, audioId) = await harness.SeedPairAsync();
+        var mobile = harness.MobileClient(harness.SeedMobileDevice("alignment-owner"));
+
+        harness.Alignment.TextResult = new AlignmentLocateResult(
+            Located: true,
+            Reason: null,
+            Score: 0.93,
+            Excerpt: "Excerpt",
+            Locator: new AlignmentLocator(2, "ch2.xhtml", "epubcfi(/6/2)", 17),
+            AnchorStored: true,
+            Pdf: new AlignmentPdfLocator(7, 8, "8", 42),
+            SourceText: "source");
+
+        var textResponse = await mobile.PostAsJsonAsync(
+            $"/mobile/v1/books/{audioId}/alignment/locate-text",
+            new { target_book_id = epubId.ToString(), position_seconds = 65.5 });
+        textResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var doc = JsonDocument.Parse(await textResponse.Content.ReadAsStringAsync()))
+        {
+            var root = doc.RootElement;
+            root.EnumerateObject().Select(property => property.Name).Should().Equal(
+                "located", "reason", "score", "excerpt", "locator", "pdf",
+                "sourceText", "anchorStored");
+            root.GetProperty("located").GetBoolean().Should().BeTrue();
+            root.GetProperty("reason").ValueKind.Should().Be(JsonValueKind.Null);
+            root.GetProperty("score").GetDouble().Should().Be(0.93);
+            root.GetProperty("excerpt").GetString().Should().Be("Excerpt");
+            root.GetProperty("locator").EnumerateObject().Select(property => property.Name)
+                .Should().Equal("spineIndex", "resourceHref", "cfi", "textOffset");
+            root.GetProperty("locator").GetProperty("spineIndex").GetInt32().Should().Be(2);
+            root.GetProperty("locator").GetProperty("resourceHref").GetString().Should().Be("ch2.xhtml");
+            root.GetProperty("locator").GetProperty("cfi").GetString().Should().Be("epubcfi(/6/2)");
+            root.GetProperty("locator").GetProperty("textOffset").GetInt32().Should().Be(17);
+            root.GetProperty("pdf").EnumerateObject().Select(property => property.Name)
+                .Should().Equal("pageIndex", "pageNumber", "pageLabel", "textOffset");
+            root.GetProperty("pdf").GetProperty("pageIndex").GetInt32().Should().Be(7);
+            root.GetProperty("pdf").GetProperty("pageNumber").GetInt32().Should().Be(8);
+            root.GetProperty("pdf").GetProperty("pageLabel").GetString().Should().Be("8");
+            root.GetProperty("pdf").GetProperty("textOffset").GetInt32().Should().Be(42);
+            root.GetProperty("sourceText").GetString().Should().Be("source");
+            root.GetProperty("anchorStored").GetBoolean().Should().BeTrue();
+        }
+        harness.Alignment.TextCalls.Should().Be(1);
+        harness.Alignment.LastPositionSeconds.Should().Be(65.5);
+
+        harness.Alignment.AudioResult = new AlignmentLocateAudioResult(
+            Located: true,
+            Reason: null,
+            PositionSeconds: 123.4,
+            ApproximatePositionSeconds: 120.0,
+            Probes: 2,
+            Score: 0.91,
+            AnchorStored: true);
+
+        var audioResponse = await mobile.PostAsJsonAsync(
+            $"/mobile/v1/books/{epubId}/alignment/locate-audio",
+            new { target_book_id = audioId.ToString(), excerpt = Passage });
+        audioResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var doc = JsonDocument.Parse(await audioResponse.Content.ReadAsStringAsync()))
+        {
+            var root = doc.RootElement;
+            root.EnumerateObject().Select(property => property.Name).Should().Equal(
+                "located", "reason", "positionSeconds",
+                "approximatePositionSeconds", "probes", "score", "anchorStored");
+            root.GetProperty("located").GetBoolean().Should().BeTrue();
+            root.GetProperty("reason").ValueKind.Should().Be(JsonValueKind.Null);
+            root.GetProperty("positionSeconds").GetDouble().Should().Be(123.4);
+            root.GetProperty("approximatePositionSeconds").GetDouble().Should().Be(120.0);
+            root.GetProperty("probes").GetInt32().Should().Be(2);
+            root.GetProperty("score").GetDouble().Should().Be(0.91);
+            root.GetProperty("anchorStored").GetBoolean().Should().BeTrue();
+        }
+        harness.Alignment.AudioCalls.Should().Be(1);
+        harness.Alignment.LastExcerpt.Should().Be(Passage);
+    }
+
+    [Fact]
+    public async Task Mobile_alignment_routes_return_full_declined_payloads_and_validate_requests()
+    {
+        using var harness = new Harness();
+        var (epubId, audioId) = await harness.SeedPairAsync();
+        var mobile = harness.MobileClient(harness.SeedMobileDevice("alignment-errors-owner"));
+
+        harness.Alignment.TextResult = AlignmentLocateResult.Declined("no_match");
+        harness.Alignment.AudioResult = AlignmentLocateAudioResult.Declined("no_match", 2, 42.0);
+
+        var declinedText = await mobile.PostAsJsonAsync(
+            $"/mobile/v1/books/{audioId}/alignment/locate-text",
+            new { target_book_id = epubId.ToString(), position_seconds = 10 });
+        declinedText.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var doc = JsonDocument.Parse(await declinedText.Content.ReadAsStringAsync()))
+        {
+            var root = doc.RootElement;
+            root.EnumerateObject().Select(property => property.Name).Should().Equal(
+                "located", "reason", "score", "excerpt", "locator", "pdf",
+                "sourceText", "anchorStored");
+            root.GetProperty("located").GetBoolean().Should().BeFalse();
+            root.GetProperty("reason").GetString().Should().Be("no_match");
+            root.GetProperty("score").ValueKind.Should().Be(JsonValueKind.Null);
+            root.GetProperty("locator").ValueKind.Should().Be(JsonValueKind.Null);
+            root.GetProperty("pdf").ValueKind.Should().Be(JsonValueKind.Null);
+        }
+
+        var declinedAudio = await mobile.PostAsJsonAsync(
+            $"/mobile/v1/books/{epubId}/alignment/locate-audio",
+            new { target_book_id = audioId.ToString(), excerpt = Passage });
+        declinedAudio.StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var doc = JsonDocument.Parse(await declinedAudio.Content.ReadAsStringAsync()))
+        {
+            var root = doc.RootElement;
+            root.EnumerateObject().Select(property => property.Name).Should().Equal(
+                "located", "reason", "positionSeconds",
+                "approximatePositionSeconds", "probes", "score", "anchorStored");
+            root.GetProperty("located").GetBoolean().Should().BeFalse();
+            root.GetProperty("reason").GetString().Should().Be("no_match");
+            root.GetProperty("positionSeconds").ValueKind.Should().Be(JsonValueKind.Null);
+            root.GetProperty("approximatePositionSeconds").GetDouble().Should().Be(42.0);
+            root.GetProperty("probes").GetInt32().Should().Be(2);
+            root.GetProperty("anchorStored").GetBoolean().Should().BeFalse();
+        }
+
+        var callsBefore = harness.Alignment.TextCalls + harness.Alignment.AudioCalls;
+
+        var invalidPath = await mobile.PostAsJsonAsync(
+            "/mobile/v1/books/not-a-guid/alignment/locate-text",
+            new { target_book_id = epubId.ToString(), position_seconds = 10 });
+        invalidPath.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await invalidPath.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("error").GetString().Should().Be("invalid book id");
+
+        var missingExcerpt = await mobile.PostAsJsonAsync(
+            $"/mobile/v1/books/{epubId}/alignment/locate-audio",
+            new { target_book_id = audioId.ToString() });
+        missingExcerpt.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await missingExcerpt.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("error").GetString().Should().NotBeNullOrWhiteSpace();
+
+        var longExcerpt = await mobile.PostAsJsonAsync(
+            $"/mobile/v1/books/{epubId}/alignment/locate-audio",
+            new { target_book_id = audioId.ToString(), excerpt = new string('x', 2001) });
+        longExcerpt.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var badTarget = await mobile.PostAsJsonAsync(
+            $"/mobile/v1/books/{epubId}/alignment/locate-audio",
+            new { target_book_id = "not-a-guid", excerpt = Passage });
+        badTarget.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var nonPositive = await mobile.PostAsJsonAsync(
+            $"/mobile/v1/books/{audioId}/alignment/locate-text",
+            new { target_book_id = epubId.ToString(), position_seconds = 0 });
+        nonPositive.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var missingBook = await mobile.PostAsJsonAsync(
+            $"/mobile/v1/books/{Guid.NewGuid()}/alignment/locate-text",
+            new { target_book_id = Guid.NewGuid().ToString(), position_seconds = 10 });
+        missingBook.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        var (otherEpub, otherAudio) = await harness.SeedPairAsync(sameWork: false);
+        var mismatch = await mobile.PostAsJsonAsync(
+            $"/mobile/v1/books/{otherEpub}/alignment/locate-audio",
+            new { target_book_id = otherAudio.ToString(), excerpt = Passage });
+        mismatch.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await mismatch.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("error").GetString().Should().NotBeNullOrWhiteSpace();
+
+        harness.Allowed = false;
+        var denied = await mobile.PostAsJsonAsync(
+            $"/mobile/v1/books/{epubId}/alignment/locate-audio",
+            new { target_book_id = audioId.ToString(), excerpt = Passage });
+        denied.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await denied.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("error").GetString().Should().NotBeNullOrWhiteSpace();
+        harness.Allowed = true;
+
+        harness.Alignment.Throw = new AlignmentException(
+            "alignment_source_media_missing", 422, "The source media is missing.");
+        var mapped = await mobile.PostAsJsonAsync(
+            $"/mobile/v1/books/{audioId}/alignment/locate-text",
+            new { target_book_id = epubId.ToString(), position_seconds = 10 });
+        mapped.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await mapped.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("error").GetString().Should().Be("The source media is missing.");
+        harness.Alignment.Throw = null;
+
+        (harness.Alignment.TextCalls + harness.Alignment.AudioCalls)
+            .Should().Be(callsBefore + 1);
     }
 
     private static readonly DateTimeOffset FixedLastModified = new(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
@@ -233,6 +433,7 @@ public sealed class MobileReadAlongEndpointTests
         public FakeGenerator Generator { get; } = new();
         public FakeDocuments Documents { get; } = new();
         public FakeAudioRevisions AudioRevisions { get; } = new();
+        public FakeAlignmentService Alignment { get; } = new();
 
         public Harness(bool withBookSync = true)
         {
@@ -264,6 +465,9 @@ public sealed class MobileReadAlongEndpointTests
 
                     services.RemoveAll<IAiAccessPolicy>();
                     services.AddSingleton<IAiAccessPolicy>(new ConfigurablePolicy(() => Allowed));
+
+                    services.RemoveAll<IAlignmentService>();
+                    services.AddSingleton<IAlignmentService>(Alignment);
                 });
             });
         }
@@ -469,4 +673,43 @@ public sealed class MobileReadAlongEndpointTests
             await onProgress(new SyncMapProgressUpdate(1, 1, doc), ct);
         }
     }
+
+    private sealed class FakeAlignmentService : IAlignmentService
+    {
+        public AlignmentLocateResult? TextResult { get; set; }
+        public AlignmentLocateAudioResult? AudioResult { get; set; }
+        public Exception? Throw { get; set; }
+        public int TextCalls { get; private set; }
+        public int AudioCalls { get; private set; }
+        public double? LastPositionSeconds { get; private set; }
+        public string? LastExcerpt { get; private set; }
+
+        public Task<AlignmentLocateResult> LocateAsync(
+            AudioBookModel source,
+            EBookModel target,
+            double positionSeconds,
+            CancellationToken ct = default)
+        {
+            TextCalls++;
+            LastPositionSeconds = positionSeconds;
+            if (Throw is not null)
+                throw Throw;
+            return Task.FromResult(TextResult ?? AlignmentLocateResult.Declined("no_match"));
+        }
+
+        public Task<AlignmentLocateAudioResult> LocateAudioAsync(
+            EBookModel source,
+            AudioBookModel target,
+            string excerpt,
+            CancellationToken ct = default)
+        {
+            AudioCalls++;
+            LastExcerpt = excerpt;
+            if (Throw is not null)
+                throw Throw;
+            return Task.FromResult(
+                AudioResult ?? AlignmentLocateAudioResult.Declined("no_match"));
+        }
+    }
+
 }
