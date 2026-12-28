@@ -100,7 +100,7 @@ public sealed class SttSyncMapGenerator(
         var transcribedSeconds = 0d;
         var completedCount = 0;
         var scheduled = new HashSet<int>();
-        var publishGate = new SemaphoreSlim(1, 1);
+        using var publishGate = new SemaphoreSlim(1, 1);
         var stateGate = new object();
 
         var languageHint = string.IsNullOrWhiteSpace(context.AudioBook.Metadata.Language)
@@ -201,7 +201,7 @@ public sealed class SttSyncMapGenerator(
                 chunk.ExtractDuration,
                 token);
 
-            var transcript = await TranscribeChunkWithUsageAsync(clip, languageHint, token);
+            var transcript = await TranscribeChunkWithUsageAsync(clip, languageHint, publishGate, token);
             await RecordCompletedAsync(
                 chunk,
                 clip.DurationSeconds > 0 ? clip.DurationSeconds : chunk.ExtractDuration,
@@ -423,9 +423,20 @@ public sealed class SttSyncMapGenerator(
     private async Task<SttResult> TranscribeChunkWithUsageAsync(
         AudioClip clip,
         string? languageHint,
+        SemaphoreSlim usageGate,
         CancellationToken ct)
     {
-        var lease = await usage.BeginSttAsync(ct);
+        AiUsageLease? lease;
+        await usageGate.WaitAsync(ct);
+        try
+        {
+            lease = await usage.BeginSttAsync(ct);
+        }
+        finally
+        {
+            usageGate.Release();
+        }
+
         SttResult? result = null;
         var resultCategory = "ProviderError";
 
@@ -448,15 +459,23 @@ public sealed class SttSyncMapGenerator(
         }
         finally
         {
-            await usage.CompleteSttAsync(
-                lease,
-                new TranscriptionUsage(
-                    1,
-                    resultCategory == "Completed"
-                        ? (result?.DurationSeconds ?? clip.DurationSeconds)
-                        : null,
-                    resultCategory),
-                CancellationToken.None);
+            await usageGate.WaitAsync(CancellationToken.None);
+            try
+            {
+                await usage.CompleteSttAsync(
+                    lease,
+                    new TranscriptionUsage(
+                        1,
+                        resultCategory == "Completed"
+                            ? (result?.DurationSeconds ?? clip.DurationSeconds)
+                            : null,
+                        resultCategory),
+                    CancellationToken.None);
+            }
+            finally
+            {
+                usageGate.Release();
+            }
         }
     }
 
