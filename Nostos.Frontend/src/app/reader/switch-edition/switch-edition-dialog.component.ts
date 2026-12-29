@@ -78,6 +78,8 @@ export class SwitchEditionDialog {
   visibleExcerpt = input<string | null>(null);
   /** Why the reader is opening another edition: keep reading, or a lookup landing. */
   intent = input<ReaderNavigationIntent>('continue');
+  /** Restrict which other editions appear when opened from a filtered entry point. */
+  editionFilter = input<'all' | 'audio' | 'text'>('all');
 
   closed = output<void>();
 
@@ -104,9 +106,15 @@ export class SwitchEditionDialog {
     const ownKind = kindOf(book);
     const fromText = !fromAudio && (ownKind === 'epub' || ownKind === 'pdf');
     const canAlign = !this.unavailable();
+    const filter = this.editionFilter();
 
     return (book.otherEditions ?? [])
-      .filter((edition) => edition.id !== book.id && edition.hasFile)
+      .filter((edition) => {
+        if (edition.id === book.id || !edition.hasFile) return false;
+        if (filter === 'audio') return isAudio(edition.type);
+        if (filter === 'text') return !isAudio(edition.type);
+        return true;
+      })
       .map((edition) => {
         const kind = kindOf(edition);
         const sameSentence =

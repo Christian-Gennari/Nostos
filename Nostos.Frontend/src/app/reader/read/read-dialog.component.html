@@ -1,0 +1,65 @@
+@if (isOpen()) {
+<app-modal-shell
+  closeLabel="Close reading options"
+  [isOpen]="true"
+  variant="dialog"
+  cardClass="read-dialog-card"
+  [maxWidth]="'480px'"
+  [maxHeight]="'min(640px, calc(100dvh - 2.5rem))'"
+  ariaLabelledBy="read-dialog-title"
+  [style.--modal-head-padding]="'1.15rem 1.25rem 0.9rem'"
+  (closed)="closed.emit()"
+>
+  <header class="read-dialog-head" shellHeader>
+    <div class="read-dialog-heading-text">
+      <h2 id="read-dialog-title" class="read-dialog-title">Read the book</h2>
+      @if (bookTitle()) {
+      <p class="read-dialog-subtitle">{{ bookTitle() }}</p>
+      }
+    </div>
+  </header>
+
+  <div class="read-dialog-body" data-testid="read-dialog">
+    <ul class="read-dialog-list">
+      <li>
+        <button
+          type="button"
+          appChoiceRow
+          (click)="chooseReadAlong()"
+          data-testid="read-dialog-read-along"
+        >
+          <span appIconTile tone="quiet">
+            <nostos-icon name="headphones" [size]="16"></nostos-icon>
+          </span>
+          <span class="nostos-choice-row__text">
+            <span class="nostos-choice-row__title">Read along with audio</span>
+            <span class="nostos-choice-row__meta">Open the ebook and keep listening</span>
+          </span>
+          <span class="read-dialog-trail" aria-hidden="true">
+            <nostos-icon name="caret-right" [size]="16"></nostos-icon>
+          </span>
+        </button>
+      </li>
+      <li>
+        <button
+          type="button"
+          appChoiceRow
+          (click)="chooseSwitchToEbook()"
+          data-testid="read-dialog-switch-ebook"
+        >
+          <span appIconTile tone="quiet">
+            <nostos-icon name="book-open" [size]="16"></nostos-icon>
+          </span>
+          <span class="nostos-choice-row__text">
+            <span class="nostos-choice-row__title">Switch to ebook</span>
+            <span class="nostos-choice-row__meta">Pause audio and read from this spot</span>
+          </span>
+          <span class="read-dialog-trail" aria-hidden="true">
+            <nostos-icon name="caret-right" [size]="16"></nostos-icon>
+          </span>
+        </button>
+      </li>
+    </ul>
+  </div>
+</app-modal-shell>
+}

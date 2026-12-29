@@ -23,34 +23,41 @@ editions automatically when title and author match; if yours are separate, open
 one book's page and link the other edition to it.
 
 Open the ebook (EPUB or PDF) and tap **Listen** (the headphones button) right
-in the reader header. Listening starts in one tap:
+in the reader header:
 
-- If a paired audiobook exists, the companion bar docks at the bottom of the
-  reader and playback starts from the ebook page you are currently viewing —
-  not from an older audiobook timestamp. Nostos uses the loaded text-sync cue,
-  then passage matching when available, and otherwise a proportional estimate
-  from your ebook reading progress. If your saved audiobook position is more
-  than 60 seconds ahead of the current page, a subtle **Resume at HH:MM** pill
-  appears; tapping it moves the audiobook there without ever pulling you away
-  from the page automatically.
+- If a paired audiobook exists, **Listen** opens a chooser with every way to
+  listen to the book in one place:
+  - **Read along with audiobook** docks the companion player at the bottom of
+    the reader and starts playback from the ebook page you are currently
+    viewing — not from an older audiobook timestamp. Nostos uses the loaded
+    text-sync cue, then passage matching when available, and otherwise a
+    proportional estimate from your ebook reading progress. If your saved
+    audiobook position is more than 60 seconds ahead of the current page, a
+    subtle **Resume at HH:MM** pill appears; tapping it moves the audiobook
+    there without ever pulling you away from the page automatically.
+  - **Open full audiobook player** leaves the text and opens the audiobook in
+    the full player at the matched spot.
+  - **Read aloud** (when offered on this device) speaks the page with a
+    text-to-speech voice.
 - If there is no paired audiobook, the same **Listen** button starts **Read
-  aloud** (a text-to-speech voice) immediately, with no dialog.
+  aloud** immediately in one tap, with no dialog.
 - Tapping **Listen** again stops whichever listening mode is active.
 
-From an audiobook, a paired ebook shows a one-tap **Read** (book-open) button
-in the header. Tapping it opens the ebook and keeps the live audiobook playing
-with zero pause through a shared player handoff. The matched ebook passage is
-included when available, and the companion player starts automatically when the
-ebook opens.
+From an audiobook, a paired ebook shows one **Read** (book-open) button in the
+header. Tapping it opens **Read the book**, letting you choose between:
+
+- **Read along with audio** — opens the ebook and keeps the live audiobook
+  playing with zero pause through a shared player handoff, starting the
+  companion player automatically at the matched passage.
+- **Switch to ebook** — pauses the audiobook and opens the ebook at the matched
+  spot without starting read-along.
 
 If the work has more than one audiobook edition, open the companion bar's
-options menu (`⋯`) to switch editions inline under **Audio source**, or switch
-to **Read aloud (AI voice)** in the same menu. From the Read aloud bar, the
+options menu (`⋯`) to switch editions inline under **Audio source**, switch to
+**Read aloud (AI voice)**, or open the **Full audio player** (handing the live
+player over without pausing or restarting it). From the Read aloud bar, the
 playing-voice menu lists your paired audiobook at the top so you can switch
 back in one tap. Only one mode plays at a time.
-
-Expanding the companion bar with the **Full audio player** button hands the
-live player to the full audiobook view without pausing or restarting it.
 
 Reading progress is saved independently for both editions while you listen and
 read, so closing either view leaves both books right where you stopped.
@@ -73,12 +80,14 @@ without it keep the companion audiobook player.
   remembered on this device; when off, audio keeps playing and the reader stays
   on your page.
 - **Browse freely without pausing:** Turn a page or jump in the table of
-  contents at any time. The audiobook keeps playing uninterrupted and a small
-  floating bar offers **Return to audio** (snap back and resume following) or
+  contents at any time. The audiobook keeps playing uninterrupted and a single
+  floating pill offers **Return to audio** (snap back and resume following) or
   **Play from here** (seek the audiobook directly to the page you are viewing —
   from the sync cue, a passage match, or a progress estimate labelled "Jumped
-  to estimated chapter position"). You can always browse freely, even before a
-  sync map is ready.
+  to estimated chapter position"). Your saved ebook place stays protected under
+  the hood while you browse, without stacking a second **Looking up** bar on
+  top of the read-along pill. You can always browse freely, even before a sync
+  map is ready.
 - **Background reprioritization:** Moving the audiobook to your page silently
   asks the server to prioritize that part of the book while an existing sync job
   is queued or in progress.

@@ -154,26 +154,33 @@ describe('ReadAlongBarComponent', () => {
     expect(status.textContent).toBe('Matching place…');
   });
 
-  it('offers the full audio player as a one-tap button beside the options menu', () => {
+  it('places Full audio player inside the options menu rather than crowding the bar', () => {
     controller.active.set(true);
-    fixture.componentRef.setInput('canSyncText', true);
+    fixture.componentRef.setInput('canSyncText', false);
     fixture.detectChanges();
+
+    // Not rendered directly on the bar; the options trigger stays available.
+    expect(fixture.nativeElement.querySelector('[data-testid="read-along-open-full"]')).toBeNull();
+    const optionsBtn = fixture.nativeElement.querySelector('[data-testid="read-along-options"]') as HTMLButtonElement;
+    expect(optionsBtn).not.toBeNull();
 
     const openFullSpy = vi.fn();
     fixture.componentInstance.openInAudioReader.subscribe(openFullSpy);
-    const open = fixture.nativeElement.querySelector('[data-testid="read-along-open-full"]') as HTMLButtonElement;
+
+    optionsBtn.click();
+    fixture.detectChanges();
+
+    const menu = document.querySelector('[data-testid="read-along-menu"]') as HTMLElement;
+    expect(menu).not.toBeNull();
+    const open = menu.querySelector('[data-testid="read-along-open-full"]') as HTMLButtonElement;
     expect(open).not.toBeNull();
-    expect(open.getAttribute('title')).toBe('Full audio player');
-    // It sits on the bar, right next to the options trigger, not inside the menu.
-    expect(open.closest('[data-testid="read-along-bar"]')).not.toBeNull();
-    expect(open.previousElementSibling?.getAttribute('data-testid')).toBe('read-along-options');
+    expect(open.textContent?.trim()).toBe('Full audio player');
 
     open.click();
     expect(openFullSpy).toHaveBeenCalledTimes(1);
-    expect(document.querySelector('[data-testid="read-along-menu"]')).toBeNull();
   });
 
-  it('opens the decluttered menu with only follow & highlight and inline audio source choices', () => {
+  it('opens the decluttered menu with follow & highlight, full audio player, and inline audio source choices', () => {
     controller.active.set(true);
     fixture.componentRef.setInput('canSyncText', true);
     fixture.componentRef.setInput('canSwitchToReadAloud', true);
@@ -195,12 +202,13 @@ describe('ReadAlongBarComponent', () => {
     const menu = document.querySelector('[data-testid="read-along-menu"]') as HTMLElement;
     expect(menu).not.toBeNull();
     expect(menu.textContent).toContain('Follow & highlight text');
+    expect(menu.textContent).toContain('Full audio player');
     expect(menu.textContent).toContain('Audio source');
     expect(menu.textContent).toContain('Read aloud (AI voice)');
     expect(menu.querySelector('[data-testid="read-along-sync-text"]')).toBeNull();
     expect(menu.querySelector('[data-testid="read-along-match-page"]')).toBeNull();
     expect(menu.querySelector('[data-testid="read-along-match-audio"]')).toBeNull();
-    expect(menu.querySelector('[data-testid="read-along-open-full"]')).toBeNull();
+    expect(menu.querySelector('[data-testid="read-along-open-full"]')).not.toBeNull();
 
     (menu.querySelector('[data-testid="read-along-follow-toggle"]') as HTMLButtonElement).click();
     expect(controller.toggleFollowAndHighlight).toHaveBeenCalledTimes(1);
@@ -242,8 +250,13 @@ describe('ReadAlongBarComponent', () => {
     expect(switchTtsSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('hides the options trigger when there is nothing left in the menu', () => {
+  it('hides the options trigger only when there is nothing left in the menu', () => {
     controller.active.set(true);
+    fixture.detectChanges();
+    // Full audio player is offered by default, so the options trigger is shown.
+    expect(fixture.nativeElement.querySelector('[data-testid="read-along-options"]')).not.toBeNull();
+
+    fixture.componentRef.setInput('canOpenFullAudioPlayer', false);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[data-testid="read-along-options"]')).toBeNull();
 

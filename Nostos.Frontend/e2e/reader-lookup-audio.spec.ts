@@ -281,11 +281,11 @@ test.describe('Reader Lookup Mode (audiobook, PR 3)', () => {
       }),
     );
 
-    async function openSwitchDialog(): Promise<void> {
+    async function openFullAudioFromListenChooser(): Promise<void> {
       await revealChrome(page);
-      await page.getByTestId('reader-more').click();
-      await page.getByTestId('reader-switch-edition').click();
-      await expect(page.getByTestId('switch-edition-dialog')).toBeVisible();
+      await page.getByTestId('reader-header-listen').click();
+      await expect(page.getByTestId('listen-dialog')).toBeVisible();
+      await page.getByTestId('listen-dialog-full-player').click();
     }
 
     // Normal switch: continue intent, saves landing on the audio edition.
@@ -293,8 +293,7 @@ test.describe('Reader Lookup Mode (audiobook, PR 3)', () => {
     await waitForEpubReady(page);
     await page.waitForTimeout(600);
     const normalAudioPuts = trackProgressPuts(page, audioId);
-    await openSwitchDialog();
-    await page.getByTestId('switch-edition-audiobook').click();
+    await openFullAudioFromListenChooser();
     await expect.poll(() => new URL(page.url()).pathname, { timeout: 15_000 }).toBe(
       `/read/${audioId}`,
     );
@@ -324,8 +323,7 @@ test.describe('Reader Lookup Mode (audiobook, PR 3)', () => {
     await expect(page.getByTestId('reader-lookup-bar')).toBeVisible();
     const lookupAudioPuts = trackProgressPuts(page, audioId);
     const lookupEpubPuts = trackProgressPuts(page, epubId);
-    await openSwitchDialog();
-    await page.getByTestId('switch-edition-audiobook').click();
+    await openFullAudioFromListenChooser();
     await expect.poll(() => new URL(page.url()).pathname, { timeout: 15_000 }).toBe(
       `/read/${audioId}`,
     );

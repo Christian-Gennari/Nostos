@@ -7,10 +7,9 @@ import { IconTileComponent } from '../../ui/icon-tile/icon-tile.component';
 import { ChoiceRowComponent } from '../../ui/choice-row/choice-row.component';
 
 /**
- * "Listen while reading": the ways this ebook can be heard without leaving the
- * page, one row each. A paired audiobook plays alongside the text; read aloud
- * speaks the page with a text-to-speech voice. The reader stays open either
- * way, which is what separates this from switching to another edition.
+ * "Listen": every way this ebook can be heard, one row each — reading along
+ * with a paired audiobook, switching to the full audiobook player, or reading
+ * aloud with a text-to-speech voice.
  */
 @Component({
   selector: 'app-listen-dialog',
@@ -25,7 +24,7 @@ export class ListenDialog {
   bookTitle = input<string | null>(null);
   /** Playable audiobook editions of the same work. */
   audiobooks = input<EditionSummaryDto[]>([]);
-  /** The paired audiobook can mark the sentence it is reading (EPUB with book sync). */
+  /** The paired audiobook can mark the sentence it is reading (EPUB/PDF with book sync). */
   syncsText = input(false);
   /** This device has a voice for the book's text. */
   readAloudOffered = input(false);
@@ -33,6 +32,7 @@ export class ListenDialog {
   closed = output<void>();
   /** Emitted inside the tap, so a phone lets the audio start. */
   listenAlong = output<string>();
+  openFullAudioPlayer = output<void>();
   readAloud = output<void>();
 
   audiobookDetails(edition: EditionSummaryDto): string {
@@ -43,6 +43,10 @@ export class ListenDialog {
 
   chooseAudiobook(edition: EditionSummaryDto): void {
     this.listenAlong.emit(edition.id);
+  }
+
+  chooseFullAudioPlayer(): void {
+    this.openFullAudioPlayer.emit();
   }
 
   chooseReadAloud(): void {

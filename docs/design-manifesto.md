@@ -122,6 +122,7 @@ Three-part layout:
 - **Modals & Dialogs:**
   - Simple by default; advanced/bibliographic depth revealed cleanly on demand.
   - Quiet, dignified confirmation dialogs rather than alarming SaaS danger alerts.
+- **Intent first, method second.** When one user intent can be fulfilled in more than one way (for example, adding a book to To read manually or from the library, or listening to an ebook via read-along, the full audiobook player, or read aloud), expose **one** control for the intent — never two or more competing buttons on the same screen. Activating that control reveals the methods in a polished choice modal (`app-modal-shell` + `appChoiceRow` + `appIconTile` with clear titles and short descriptions), not a bare floating dropdown. Never duplicate the same action across the header, toolbar, overflow menu, and floating bars at once.
 - **AI Philosophy:**
   - AI should not dominate the interface.
   - No permanent chatbot or large AI button in every view.
