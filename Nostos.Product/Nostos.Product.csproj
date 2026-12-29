@@ -20,8 +20,8 @@
     <PackageReference Include="NetVips.Native" Version="8.18.8" />
     <PackageReference Include="z440.atl.core" Version="7.23.0" />
     <PackageReference Include="PdfPig" Version="0.1.16" />
-    <PackageReference Include="HtmlAgilityPack" Version="1.13.1" />
-    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.4.1" />
+    <PackageReference Include="HtmlAgilityPack" Version="1.13.2" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.5.0" />
   </ItemGroup>
 
   <ItemGroup>
