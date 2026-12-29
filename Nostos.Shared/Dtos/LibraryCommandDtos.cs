@@ -286,7 +286,11 @@ public sealed record LibraryCreateCollectionRequest(
     string ClientId,
     string IdempotencyKey,
     string Name,
-    Guid? ParentId = null
+    Guid? ParentId = null,
+    // APPENDED. A client-made id lets a phone retry a create and get the same
+    // collection back instead of making a duplicate. Null keeps the old
+    // server-generated id.
+    Guid? Id = null
 );
 
 public sealed record LibraryRenameCollectionRequest(

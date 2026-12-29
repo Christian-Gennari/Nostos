@@ -6,7 +6,8 @@ namespace Nostos.Product.BookText;
 public sealed class BookTextSearchService(
     IBookTextIndex index,
     ILibraryService library,
-    BookTextOptions options) : IBookTextSearchService
+    BookTextOptions options,
+    BookTextChapters? chapters = null) : IBookTextSearchService
 {
     public async Task<BookTextSearchResponse> SearchAsync(
         BookTextSearchRequest request,
@@ -139,7 +140,9 @@ public sealed class BookTextSearchService(
                 chunk.Format,
                 chunk.Ordinal,
                 text,
-                chunk.HeadingPath,
+                chapters is null
+                    ? chunk.HeadingPath
+                    : await chapters.HeadingsAsync(chunk.BookId, chunk.HeadingPath, chunk.SourceSegments.FirstOrDefault()?.Locator, ct),
                 chunk.SourceSegments));
 
             totalChars += text.Length;

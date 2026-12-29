@@ -39,15 +39,13 @@ export class ReadAlongBarComponent {
   readonly editions = input<readonly EditionSummaryDto[]>([]);
   /** True while the reader's chrome is put away: the transport fades out with it. */
   readonly resting = input(false);
-  /** True when the open ebook can jump to a matched location or provide an excerpt. */
-  readonly canMatchPlace = input(true);
   /** True when dense sentence highlighting is supported for the open ebook (EPUB or PDF). */
   readonly canSyncText = input(false);
+  /** True when this device can read the ebook aloud with an AI/device voice. */
+  readonly canSwitchToReadAloud = input(false);
 
   readonly editionSelected = output<string>();
-  readonly matchPageToAudio = output<void>();
-  readonly matchAudioToPage = output<void>();
-  readonly prepareSync = output<void>();
+  readonly switchToReadAloud = output<void>();
   readonly returnToAudio = output<void>();
   readonly playFromHere = output<void>();
   readonly openInAudioReader = output<void>();
@@ -61,64 +59,16 @@ export class ReadAlongBarComponent {
   readonly statusLine = computed(() => {
     if (this.controller.reconnecting()) return 'Reconnecting audio…';
     if (this.controller.matching()) return 'Matching place…';
-    const syncProgress = this.controller.syncProgressLabel();
-    if (syncProgress) return syncProgress;
     return this.controller.currentChapter();
   });
 
   readonly hasMultipleEditions = computed(() => this.editions().length > 1);
 
-  readonly syncMenuIcon = computed(() => {
-    const status = this.controller.syncStatus();
-    if (status?.status === 'Ready' || status?.stale) return 'arrows-clockwise';
-    return 'highlighter';
-  });
+  readonly hasAudioSource = computed(
+    () => this.hasMultipleEditions() || this.canSwitchToReadAloud(),
+  );
 
-  readonly syncMenuLabel = computed(() => {
-    const progress = this.controller.syncProgressLabel();
-    if (progress) return progress;
-    const status = this.controller.syncStatus();
-    if (!status) return 'Sync text';
-    if (!status.sttAvailable && status.status === 'NotStarted') return 'Live text sync unavailable';
-    if (status.stale) return 'Re-sync text';
-    if (status.status === 'Ready') return 'Re-sync text';
-    if (status.status === 'Failed') return 'Retry text sync';
-    return 'Sync text';
-  });
-
-  readonly syncMenuHint = computed<string | null>(() => {
-    const status = this.controller.syncStatus();
-    if (this.controller.syncInProgress()) {
-      return 'Highlighting updates as audio is aligned';
-    }
-    if (!status) return 'Highlight sentences and turn pages with audio';
-    if (!status.sttAvailable && status.status === 'NotStarted') {
-      return 'Configure speech-to-text in Settings';
-    }
-    if (status.stale) {
-      return 'Edition files changed since last sync';
-    }
-    if (status.status === 'Ready') {
-      const pct = Math.round(status.coverageRatio * 100);
-      if (status.coverageRatio > 0 && status.coverageRatio < 0.7) {
-        return `Text synced · ${pct}% matched (partial coverage)`;
-      }
-      return pct > 0 ? `Text synced · ${pct}% matched` : 'Text synced';
-    }
-    if (status.status === 'Failed') {
-      return status.errorMessage || 'Previous sync attempt failed';
-    }
-    return 'Highlight sentences and turn pages with audio';
-  });
-
-  readonly syncMenuDisabled = computed(() => {
-    if (this.controller.loading() || this.controller.syncPreparing() || this.controller.syncInProgress()) {
-      return true;
-    }
-    const status = this.controller.syncStatus();
-    if (status && !status.sttAvailable) return true;
-    return false;
-  });
+  readonly hasMenuItems = computed(() => this.canSyncText() || this.hasAudioSource());
 
   editionLabel(edition: EditionSummaryDto): string {
     const parts = [edition.narrator, edition.edition, edition.duration].filter(

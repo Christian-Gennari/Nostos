@@ -1,13 +1,14 @@
+using Microsoft.Extensions.DependencyInjection;
 using Nostos.Backend.Configuration;
 using Nostos.Backend.Services.Ai;
-using Nostos.Product.Services.Ai;
 using Nostos.Product.Http;
+using Nostos.Product.Services.Ai;
 
 namespace Nostos.Backend.Endpoints;
 
 /// <summary>
 /// <c>POST /api/assistant/transcribe</c> — voice capture's server-side seam
-/// (issue #262 §3).
+/// (issue #262 §3), also exposed as <c>POST /mobile/v1/assistant/transcribe</c>.
 ///
 /// The browser uploads audio and receives text; it never holds the provider
 /// credential, so the permanent key cannot leak. Raw audio is streamed straight
@@ -27,53 +28,86 @@ public static class TranscriptionEndpoints
     public static IEndpointRouteBuilder MapTranscriptionEndpoints(this IEndpointRouteBuilder routes)
     {
         var group = routes.MapGroup("/api/assistant");
-        group.MapPost("/transcribe", TranscribeAsync);
+        group.MapPost("/transcribe", async (
+            HttpRequest request,
+            IServiceProvider services,
+            CancellationToken ct) => ToHttpResult(await TranscribeAsync(request, services, ct)));
         return routes;
     }
 
-    private static async Task<IResult> TranscribeAsync(
+    /// <summary>The outcome of one transcription attempt, independent of the HTTP envelope.</summary>
+    public sealed record TranscriptionOutcome(
+        int StatusCode,
+        TranscriptionResponse? Response,
+        string? ErrorCode,
+        string? ErrorMessage)
+    {
+        public bool Succeeded => Response is not null;
+
+        public static TranscriptionOutcome Ok(TranscriptionResponse response) =>
+            new(StatusCodes.Status200OK, response, null, null);
+
+        public static TranscriptionOutcome Failure(int statusCode, string code, string detail) =>
+            new(statusCode, null, code, detail);
+    }
+
+    /// <summary>The web endpoint's Problem Details answer for a transcription outcome.</summary>
+    public static IResult ToHttpResult(TranscriptionOutcome outcome) =>
+        outcome.Succeeded
+            ? Results.Ok(outcome.Response)
+            : ApiErrors.Problem(outcome.StatusCode, outcome.ErrorCode!, outcome.ErrorMessage);
+
+    /// <summary>
+    /// Runs one transcription against the services in <paramref name="services"/>.
+    /// Both the web route and the paired-phone route call this one method; the
+    /// phone route supplies the owner-scoped provider container.
+    /// </summary>
+    public static async Task<TranscriptionOutcome> TranscribeAsync(
         HttpRequest request,
-        ISTtProvider provider,
-        SpeechOptions options,
-        IAiProviderConfigResolver config,
-        IAiAccessPolicy access,
-        IAiUsageAccountingService usage,
+        IServiceProvider services,
         CancellationToken ct)
     {
+        var provider = services.GetRequiredService<ISTtProvider>();
+        var options = services.GetRequiredService<SpeechOptions>();
+        var config = services.GetRequiredService<IAiProviderConfigResolver>();
+        var access = services.GetRequiredService<IAiAccessPolicy>();
+        var usage = services.GetRequiredService<IAiUsageAccountingService>();
+
         if (!await access.IsAllowedAsync(ct))
         {
-            return Failure(
-                SttErrorCodes.AccessDenied,
+            return TranscriptionOutcome.Failure(
                 StatusCodes.Status403Forbidden,
+                SttErrorCodes.AccessDenied,
                 "The host policy does not allow voice transcription for this request.");
         }
 
-        // Availability is derived (enabled && baseUrl && key), exactly like the
-        // assistant's gate: an enabled-but-unconfigured surface is a typed 503,
-        // never a startup failure or a 500. The credential itself is only tested
-        // for presence here.
+        // Availability is derived (enabled && baseUrl && model; a key is
+        // optional for a local server), exactly like the assistant's gate: an
+        // enabled-but-unconfigured surface is a typed 503, never a startup
+        // failure or a 500. A credential is only tested for presence when the
+        // host requires one.
         var effective = await config.GetEffectiveSttAsync(ct);
         if (!effective.Enabled)
         {
-            return Failure(
-                SttErrorCodes.Disabled,
+            return TranscriptionOutcome.Failure(
                 StatusCodes.Status503ServiceUnavailable,
+                SttErrorCodes.Disabled,
                 "Speech-to-text is disabled on this server.");
         }
 
         if (!effective.IsAvailable)
         {
-            return Failure(
-                SttErrorCodes.NotConfigured,
+            return TranscriptionOutcome.Failure(
                 StatusCodes.Status503ServiceUnavailable,
+                SttErrorCodes.NotConfigured,
                 SttException.NotConfigured(effective.ApiKeyEnvironmentVariable).Message);
         }
 
         if (!request.HasFormContentType)
         {
-            return Failure(
-                SttErrorCodes.InvalidRequest,
+            return TranscriptionOutcome.Failure(
                 StatusCodes.Status400BadRequest,
+                SttErrorCodes.InvalidRequest,
                 "Expected a multipart/form-data request with a 'file' part.");
         }
 
@@ -84,26 +118,26 @@ public static class TranscriptionEndpoints
         }
         catch (InvalidDataException)
         {
-            return Failure(
-                SttErrorCodes.InvalidRequest,
+            return TranscriptionOutcome.Failure(
                 StatusCodes.Status400BadRequest,
+                SttErrorCodes.InvalidRequest,
                 "The multipart form could not be read.");
         }
 
         var file = form.Files.GetFile("file");
         if (file is null || file.Length == 0)
         {
-            return Failure(
-                SttErrorCodes.InvalidRequest,
+            return TranscriptionOutcome.Failure(
                 StatusCodes.Status400BadRequest,
+                SttErrorCodes.InvalidRequest,
                 "A non-empty 'file' part is required.");
         }
 
         if (options.MaxUploadBytes > 0 && file.Length > options.MaxUploadBytes)
         {
-            return Failure(
-                SttErrorCodes.TooLarge,
+            return TranscriptionOutcome.Failure(
                 StatusCodes.Status413PayloadTooLarge,
+                SttErrorCodes.TooLarge,
                 $"The audio upload exceeds the {options.MaxUploadBytes} byte limit.");
         }
 
@@ -117,7 +151,7 @@ public static class TranscriptionEndpoints
         }
         catch (AiUsageException ex)
         {
-            return Failure(ex.Code, ex.StatusCode, ex.Message);
+            return TranscriptionOutcome.Failure(ex.StatusCode, ex.Code, ex.Message);
         }
 
         SttResult result;
@@ -148,7 +182,7 @@ public static class TranscriptionEndpoints
                 usageLease,
                 new TranscriptionUsage(1, null, "ProviderError"),
                 CancellationToken.None);
-            return Failure(ex.Code, StatusFor(ex.Code), ex.Message);
+            return TranscriptionOutcome.Failure(StatusFor(ex.Code), ex.Code, ex.Message);
         }
         catch
         {
@@ -170,9 +204,9 @@ public static class TranscriptionEndpoints
                 usageLease,
                 new TranscriptionUsage(1, result.DurationSeconds, "TooLong"),
                 CancellationToken.None);
-            return Failure(
-                SttErrorCodes.TooLong,
+            return TranscriptionOutcome.Failure(
                 StatusCodes.Status422UnprocessableEntity,
+                SttErrorCodes.TooLong,
                 $"The audio is {result.DurationSeconds:0.#}s, above the {options.MaxDurationSeconds:0.#}s limit.");
         }
 
@@ -181,7 +215,7 @@ public static class TranscriptionEndpoints
             new TranscriptionUsage(1, result.DurationSeconds, "Completed"),
             CancellationToken.None);
 
-        return Results.Ok(new TranscriptionResponse(
+        return TranscriptionOutcome.Ok(new TranscriptionResponse(
             result.Text,
             result.Language,
             result.DurationSeconds));
@@ -204,9 +238,6 @@ public static class TranscriptionEndpoints
         SttErrorCodes.InvalidRequest => StatusCodes.Status400BadRequest,
         _ => StatusCodes.Status502BadGateway,
     };
-
-    private static IResult Failure(string code, int statusCode, string detail) =>
-        ApiErrors.Problem(statusCode, code, detail);
 
     /// <summary>The JSON body returned on success.</summary>
     public sealed record TranscriptionResponse(

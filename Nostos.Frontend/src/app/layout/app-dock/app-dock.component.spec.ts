@@ -99,18 +99,44 @@ describe('AppDockComponent', () => {
     return fixture;
   }
 
-  it('keeps the three primary destinations in both layouts', () => {
+  it('puts Books first, then the other primary destinations in both layouts', () => {
     const labels = (fixture: ComponentFixture<AppDockComponent>) =>
       Array.from<Element>(
         fixture.nativeElement.querySelectorAll('.dock-item .label'),
       ).map((label) => label.textContent?.trim());
 
-    expect(labels(render(1280))).toEqual(
-      expect.arrayContaining(['Library', 'Brain', 'Studio']),
-    );
-    expect(labels(render(390))).toEqual(
-      expect.arrayContaining(['Library', 'Brain', 'Studio']),
-    );
+    const wide = labels(render(1280));
+    expect(wide.slice(0, 3)).toEqual(['Books', 'Brain', 'Studio']);
+    const narrow = labels(render(390));
+    expect(narrow).toEqual(['Books', 'Brain', 'Studio', 'You']);
+  });
+
+  it('marks Books active on both /home and /library, and pops back to /home when re-clicked on /library', async () => {
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/home');
+    const fixture = render(1280);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const activeTitles = () =>
+      Array.from<HTMLElement>(fixture.nativeElement.querySelectorAll('.dock-item.active')).map(
+        (item) => item.getAttribute('title'),
+      );
+    expect(activeTitles()).toEqual(['Books']);
+
+    await router.navigateByUrl('/library');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(activeTitles()).toEqual(['Books']);
+
+    const booksItem = fixture.nativeElement.querySelector(
+      'a.dock-item[title="Books"]',
+    ) as HTMLAnchorElement;
+    booksItem.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(router.url).toBe('/home');
+    expect(activeTitles()).toEqual(['Books']);
   });
 
   it('replaces Feedback and Settings with one account avatar on a wide Cloud shell', async () => {
@@ -290,7 +316,7 @@ describe('AppDockComponent', () => {
     const labels = Array.from<Element>(
       fixture.nativeElement.querySelectorAll('.dock-item .label'),
     ).map((label) => label.textContent?.trim());
-    expect(labels).toEqual(['Library', 'Brain', 'Studio', 'Settings']);
+    expect(labels).toEqual(['Books', 'Brain', 'Studio', 'Settings']);
     const utilities = fixture.nativeElement.querySelectorAll('.dock-item-utility');
     expect(utilities.length).toBe(1);
     expect(utilities[0].getAttribute('title')).toBe('Settings');
@@ -335,7 +361,7 @@ describe('AppDockComponent', () => {
                 ? 'Account'
                 : el.querySelector('.label')?.textContent?.trim(),
         );
-      expect(order).toEqual(['Library', 'Brain', 'Studio', '|', 'Ask', '|', 'Account']);
+      expect(order).toEqual(['Books', 'Brain', 'Studio', '|', 'Ask', '|', 'Account']);
     });
 
     it('takes the centre slot of the phone rail', () => {
@@ -345,7 +371,7 @@ describe('AppDockComponent', () => {
         fixture.nativeElement.querySelectorAll('.dock-item .label'),
       ).map((label) => label.textContent?.trim());
 
-      expect(labels).toEqual(['Library', 'Brain', 'Ask', 'Studio', 'You']);
+      expect(labels).toEqual(['Books', 'Brain', 'Ask', 'Studio', 'You']);
       const ask = fixture.nativeElement.querySelector(
         '[data-testid="assistant-trigger"]',
       ) as HTMLButtonElement;
@@ -396,10 +422,10 @@ describe('AppDockComponent', () => {
       (fixture.nativeElement.querySelector(`.dock-item[title="${title}"] nostos-icon`) as HTMLElement)
         .innerHTML;
     expect(iconOf('Studio')).toContain(firstPath(NOSTOS_ICONS['pen-nib'].fill));
-    expect(iconOf('Library')).toContain(firstPath(NOSTOS_ICONS.books.regular));
+    expect(iconOf('Books')).toContain(firstPath(NOSTOS_ICONS.books.regular));
   });
 
-  it('puts You, with the avatar, in the fifth slot of a narrow Cloud shell', () => {
+  it('puts You, with the avatar, in the final slot of a narrow Cloud shell with Ask off', () => {
     const fixture = render(390);
 
     expect(fixture.nativeElement.querySelector('[data-testid="dock-more"]')).toBeNull();
@@ -407,7 +433,7 @@ describe('AppDockComponent', () => {
     const labels = Array.from<Element>(
       fixture.nativeElement.querySelectorAll('.dock-item .label'),
     ).map((label) => label.textContent?.trim());
-    expect(labels).toEqual(['Library', 'Brain', 'Studio', 'You']);
+    expect(labels).toEqual(['Books', 'Brain', 'Studio', 'You']);
     const you = fixture.nativeElement.querySelector('[data-testid="dock-account"]') as HTMLButtonElement;
     expect(you.tagName).toBe('BUTTON');
     expect(you.classList).toContain('dock-item');
@@ -444,7 +470,7 @@ describe('AppDockComponent', () => {
     const labels = Array.from<Element>(
       fixture.nativeElement.querySelectorAll('.dock-item .label'),
     ).map((label) => label.textContent?.trim());
-    expect(labels).toEqual(['Library', 'Brain', 'Studio', 'More']);
+    expect(labels).toEqual(['Books', 'Brain', 'Studio', 'More']);
   });
 
   it('opens and closes the More menu from the dock trigger', () => {
@@ -484,12 +510,12 @@ describe('AppDockComponent', () => {
       Array.from<Element>(fixture.nativeElement.querySelectorAll('.dock-item .label')).map(
         (label) => label.textContent?.trim(),
       );
-    expect(labels()).toEqual(['Library', 'Brain', 'Studio', 'More']);
+    expect(labels()).toEqual(['Books', 'Brain', 'Studio', 'More']);
 
     pending.next(selfHostedCapabilities);
     fixture.detectChanges();
 
-    expect(labels()).toEqual(['Library', 'Brain', 'Studio', 'More']);
+    expect(labels()).toEqual(['Books', 'Brain', 'Studio', 'More']);
     expect(fixture.nativeElement.querySelector('[data-testid="dock-more"]')).toBeTruthy();
   });
 
@@ -507,7 +533,7 @@ describe('AppDockComponent', () => {
     pending.next(cloudCapabilities);
     fixture.detectChanges();
 
-    expect(labels()).toEqual(['Library', 'Brain', 'Studio', 'You']);
+    expect(labels()).toEqual(['Books', 'Brain', 'Studio', 'You']);
   });
 
   it('closes the More menu when the viewport crosses to the wide shell', () => {

@@ -1,3 +1,4 @@
+using Nostos.Backend.Services.Notes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Nostos.Product.Alignment;
@@ -23,6 +24,8 @@ internal static class NostosBookTextAndAlignmentServices
         services.TryAddSingleton<IEmbeddingProvider, NoOpEmbeddingProvider>();
         services.TryAddScoped<IBookTextEmbeddingIndex, NoOpBookTextEmbeddingIndex>();
         services.AddScoped<BookTextEmbeddingEngine>();
+        services.TryAddSingleton<EpubChapterCache>();
+        services.AddScoped<BookTextChapters>();
         services.AddScoped<IBookTextSearchService, BookTextSearchService>();
         services.AddScoped<IBookTextQuoteFinder, BookTextQuoteFinder>();
         services.TryAddScoped<IBookPassageAnchors, BookPassageAnchors>();

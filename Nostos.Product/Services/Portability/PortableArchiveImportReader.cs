@@ -366,7 +366,12 @@ internal sealed class PortableArchiveImportReader(
         PortableLibraryData data,
         IReadOnlyList<PortablePreparedMedia> stagedMedia,
         CancellationToken ct) =>
-        PortableLibraryDatabaseMaterializer.ApplyRelationalDataAsync(_db, data, stagedMedia, ct);
+        PortableLibraryDatabaseMaterializer.ApplyRelationalDataAsync(
+            _db,
+            data,
+            stagedMedia,
+            ct,
+            _timeProvider.GetUtcNow().UtcDateTime);
 
     private async Task CleanupImportedMediaAsync(IEnumerable<Guid> bookIds)
     {

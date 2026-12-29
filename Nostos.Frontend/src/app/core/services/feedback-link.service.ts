@@ -24,6 +24,9 @@ export type FeedbackOrigin =
  */
 export function feedbackOriginForUrl(url: string): FeedbackOrigin | null {
   const path = (url ?? '').split(/[?#]/, 1)[0];
+  // Home is the reading room: keep the feedback site's existing 'library'
+  // origin vocabulary rather than sending an origin it does not know.
+  if (path === '/home') return 'library';
   if (path === '/library' || path.startsWith('/library/')) return 'library';
   if (path.startsWith('/read/')) return 'reader';
   if (path === '/brain' || path.startsWith('/brain/')) return 'brain';

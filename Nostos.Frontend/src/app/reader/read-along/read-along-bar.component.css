@@ -126,17 +126,73 @@
   flex-shrink: 0;
 }
 
+/* The detached / resume prompt is one slim capsule: a tinted primary segment
+   and a quiet secondary segment share a single hairline edge. It reads as a
+   lighter signpost than the filled play button in the transport below, not a
+   second row of nested pills. */
 .read-along-follow-pill {
   pointer-events: auto;
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.3rem;
+  display: inline-flex;
+  align-items: stretch;
+  max-width: 100%;
+  overflow: hidden;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-pill);
   background: var(--bg-surface);
   color: var(--color-text-main);
   box-shadow: var(--shadow-sm);
+}
+
+.read-along-capsule-action,
+.read-along-capsule-dismiss {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  height: 34px;
+  padding: 0 0.72rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
+  font-weight: var(--fw-medium);
+  line-height: 1;
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.read-along-capsule-action.is-primary {
+  background: var(--bg-surface-alt);
+  color: var(--color-text-main);
+}
+
+.read-along-capsule-action:hover:not(:disabled),
+.read-along-capsule-dismiss:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--color-text-main);
+}
+
+.read-along-capsule-action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.read-along-capsule-action:focus-visible,
+.read-along-capsule-dismiss:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.read-along-capsule-dismiss {
+  width: 34px;
+  padding: 0;
+  color: var(--color-text-light);
 }
 
 .read-along-notice {
@@ -161,6 +217,23 @@
   }
 }
 
+@media (max-width: 560px), (pointer: coarse) {
+  .read-along-capsule-action,
+  .read-along-capsule-dismiss {
+    height: 38px;
+    font-size: 0.8rem;
+  }
+
+  .read-along-capsule-action {
+    padding: 0 0.8rem;
+  }
+
+  .read-along-capsule-dismiss {
+    width: 38px;
+    padding: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .read-along-bar,
   .read-along-bar.is-resting {
@@ -171,6 +244,11 @@
   .read-along-toggle:hover {
     transition: none;
     transform: none;
+  }
+
+  .read-along-capsule-action,
+  .read-along-capsule-dismiss {
+    transition: none;
   }
 }
 

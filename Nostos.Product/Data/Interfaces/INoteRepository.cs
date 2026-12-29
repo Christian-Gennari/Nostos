@@ -133,6 +133,21 @@ public interface INoteRepository
     Task<int> CountAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Counts notes that can be resurfaced: a normal note with a quote, on an
+    /// existing book, made before <paramref name="beforeUtc"/>.
+    /// </summary>
+    Task<int> CountResurfacedAsync(DateTime beforeUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// One resurfaceable note by its position in Id order, with its book
+    /// headline. The caller computes the index from the count.
+    /// </summary>
+    Task<NoteModel?> GetResurfacedAsync(
+        DateTime beforeUtc,
+        int index,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Bounded structural note counts by book for whole-knowledge overview.
     /// </summary>
     Task<IReadOnlyList<NoteBookCount>> GetBookCountsAsync(int limit, CancellationToken cancellationToken = default);

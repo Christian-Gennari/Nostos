@@ -44,6 +44,7 @@ public static class BookAssetFormats
             ".png",
             ".jpg",
             ".jpeg",
+            ".webp",
         };
 
     private static readonly IReadOnlyDictionary<string, string> MimeToExtension =
@@ -93,7 +94,9 @@ public static class BookAssetFormats
         return (extension == ".png"
                 && string.Equals(mediaType, "image/png", StringComparison.OrdinalIgnoreCase))
             || (extension is ".jpg" or ".jpeg"
-                && string.Equals(mediaType, "image/jpeg", StringComparison.OrdinalIgnoreCase));
+                && string.Equals(mediaType, "image/jpeg", StringComparison.OrdinalIgnoreCase))
+            || (extension == ".webp"
+                && string.Equals(mediaType, "image/webp", StringComparison.OrdinalIgnoreCase));
     }
 
     private static string NormalizeContentType(string? contentType)

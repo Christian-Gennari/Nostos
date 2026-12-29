@@ -1,3 +1,4 @@
+using System.Text;
 using Nostos.Backend.Data.Interfaces;
 using Nostos.Backend.Data.Models;
 using Nostos.Backend.Mapping;
@@ -85,6 +86,37 @@ public sealed class NoteReadService
 
     public Task<NoteSummaryDto> GetSummaryAsync(CancellationToken ct = default) =>
         _notes.GetSummaryAsync(ct);
+
+    /// <summary>
+    /// One earlier highlight chosen by the client's calendar day. The day alone
+    /// seeds the choice, so the same library and day always answer the same note.
+    /// </summary>
+    public async Task<NoteDto?> GetResurfacedAsync(
+        DateTime beforeUtc,
+        string day,
+        CancellationToken ct = default)
+    {
+        var count = await _notes.CountResurfacedAsync(beforeUtc, ct);
+        if (count == 0)
+            return null;
+
+        var index = (int)(StableDayHash(day) % (uint)count);
+        var note = await _notes.GetResurfacedAsync(beforeUtc, index, ct);
+        return note?.ToDto();
+    }
+
+    // FNV-1a: string.GetHashCode is randomised per process, so a highlight would
+    // change after a restart.
+    private static uint StableDayHash(string day)
+    {
+        var hash = 2166136261u;
+        foreach (var value in Encoding.UTF8.GetBytes(day))
+        {
+            hash ^= value;
+            hash *= 16777619u;
+        }
+        return hash;
+    }
 
     public async Task<PassageDto?> GetPassageAsync(Guid noteId, CancellationToken ct = default)
     {

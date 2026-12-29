@@ -15,7 +15,7 @@ namespace Nostos.Backend.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.15");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
             modelBuilder.Entity("Nostos.Backend.Data.Models.AiProviderSettingsModel", b =>
                 {
@@ -868,6 +868,52 @@ namespace Nostos.Backend.Migrations
                     b.ToTable("Collections");
                 });
 
+            modelBuilder.Entity("Nostos.Backend.Data.Models.DiscoverSettingsModel", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("DismissedKeysJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32000)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("[]");
+
+                    b.Property<string>("ExcludedCollectionIdsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(8000)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("[]");
+
+                    b.Property<bool>("IncludeAudio")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IncludeShelves")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("InstantOnly")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("UseLibrary")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("UseNotes")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("DiscoverSettings", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DiscoverSettings_SingletonId", "\"Id\" = 1");
+                        });
+                });
+
             modelBuilder.Entity("Nostos.Backend.Data.Models.ExternalMediaLinkModel", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1570,6 +1616,9 @@ namespace Nostos.Backend.Migrations
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("AddedAt")
                         .HasColumnType("TEXT");
 
                     b.Property<bool>("AnchorVerified")
@@ -2308,6 +2357,15 @@ namespace Nostos.Backend.Migrations
 
                             b1.Property<double?>("PlaybackRate")
                                 .HasColumnType("REAL");
+
+                            b1.Property<string>("PreJumpLocation")
+                                .HasColumnType("TEXT");
+
+                            b1.Property<int?>("PreJumpPercent")
+                                .HasColumnType("INTEGER");
+
+                            b1.Property<DateTime?>("PreJumpRecordedAt")
+                                .HasColumnType("TEXT");
 
                             b1.Property<int>("ProgressPercent")
                                 .HasColumnType("INTEGER");

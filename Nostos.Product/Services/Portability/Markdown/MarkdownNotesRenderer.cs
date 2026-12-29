@@ -269,6 +269,24 @@ public static partial class MarkdownNotesRenderer
         return new((string?)null);
     }
 
+    /// <summary>
+    /// The place a footnote may name: the Studio's rule (<c>citationLocator</c>,
+    /// issues #1109 and #1382). A page of a PDF or a time in a recording when
+    /// verified, and a page of a paper book as the reader typed it. Every other
+    /// place <see cref="Locate"/> can say helps the reader find a note again, but
+    /// tells a reader of the essay nothing about the book.
+    /// </summary>
+    public static MarkdownLocation LocateForCitation(MarkdownNote note)
+    {
+        var (kind, value, verified) = Anchor(note);
+        return kind switch
+        {
+            "pdf_page" or "audio_timestamp" when verified => Locate(note),
+            "physical_page" when PositivePage(value) is { } page => new($"Page {page}"),
+            _ => new((string?)null),
+        };
+    }
+
     // "location" + "5-7" → "Location 5–7"; "page" + "12" → "Page 12".
     private static string? ImportedPosition(string type, string value)
     {

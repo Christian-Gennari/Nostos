@@ -172,13 +172,9 @@ public static class TopicsEndpoints
                     dto.KindId,
                     TopicKindSources.Reader,
                     ct);
-                return outcome.Status switch
-                {
-                    SetTopicsKindStatus.Success => Results.Ok(outcome.Result),
-                    SetTopicsKindStatus.KindNotFound or SetTopicsKindStatus.TopicNotFound =>
-                        ApiErrors.Error(outcome.ErrorMessage!, StatusCodes.Status404NotFound),
-                    _ => ApiErrors.Error(outcome.ErrorMessage!),
-                };
+                if (SetTopicsKindError(outcome) is { } error)
+                    return ApiErrors.Error(error.Message, error.StatusCode);
+                return Results.Ok(outcome.Result);
             }
         );
 
@@ -187,11 +183,8 @@ public static class TopicsEndpoints
             "/{id}",
             async (Guid id, UpdateTopicDto dto, ITopicRepository repo, CancellationToken ct) =>
             {
-                if (string.IsNullOrWhiteSpace(dto.Topic))
-                    return ApiErrors.Error("Topic name cannot be empty.");
-                // The new name is written into the notes' [[ ]] references.
-                if (!TopicReferences.IsValidName(dto.Topic))
-                    return ApiErrors.Error(TopicReferences.InvalidNameMessage);
+                if (RenameValidationError(dto.Topic) is { } validation)
+                    return ApiErrors.Error(validation);
 
                 var topic = await repo.RenameAsync(id, dto.Topic.Trim(), ct);
                 return topic is null
@@ -205,9 +198,8 @@ public static class TopicsEndpoints
             "/{id}/description",
             async (Guid id, UpdateTopicDescriptionDto dto, ITopicRepository repo, CancellationToken ct) =>
             {
-                // The length that counts is what is kept: the trimmed text.
-                if (TopicModel.NormalizeDescription(dto.Description) is { Length: > TopicModel.MaxDescriptionLength })
-                    return ApiErrors.Error($"A topic's description is at most {TopicModel.MaxDescriptionLength} characters.");
+                if (DescriptionValidationError(dto.Description) is { } validation)
+                    return ApiErrors.Error(validation);
 
                 var topic = await repo.SetDescriptionAsync(id, dto.Description, ct);
                 return topic is null
@@ -221,8 +213,8 @@ public static class TopicsEndpoints
             "/{id}/merge",
             async (Guid id, MergeTopicDto dto, ITopicRepository repo, CancellationToken ct) =>
             {
-                if (id == dto.TargetId)
-                    return ApiErrors.Error("A topic cannot be merged into itself.");
+                if (MergeValidationError(id, dto.TargetId) is { } validation)
+                    return ApiErrors.Error(validation);
 
                 var topic = await repo.MergeAsync(id, dto.TargetId, ct);
                 return topic is null
@@ -259,6 +251,38 @@ public static class TopicsEndpoints
             : result.ErrorCode == NoteErrorCodes.NoteNotFound
                 ? ApiErrors.Error(result.ErrorMessage!, StatusCodes.Status404NotFound)
                 : ApiErrors.Error(result.ErrorMessage!);
+
+    /// <summary>Why a topic rename is refused, in the reader's words, or null when valid.</summary>
+    internal static string? RenameValidationError(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return "Topic name cannot be empty.";
+        // The new name is written into the notes' [[ ]] references.
+        if (!TopicReferences.IsValidName(name))
+            return TopicReferences.InvalidNameMessage;
+        return null;
+    }
+
+    /// <summary>Why a topic description is refused, in the reader's words, or null when valid.</summary>
+    internal static string? DescriptionValidationError(string? description) =>
+        // The length that counts is what is kept: the trimmed text.
+        TopicModel.NormalizeDescription(description) is { Length: > TopicModel.MaxDescriptionLength }
+            ? $"A topic's description is at most {TopicModel.MaxDescriptionLength} characters."
+            : null;
+
+    /// <summary>Why a topic merge is refused up front, or null when valid.</summary>
+    internal static string? MergeValidationError(Guid id, Guid targetId) =>
+        id == targetId ? "A topic cannot be merged into itself." : null;
+
+    /// <summary>The HTTP status and message of a failed kind assignment, or null on success.</summary>
+    internal static (int StatusCode, string Message)? SetTopicsKindError(SetTopicsKindOutcome outcome) =>
+        outcome.Status switch
+        {
+            SetTopicsKindStatus.Success => null,
+            SetTopicsKindStatus.KindNotFound or SetTopicsKindStatus.TopicNotFound =>
+                (StatusCodes.Status404NotFound, outcome.ErrorMessage!),
+            _ => (StatusCodes.Status400BadRequest, outcome.ErrorMessage!),
+        };
 
     /// <summary>
     /// Deletes a topic and its note links, and turns its references in the

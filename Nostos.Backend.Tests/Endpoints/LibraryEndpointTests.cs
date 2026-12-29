@@ -474,13 +474,57 @@ public sealed class LibraryEndpointTests : IClassFixture<LibraryEndpointFactory>
         var finished = (await Client.GetFromJsonAsync<BookDto>($"/api/books/{book.Id}"))!;
         finished.ProgressPercent.Should().Be(100);
         finished.FinishedAt.Should().NotBeNull();
+        var originalFinishedAt = finished.FinishedAt;
 
-        var backTo50 = await Client.PutAsJsonAsync($"/api/books/{book.Id}/progress", new { location = "epub.cfi", percentage = 50 });
+        // Ordinary progress saves never clear FinishedAt: paging back only moves
+        // the saved place, so a re-reader keeps the original finish date.
+        var backTo50 = await Client.PutAsJsonAsync($"/api/books/{book.Id}/progress", new { location = "epub.cfi-50", percentage = 50 });
         backTo50.StatusCode.Should().Be(HttpStatusCode.OK);
 
         var resumed = (await Client.GetFromJsonAsync<BookDto>($"/api/books/{book.Id}"))!;
         resumed.ProgressPercent.Should().Be(50);
-        resumed.FinishedAt.Should().BeNull("progress below 100 must clear the finished state");
+        resumed.LastLocation.Should().Be("epub.cfi-50");
+        resumed.FinishedAt.Should().Be(originalFinishedAt,
+            "an ordinary progress save below 100 must preserve FinishedAt");
+
+        // Only the explicit "Read again" signal clears FinishedAt.
+        var readAgain = await Client.PutAsJsonAsync($"/api/books/{book.Id}/progress",
+            new { location = "epub.cfi-again", percentage = 26, reopen = true });
+        readAgain.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var reopened = (await Client.GetFromJsonAsync<BookDto>($"/api/books/{book.Id}"))!;
+        reopened.ProgressPercent.Should().Be(26);
+        reopened.LastLocation.Should().Be("epub.cfi-again");
+        reopened.FinishedAt.Should().BeNull("explicit reopen clears the finished state");
+    }
+
+    [Fact]
+    public async Task Progress_update_below_100_on_a_finished_book_preserves_finished_at()
+    {
+        var created = await Client.PostAsJsonAsync("/api/books", new
+        {
+            type = "physical",
+            title = $"KeepFinished {Guid.NewGuid():N}",
+        });
+        var book = (await created.Content.ReadFromJsonAsync<BookDto>())!;
+
+        var at100 = await Client.PutAsJsonAsync($"/api/books/{book.Id}/progress",
+            new { location = "epub.cfi-end", percentage = 100 });
+        at100.StatusCode.Should().Be(HttpStatusCode.OK);
+        var finished = (await Client.GetFromJsonAsync<BookDto>($"/api/books/{book.Id}"))!;
+        var originalFinishedAt = finished.FinishedAt;
+        originalFinishedAt.Should().NotBeNull();
+
+        var save = await Client.PutAsJsonAsync($"/api/books/{book.Id}/progress",
+            new { location = "epub.cfi-26", percentage = 26 });
+        save.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var after = (await Client.GetFromJsonAsync<BookDto>($"/api/books/{book.Id}"))!;
+        after.ProgressPercent.Should().Be(26);
+        after.LastLocation.Should().Be("epub.cfi-26");
+        after.LastReadAt.Should().NotBeNull();
+        after.FinishedAt.Should().Be(originalFinishedAt,
+            "an ordinary progress save never clears FinishedAt");
     }
 
     [Fact]
@@ -561,6 +605,102 @@ public sealed class LibraryEndpointTests : IClassFixture<LibraryEndpointFactory>
 
         var second = await Client.PostAsync($"/api/books/{book.Id}/progress/reset", null);
         second.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Progress_jump_records_pre_jump_and_restore_endpoint_restores_it()
+    {
+        var created = await Client.PostAsJsonAsync("/api/books", new
+        {
+            type = "ebook",
+            title = $"PreJump Restore {Guid.NewGuid():N}",
+        });
+        var book = (await created.Content.ReadFromJsonAsync<BookDto>())!;
+
+        (await Client.PutAsJsonAsync($"/api/books/{book.Id}/progress",
+            new { location = "loc-56", percentage = 56 })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await Client.PutAsJsonAsync($"/api/books/{book.Id}/progress",
+            new { location = "loc-12", percentage = 12 })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var jumped = (await Client.GetFromJsonAsync<BookDto>($"/api/books/{book.Id}"))!;
+        jumped.ProgressPercent.Should().Be(12);
+        jumped.PreJumpLocation.Should().Be("loc-56");
+        jumped.PreJumpPercent.Should().Be(56);
+        jumped.PreJumpRecordedAt.Should().NotBeNull();
+
+        var restore = await Client.PostAsync($"/api/books/{book.Id}/progress/restore-pre-jump", null);
+        restore.StatusCode.Should().Be(HttpStatusCode.OK);
+        var restored = (await restore.Content.ReadFromJsonAsync<BookDto>())!;
+        restored.ProgressPercent.Should().Be(56);
+        restored.LastLocation.Should().Be("loc-56");
+        restored.PreJumpLocation.Should().BeNull();
+        restored.PreJumpPercent.Should().BeNull();
+        restored.PreJumpRecordedAt.Should().BeNull();
+
+        var again = await Client.PostAsync($"/api/books/{book.Id}/progress/restore-pre-jump", null);
+        again.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Progress_jump_to_finished_is_undone_by_restore_endpoint()
+    {
+        var created = await Client.PostAsJsonAsync("/api/books", new
+        {
+            type = "ebook",
+            title = $"PreJump Finish {Guid.NewGuid():N}",
+        });
+        var book = (await created.Content.ReadFromJsonAsync<BookDto>())!;
+
+        await Client.PutAsJsonAsync($"/api/books/{book.Id}/progress",
+            new { location = "loc-56", percentage = 56 });
+        await Client.PutAsJsonAsync($"/api/books/{book.Id}/progress",
+            new { location = "end", percentage = 100 });
+
+        var restore = await Client.PostAsync($"/api/books/{book.Id}/progress/restore-pre-jump", null);
+        restore.StatusCode.Should().Be(HttpStatusCode.OK);
+        var restored = (await restore.Content.ReadFromJsonAsync<BookDto>())!;
+        restored.ProgressPercent.Should().Be(56);
+        restored.LastLocation.Should().Be("loc-56");
+        restored.FinishedAt.Should().BeNull();
+        restored.PreJumpPercent.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Dismiss_pre_jump_endpoint_clears_the_banner_without_moving_progress()
+    {
+        var created = await Client.PostAsJsonAsync("/api/books", new
+        {
+            type = "ebook",
+            title = $"PreJump Dismiss {Guid.NewGuid():N}",
+        });
+        var book = (await created.Content.ReadFromJsonAsync<BookDto>())!;
+
+        await Client.PutAsJsonAsync($"/api/books/{book.Id}/progress",
+            new { location = "loc-56", percentage = 56 });
+        await Client.PutAsJsonAsync($"/api/books/{book.Id}/progress",
+            new { location = "loc-12", percentage = 12 });
+
+        var dismiss = await Client.PostAsync($"/api/books/{book.Id}/progress/dismiss-pre-jump", null);
+        dismiss.StatusCode.Should().Be(HttpStatusCode.OK);
+        var dismissed = (await dismiss.Content.ReadFromJsonAsync<BookDto>())!;
+        dismissed.ProgressPercent.Should().Be(12);
+        dismissed.LastLocation.Should().Be("loc-12");
+        dismissed.PreJumpLocation.Should().BeNull();
+        dismissed.PreJumpPercent.Should().BeNull();
+        dismissed.PreJumpRecordedAt.Should().BeNull();
+
+        var again = await Client.PostAsync($"/api/books/{book.Id}/progress/dismiss-pre-jump", null);
+        again.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Pre_jump_endpoints_return_404_for_a_missing_book()
+    {
+        var restore = await Client.PostAsync($"/api/books/{Guid.NewGuid()}/progress/restore-pre-jump", null);
+        restore.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        var dismiss = await Client.PostAsync($"/api/books/{Guid.NewGuid()}/progress/dismiss-pre-jump", null);
+        dismiss.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     // ------------------------------------------------------------------

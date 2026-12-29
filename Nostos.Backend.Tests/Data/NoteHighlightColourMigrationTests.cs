@@ -66,6 +66,7 @@ public sealed class NoteHighlightColourMigrationTests : IDisposable
             await LaterBookColumns.RestoreCoverVersionAsync(db);
             await LaterBookColumns.RestoreBookValuesAsync(db);
             await LaterBookColumns.RestorePlaybackRateAsync(db);
+            await LaterBookColumns.RestorePreJumpColumnsAsync(db);
             await LaterBookColumns.DropLegacyFavouriteAsync(db);
             var work = new WorkModel
             {
@@ -117,6 +118,7 @@ public sealed class NoteHighlightColourMigrationTests : IDisposable
             // The current model also reads the later passage columns.
             await LaterBookColumns.RestorePassageColumnsAsync(db);
             await LaterBookColumns.RestoreNoteUpdatedAtAsync(db);
+            await LaterBookColumns.RestoreNoteAddedAtAsync(db);
         }
 
         await using (var db = new NostosDbContext(options))

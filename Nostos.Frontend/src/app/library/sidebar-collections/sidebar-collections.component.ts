@@ -36,7 +36,10 @@ import { NostosIconComponent } from '../../ui/icon/nostos-icon.component';
 import { ReadingListService } from '../../core/services/reading-list.service';
 import { READING_STATUS_LABEL, TO_READ_LABEL } from '../../core/reading-status';
 import { LibraryChangesService } from '../../core/services/library-changes.service';
-import { RouterLink } from '@angular/router';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive } from '@angular/router';
+import { filter } from 'rxjs';
+import { isHomeUrl } from '../../core/services/navigation-history.service';
+import { BooksSidebarBridgeService } from '../books-sidebar-bridge.service';
 import { InputDirective } from '../../ui/form-control/form-control.directive';
 import { IconButtonComponent } from '../../ui/icon-button/icon-button.component';
 import { BrandLockupComponent } from '../../ui/brand-lockup/brand-lockup.component';
@@ -46,10 +49,11 @@ import { BOOKS_DRAG_TYPE } from '../library-drag';
 @Component({
   standalone: true,
   selector: 'app-sidebar-collections',
-  imports: [InputDirective, IconButtonComponent, 
+  imports: [InputDirective, IconButtonComponent,
     CommonModule,
     FormsModule,
     RouterLink,
+    RouterLinkActive,
     NostosIconComponent,
     BrandLockupComponent,
     FlatTreeComponent,
@@ -65,6 +69,8 @@ export class SidebarCollections implements OnInit {
   private booksService = inject(BooksService);
   private preferences = inject(LibraryPreferencesService);
   readonly filters = inject(LibraryFilterService);
+  private readonly router = inject(Router);
+  private readonly bridge = inject(BooksSidebarBridgeService);
   private elementRef = inject(ElementRef);
   private toast = inject(ToastService);
   /** Only its count is shown here; the list itself lives on its own page. */
@@ -75,6 +81,9 @@ export class SidebarCollections implements OnInit {
   protected readonly toReadLabel = TO_READ_LABEL;
   private readonly libraryChanges = inject(LibraryChangesService);
 
+  private readonly currentUrl = signal(this.router.url);
+  readonly isHomeRoute = computed(() => isHomeUrl(this.currentUrl()));
+
   /**
    * A change announced while a collection is being added or renamed inline. The
    * re-read waits until that input is gone, so it never replaces the row being
@@ -83,6 +92,21 @@ export class SidebarCollections implements OnInit {
   private readonly changePending = signal(false);
 
   constructor() {
+    this.router.events
+      .pipe(
+        filter((event): event is NavigationEnd => event instanceof NavigationEnd),
+        takeUntilDestroyed(),
+      )
+      .subscribe((event) => this.currentUrl.set(event.urlAfterRedirects));
+
+    this.bridge.refreshCounts$
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.loadCounts());
+
+    this.bridge.refreshStatusCounts$
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.loadStatusCounts());
+
     this.libraryChanges
       .watch()
       .pipe(takeUntilDestroyed())
@@ -297,25 +321,50 @@ export class SidebarCollections implements OnInit {
   private closeDrawerOnMobile(): void {
     if (isPhoneViewport() && this.expanded()) {
       this.setExpanded(false);
-      // The opener lives in the sibling Library toolbar, not in this drawer.
+      // The opener lives in the sibling page header (Home or Library), not in this drawer.
       (this.elementRef.nativeElement as HTMLElement).parentElement
-        ?.querySelector<HTMLButtonElement>('.toolbar-right .floating-toggle')
+        ?.querySelector<HTMLButtonElement>('.floating-toggle')
         ?.focus();
     }
   }
 
+  onLinkSelected(): void {
+    if (isPhoneViewport() && this.expanded()) {
+      this.setExpanded(false);
+    }
+  }
+
+  private openLibraryIfOnHome(): void {
+    if (this.isHomeRoute()) {
+      void this.router.navigateByUrl('/library');
+    }
+  }
+
   toggleStatus(status: StatusFilter): void {
-    this.filters.toggleStatus(status);
+    if (this.isHomeRoute()) {
+      this.filters.clearAll();
+      this.filters.status.set(status);
+      this.openLibraryIfOnHome();
+    } else {
+      this.filters.toggleStatus(status);
+    }
     this.closeDrawerOnMobile();
   }
 
   toggleFormat(format: FormatFilter): void {
-    this.filters.toggleFormat(format);
+    if (this.isHomeRoute()) {
+      this.filters.clearAll();
+      this.filters.format.set(format);
+      this.openLibraryIfOnHome();
+    } else {
+      this.filters.toggleFormat(format);
+    }
     this.closeDrawerOnMobile();
   }
 
   clearFilters(): void {
     this.filters.clearAll();
+    this.openLibraryIfOnHome();
     this.closeDrawerOnMobile();
   }
 
@@ -329,6 +378,13 @@ export class SidebarCollections implements OnInit {
    * the drawer closes, exactly like tapping any other row.
    */
   select(id: string | null): void {
+    if (this.isHomeRoute()) {
+      this.filters.clearAll();
+      this.filters.collectionId.set(id);
+      this.openLibraryIfOnHome();
+      this.closeDrawerOnMobile();
+      return;
+    }
     const alreadyOpenOnPhone =
       id !== null && isPhoneViewport() && this.filters.collectionId() === id;
     if (!alreadyOpenOnPhone) this.filters.toggleCollection(id);

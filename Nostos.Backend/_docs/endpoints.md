@@ -60,7 +60,7 @@ migration and MCP all depend on a policy or service the host supplies.
 | Imports | `/api/imports` | "Imports in progress" feed |
 | Calibre | `/api/calibre` | Read-only Calibre library import and its resumable upload |
 | Library changes | `/api/library/changes` | Change feed that lets every open screen update live |
-| Notes | `/api` | `books/{bookId}/notes` and `notes/{id}`, including passages |
+| Notes | `/api` | `books/{bookId}/notes` and `notes/{id}`, including passages and the daily `/notes/resurfaced` highlight |
 | Note processing | `/api/notes` | Reprocess a note from its raw capture, and restore that capture |
 | Collections | `/api/collections` | Flat list plus rename/move/delete |
 | Reading list | `/api/reading-list` | "Next up" shelf for books not owned yet |
@@ -74,7 +74,7 @@ migration and MCP all depend on a policy or service the host supplies.
 | MCP connected apps | `/api/mcp/apps` | Settings → Connected apps |
 | Carrel | `/carrel/v1`, `/api/carrel` | Device sync protocol and its pairing/management routes |
 | Ruelle | `/ruelle/v1` | E-reader sync protocol: pairing, library, files, topics, annotations and progress |
-| Mobile | `/mobile/v1` | Paired phone sync protocol: capabilities, pairing, account id, library feed (ETag/304) and collections, files, covers, topics, annotations and progress |
+| Mobile | `/mobile/v1` | Paired phone sync protocol: capabilities, pairing, account id, library feed (ETag/304, `added_at`, book-edit fields, audiobook tracks/chapters/duration), collections (read and write), files and audiobook track ranges, covers (read and write), topics and topic kinds (sync and write), annotations (audio clips and paper-page quotes), progress (audiobook position in seconds), book creation, edit and delete, resumable book-file uploads, edition linking, the To read list (ETag/304, link and acquired), Ask Nostos (turn, changesets, voice transcription), read aloud (status, speech), read along (status, prepare, map, delete; host-gated), Writing Studio documents and kept notes (list, read, create, update, move, delete) and ISBN lookup |
 | Managed backups | `/api/managed-backups` | Read-only hosted backup history; `501` without a provider |
 | Portability | `/api/portability` | Portable export, Markdown export and import |
 | Migration | `/api/portability/migration` | Preflight, jobs, resumable transfer, activation and recovery |
@@ -185,6 +185,7 @@ the response fields and retention semantics.
 | Method   | Route                   | Description                           | Dependencies                                                 |
 | -------- | ----------------------- | ------------------------------------- | ------------------------------------------------------------ |
 | `GET`    | `/books/{bookId}/notes` | List notes for a book                 | `INoteRepository`                                            |
+| `GET`    | `/notes/resurfaced`     | One earlier highlight chosen by day   | `INoteService`                                               |
 | `POST`   | `/books/{bookId}/notes` | Create note (+ topic processing)      | `IBookRepository`, `INoteRepository`, `NoteProcessorService` |
 | `PUT`    | `/notes/{id}`           | Update note (+ topic re-processing)   | `INoteRepository`, `NoteProcessorService`                    |
 | `DELETE` | `/notes/{id}`           | Delete note + topic links             | `INoteRepository`                                            |

@@ -45,6 +45,7 @@ const selfHostedCapabilities: DeploymentCapabilities = {
 
 describe('feedbackOriginForUrl', () => {
   it('maps each shell surface to its broad product area', () => {
+    expect(feedbackOriginForUrl('/home')).toBe('library');
     expect(feedbackOriginForUrl('/library')).toBe('library');
     expect(feedbackOriginForUrl('/library/2f4b')).toBe('library');
     expect(feedbackOriginForUrl('/library/2f4b?tab=notes')).toBe('library');

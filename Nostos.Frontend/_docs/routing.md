@@ -4,7 +4,8 @@
 
 | Path             | Component              | Lazy | Notes                                         |
 | ---------------- | ---------------------- | ---- | --------------------------------------------- |
-| `""`             | redirect → `"library"` | —    | Library is the app home                       |
+| `""`             | redirect → `"home"`    | —    | Home is the app's reading room                |
+| `"home"`         | `Home`                 | Yes  | Reading room: current book, open books, kept highlight (inside workspace layout) |
 | `"read/:id"`     | `ReaderShell`          | Yes  | Full-screen reader (outside workspace layout) |
 | `""` (parent)    | `WorkspaceLayout`      | No   | Shell with router-outlet + dock bar           |
 | `"library"`      | `Library`              | Yes  | Book grid / list                              |
@@ -22,7 +23,7 @@
 - `<router-outlet>` for child page views
 - `<app-app-dock>` fixed bottom navigation bar
 
-All workspace routes (`library`, `brain`, `studio`, `library/:id`) render inside this shell. The reader route (`read/:id`) renders **outside** the workspace layout for a distraction-free experience.
+All workspace routes (`home`, `library`, `brain`, `studio`, `library/:id`) render inside this shell. The reader route (`read/:id`) renders **outside** the workspace layout for a distraction-free experience.
 
 ## Scroll Position Restoration
 
@@ -30,7 +31,7 @@ The router is configured with `scrollPositionRestoration: 'enabled'` (via `withR
 
 ## Navigation History (Deep-Link Memory)
 
-`NavigationHistoryService` tracks the last visited URL within each section prefix (`/library`, `/brain`, `/studio`).
+`NavigationHistoryService` tracks the last visited URL within each section prefix (`/home`, `/library`, `/brain`, `/studio`).
 
 The `AppDockComponent` uses this to restore context:
 

@@ -100,6 +100,7 @@ public sealed class SelfHostedHostStateCarryOverTests
             nameof(Nostos.Backend.Data.Models.CarrelSyncStateModel),
             nameof(Nostos.Backend.Data.Models.RuelleBookFileHashModel),
             nameof(Nostos.Backend.Data.Models.RuelleTombstoneModel),
+            nameof(Nostos.Backend.Data.Models.DiscoverSettingsModel),
         ]);
     }
 

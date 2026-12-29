@@ -1,3 +1,4 @@
+using Nostos.Backend.Services.Notes;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nostos.Backend.Integrations.Mcp;
@@ -15,7 +16,7 @@ public sealed class McpChaptersTests
         new("epub_cfi", "epubcfi(/6/2!/4/2/1:0)", true, "epubcfi(/6/2!/4/2,/1:0,/1:1)", HasQuote: true, IsPassage: false);
 
     private readonly CountingStorage _storage = new();
-    private readonly McpChapterCache _cache = new();
+    private readonly EpubChapterCache _cache = new();
 
     private McpChapters Request() => new(_storage, _cache, NullLogger<McpChapters>.Instance);
 

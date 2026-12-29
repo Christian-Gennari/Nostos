@@ -45,4 +45,6 @@ export interface SaveReadingListEntry {
   recommendedBy?: string | null;
   /** Create only: put the new entry at the end of "Next up". */
   readNext?: boolean;
+  /** Create only: link the new entry to this library book and fill missing fields from it. */
+  bookId?: string | null;
 }

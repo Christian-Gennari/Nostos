@@ -12,30 +12,20 @@
       @case ('signed_out') {
         <p class="cloud-entry__eyebrow">Nostos Cloud</p>
         <h1>Come home to your reading.</h1>
-        <p>Sign in or create an account to open your private Nostos library.</p>
-        <app-cloud-sign-in />
+        @if (entry.openedFromApp()) {
+          <p>Sign in to your Nostos Cloud account to pair this phone.</p>
+        } @else {
+          <p>Sign in or create an account to open your private Nostos library.</p>
+        }
+        <app-cloud-sign-in [allowSignUp]="!entry.openedFromApp()" />
       }
 
       @case ('subscription_required') {
-        <p class="cloud-entry__eyebrow">Nostos Cloud</p>
-        <h1>Start your Nostos Cloud library.</h1>
-        @if (entry.selectedOffer(); as offer) {
-          <p>
-            Continue with <strong>{{ offer.planName }}</strong> on {{ offer.billingCadence }} billing.
-          </p>
+        @if (entry.openedFromApp()) {
+          <p class="cloud-entry__eyebrow">Nostos Cloud</p>
+          <h1>An active Nostos Cloud library is needed.</h1>
+          <p>Manage your Nostos Cloud account in a browser outside the app, then check again.</p>
           <div class="cloud-entry__actions">
-            @if (entry.view().onboarding?.canCheckout) {
-              <button
-                appButton
-                variant="primary"
-                type="button"
-                [disabled]="entry.actionPending()"
-                [busy]="entry.actionPending()"
-                (click)="checkout()"
-              >
-                Continue to checkout
-              </button>
-            }
             @if (entry.view().onboarding?.canCheckSubscription) {
               <button
                 appButton
@@ -44,100 +34,51 @@
                 [disabled]="entry.actionPending()"
                 (click)="checkSubscription()"
               >
-                Check subscription
+                Check again
               </button>
             }
-          </div>
-        } @else {
-          <p>Choose a plan on our pricing page to start your Nostos Cloud library.</p>
-          <div class="cloud-entry__actions">
             <a
               appButton
-              variant="primary"
-              href="https://nostos.page/pricing"
-            >
-              View Nostos Cloud plans
-            </a>
-            @if (entry.view().onboarding?.canCheckSubscription) {
-              <button
-                appButton
-                variant="secondary"
-                type="button"
-                [disabled]="entry.actionPending()"
-                (click)="checkSubscription()"
-              >
-                Check subscription
-              </button>
-            }
-          </div>
-        }
-      }
-
-      @case ('payment_recovery') {
-        <p class="cloud-entry__eyebrow">Payment</p>
-        <h1>Update your payment to keep your library.</h1>
-        <p class="cloud-entry__status">
-          <nostos-icon name="warning-circle" [size]="16" />
-          <span>Your library stays available while you recover payment in Paddle.</span>
-        </p>
-        @if (entry.selectedOffer(); as offer) {
-          <p>
-            Current plan: <strong>{{ offer.planName }}</strong> on {{ offer.billingCadence }} billing.
-          </p>
-        }
-        <div class="cloud-entry__actions">
-          @if (entry.view().onboarding?.canManageSubscription) {
-            <button
-              appButton
-              variant="primary"
-              type="button"
-              [disabled]="entry.actionPending()"
-              [busy]="entry.actionPending()"
-              (click)="manageSubscription()"
-            >
-              Update payment
-            </button>
-          }
-          @if (entry.view().onboarding?.canCheckSubscription) {
-            <button
-              appButton
               variant="secondary"
-              type="button"
-              [disabled]="entry.actionPending()"
-              (click)="checkSubscription()"
-            >
-              Check again
-            </button>
-          }
-        </div>
-      }
-
-      @case ('canceled') {
-        <p class="cloud-entry__eyebrow">Access</p>
-        <h1>Your subscription has ended.</h1>
-        <p class="cloud-entry__status">
-          <nostos-icon name="info" [size]="16" />
-          <span>Your library is retained and read-only. Re-subscribe to write and sync again.</span>
-        </p>
-        @if (entry.selectedOffer(); as offer) {
-          <p>
-            Last plan: <strong>{{ offer.planName }}</strong> on {{ offer.billingCadence }} billing.
-          </p>
-        }
-        <div class="cloud-entry__actions">
-          @if (entry.view().onboarding?.canCheckout) {
-            @if (entry.selectedOffer()) {
-              <button
-                appButton
-                variant="primary"
-                type="button"
-                [disabled]="entry.actionPending()"
-                [busy]="entry.actionPending()"
-                (click)="checkout()"
-              >
-                Re-subscribe
-              </button>
-            } @else {
+              [href]="returnToAppUrl"
+              data-testid="cloud-entry-return-app"
+            >{{ returnToAppLabel }}</a>
+          </div>
+        } @else {
+          <p class="cloud-entry__eyebrow">Nostos Cloud</p>
+          <h1>Start your Nostos Cloud library.</h1>
+          @if (entry.selectedOffer(); as offer) {
+            <p>
+              Continue with <strong>{{ offer.planName }}</strong> on {{ offer.billingCadence }} billing.
+            </p>
+            <div class="cloud-entry__actions">
+              @if (entry.view().onboarding?.canCheckout) {
+                <button
+                  appButton
+                  variant="primary"
+                  type="button"
+                  [disabled]="entry.actionPending()"
+                  [busy]="entry.actionPending()"
+                  (click)="checkout()"
+                >
+                  Continue to checkout
+                </button>
+              }
+              @if (entry.view().onboarding?.canCheckSubscription) {
+                <button
+                  appButton
+                  variant="secondary"
+                  type="button"
+                  [disabled]="entry.actionPending()"
+                  (click)="checkSubscription()"
+                >
+                  Check subscription
+                </button>
+              }
+            </div>
+          } @else {
+            <p>Choose a plan on our pricing page to start your Nostos Cloud library.</p>
+            <div class="cloud-entry__actions">
               <a
                 appButton
                 variant="primary"
@@ -145,31 +86,169 @@
               >
                 View Nostos Cloud plans
               </a>
-            }
-          } @else if (entry.view().onboarding?.canManageSubscription) {
-            <button
-              appButton
-              variant="primary"
-              type="button"
-              [disabled]="entry.actionPending()"
-              [busy]="entry.actionPending()"
-              (click)="manageSubscription()"
-            >
-              Re-subscribe
-            </button>
+              @if (entry.view().onboarding?.canCheckSubscription) {
+                <button
+                  appButton
+                  variant="secondary"
+                  type="button"
+                  [disabled]="entry.actionPending()"
+                  (click)="checkSubscription()"
+                >
+                  Check subscription
+                </button>
+              }
+            </div>
           }
-          @if (entry.view().onboarding?.canCheckSubscription) {
-            <button
+        }
+      }
+
+      @case ('payment_recovery') {
+        @if (entry.openedFromApp()) {
+          <p class="cloud-entry__eyebrow">Access</p>
+          <h1>Your Nostos Cloud library needs attention.</h1>
+          <p>Manage your Nostos Cloud account in a browser outside the app, then check again.</p>
+          <div class="cloud-entry__actions">
+            @if (entry.view().onboarding?.canCheckSubscription) {
+              <button
+                appButton
+                variant="secondary"
+                type="button"
+                [disabled]="entry.actionPending()"
+                (click)="checkSubscription()"
+              >
+                Check again
+              </button>
+            }
+            <a
               appButton
               variant="secondary"
-              type="button"
-              [disabled]="entry.actionPending()"
-              (click)="checkSubscription()"
-            >
-              Check again
-            </button>
+              [href]="returnToAppUrl"
+              data-testid="cloud-entry-return-app"
+            >{{ returnToAppLabel }}</a>
+          </div>
+        } @else {
+          <p class="cloud-entry__eyebrow">Payment</p>
+          <h1>Update your payment to keep your library.</h1>
+          <p class="cloud-entry__status">
+            <nostos-icon name="warning-circle" [size]="16" />
+            <span>Your library stays available while you recover payment in Paddle.</span>
+          </p>
+          @if (entry.selectedOffer(); as offer) {
+            <p>
+              Current plan: <strong>{{ offer.planName }}</strong> on {{ offer.billingCadence }} billing.
+            </p>
           }
-        </div>
+          <div class="cloud-entry__actions">
+            @if (entry.view().onboarding?.canManageSubscription) {
+              <button
+                appButton
+                variant="primary"
+                type="button"
+                [disabled]="entry.actionPending()"
+                [busy]="entry.actionPending()"
+                (click)="manageSubscription()"
+              >
+                Update payment
+              </button>
+            }
+            @if (entry.view().onboarding?.canCheckSubscription) {
+              <button
+                appButton
+                variant="secondary"
+                type="button"
+                [disabled]="entry.actionPending()"
+                (click)="checkSubscription()"
+              >
+                Check again
+              </button>
+            }
+          </div>
+        }
+      }
+
+      @case ('canceled') {
+        @if (entry.openedFromApp()) {
+          <p class="cloud-entry__eyebrow">Access</p>
+          <h1>This Nostos Cloud library isn’t active.</h1>
+          <p>Manage your Nostos Cloud account in a browser outside the app, then check again.</p>
+          <div class="cloud-entry__actions">
+            @if (entry.view().onboarding?.canCheckSubscription) {
+              <button
+                appButton
+                variant="secondary"
+                type="button"
+                [disabled]="entry.actionPending()"
+                (click)="checkSubscription()"
+              >
+                Check again
+              </button>
+            }
+            <a
+              appButton
+              variant="secondary"
+              [href]="returnToAppUrl"
+              data-testid="cloud-entry-return-app"
+            >{{ returnToAppLabel }}</a>
+          </div>
+        } @else {
+          <p class="cloud-entry__eyebrow">Access</p>
+          <h1>Your subscription has ended.</h1>
+          <p class="cloud-entry__status">
+            <nostos-icon name="info" [size]="16" />
+            <span>Your library is retained and read-only. Re-subscribe to write and sync again.</span>
+          </p>
+          @if (entry.selectedOffer(); as offer) {
+            <p>
+              Last plan: <strong>{{ offer.planName }}</strong> on {{ offer.billingCadence }} billing.
+            </p>
+          }
+          <div class="cloud-entry__actions">
+            @if (entry.view().onboarding?.canCheckout) {
+              @if (entry.selectedOffer()) {
+                <button
+                  appButton
+                  variant="primary"
+                  type="button"
+                  [disabled]="entry.actionPending()"
+                  [busy]="entry.actionPending()"
+                  (click)="checkout()"
+                >
+                  Re-subscribe
+                </button>
+              } @else {
+                <a
+                  appButton
+                  variant="primary"
+                  href="https://nostos.page/pricing"
+                >
+                  View Nostos Cloud plans
+                </a>
+              }
+            } @else if (entry.view().onboarding?.canManageSubscription) {
+              <button
+                appButton
+                variant="primary"
+                type="button"
+                [disabled]="entry.actionPending()"
+                [busy]="entry.actionPending()"
+                (click)="manageSubscription()"
+              >
+                Re-subscribe
+              </button>
+            }
+            @if (entry.view().onboarding?.canCheckSubscription) {
+              <button
+                appButton
+                variant="secondary"
+                type="button"
+                [disabled]="entry.actionPending()"
+                (click)="checkSubscription()"
+              >
+                Check again
+              </button>
+            }
+          </div>
+        }
       }
 
       @case ('account_deletion') {
@@ -201,16 +280,18 @@
           </p>
         }
 
-        <p>
-          Your subscription will not renew while deletion is pending. Cancel deletion before your paid
-          period ends to keep your subscription; after it ends, cancelling deletion still restores your
-          account and library, but you will need to subscribe again. You can check its status under
-          @if (entry.accountManagementUrl(); as accountUrl) {
-            <a [href]="accountUrl" target="_blank" rel="noopener noreferrer">Account &amp; billing</a>.
-          } @else {
-            Account &amp; billing.
-          }
-        </p>
+        @if (!entry.openedFromApp()) {
+          <p>
+            Your subscription will not renew while deletion is pending. Cancel deletion before your paid
+            period ends to keep your subscription; after it ends, cancelling deletion still restores your
+            account and library, but you will need to subscribe again. You can check its status under
+            @if (entry.accountManagementUrl(); as accountUrl) {
+              <a [href]="accountUrl" target="_blank" rel="noopener noreferrer">Account &amp; billing</a>.
+            } @else {
+              Account &amp; billing.
+            }
+          </p>
+        }
 
         @if (entry.accountDeletionActionError(); as error) {
           <p appNotice tone="danger" role="alert">{{ error }}</p>
@@ -247,38 +328,71 @@
           @if (entry.accountDeletionSessionExpired()) {
             <a appButton variant="ghost" [href]="entry.loginUrl()">Sign in again</a>
           }
+          @if (entry.openedFromApp()) {
+            <a
+              appButton
+              variant="ghost"
+              [href]="returnToAppUrl"
+              data-testid="cloud-entry-return-app"
+            >{{ returnToAppLabel }}</a>
+          }
         </div>
       }
 
       @case ('inactive') {
-        <p class="cloud-entry__eyebrow">Access</p>
-        <h1>Your subscription isn’t active.</h1>
-        <p>Your library is retained. Update your subscription, then ask Nostos to check again.</p>
-        <div class="cloud-entry__actions">
-          @if (entry.view().onboarding?.canManageSubscription) {
-            <button
-              appButton
-              variant="primary"
-              type="button"
-              [disabled]="entry.actionPending()"
-              [busy]="entry.actionPending()"
-              (click)="manageSubscription()"
-            >
-              Manage subscription
-            </button>
-          }
-          @if (entry.view().onboarding?.canCheckSubscription) {
-            <button
+        @if (entry.openedFromApp()) {
+          <p class="cloud-entry__eyebrow">Access</p>
+          <h1>This Nostos Cloud library isn’t active.</h1>
+          <p>Manage your Nostos Cloud account in a browser outside the app, then check again.</p>
+          <div class="cloud-entry__actions">
+            @if (entry.view().onboarding?.canCheckSubscription) {
+              <button
+                appButton
+                variant="secondary"
+                type="button"
+                [disabled]="entry.actionPending()"
+                (click)="checkSubscription()"
+              >
+                Check again
+              </button>
+            }
+            <a
               appButton
               variant="secondary"
-              type="button"
-              [disabled]="entry.actionPending()"
-              (click)="checkSubscription()"
-            >
-              Check again
-            </button>
-          }
-        </div>
+              [href]="returnToAppUrl"
+              data-testid="cloud-entry-return-app"
+            >{{ returnToAppLabel }}</a>
+          </div>
+        } @else {
+          <p class="cloud-entry__eyebrow">Access</p>
+          <h1>Your subscription isn’t active.</h1>
+          <p>Your library is retained. Update your subscription, then ask Nostos to check again.</p>
+          <div class="cloud-entry__actions">
+            @if (entry.view().onboarding?.canManageSubscription) {
+              <button
+                appButton
+                variant="primary"
+                type="button"
+                [disabled]="entry.actionPending()"
+                [busy]="entry.actionPending()"
+                (click)="manageSubscription()"
+              >
+                Manage subscription
+              </button>
+            }
+            @if (entry.view().onboarding?.canCheckSubscription) {
+              <button
+                appButton
+                variant="secondary"
+                type="button"
+                [disabled]="entry.actionPending()"
+                (click)="checkSubscription()"
+              >
+                Check again
+              </button>
+            }
+          </div>
+        }
       }
 
       @case ('provisioning') {

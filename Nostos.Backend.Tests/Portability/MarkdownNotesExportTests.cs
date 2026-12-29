@@ -210,6 +210,34 @@ public sealed class MarkdownNotesExportTests
         epub.Words.Should().Be("Section 4 of the book", "the raw CFI is not printed");
     }
 
+    [Theory]
+    [InlineData("pdf_page", "42", true, "Page 42")]
+    [InlineData("pdf_page", "42", false, null)]
+    [InlineData("physical_page", "17", false, "Page 17")]
+    [InlineData("physical_page", "none", false, null)]
+    [InlineData("audio_timestamp", "3723.4", true, "At 1:02:03")]
+    [InlineData("audio_timestamp", "3723.4", false, null)]
+    [InlineData("external_audio_timestamp", "3723.4", false, null)]
+    [InlineData("epub_cfi", "epubcfi(/6/8!/4/2)", true, null)]
+    [InlineData("koreader_page", "12", false, null)]
+    [InlineData("kindle_location", "5-7", false, null)]
+    [InlineData("kobo_position", "1", false, null)]
+    [InlineData("readwise_page", "88", false, null)]
+    [InlineData("unknown", null, false, null)]
+    public void A_footnote_names_only_a_place_in_the_book_itself(
+        string kind, string? value, bool verified, string? words)
+    {
+        MarkdownNotesRenderer.LocateForCitation(Note(kind: kind, value: value, verified: verified))
+            .Words.Should().Be(words);
+    }
+
+    [Fact]
+    public void A_footnote_reads_the_page_of_a_note_from_before_anchors_were_stored()
+    {
+        MarkdownNotesRenderer.LocateForCitation(Note(cfiRange: """{"pageNumber":42}"""))
+            .Words.Should().Be("Page 42");
+    }
+
     [Fact]
     public void A_citation_becomes_its_words_and_code_stays_as_written()
     {

@@ -138,6 +138,8 @@ public static partial class AssistantCapabilities
     {
         BookTextQuoteFindStatus.Found =>
             "Found. If the user asked to save it, call notes_capture with this quoteRef now. Put only the user's own comment on the quote in content (none is fine), never the start or end words, the page or the request itself.",
+        BookTextQuoteFindStatus.Confirm when result.Candidates[0].EndIsGuess =>
+            "One passage matches, but it does not end with the last word the user gave. Show its last words and ask the user to confirm. Nothing is saved yet. When they confirm, call book_text_find_quote again with the same words and choice 1.",
         BookTextQuoteFindStatus.Confirm =>
             $"One passage matches, but it is long ({result.Candidates[0].WordCount} words). Show its first and last words and ask the user to confirm before saving. Nothing is saved yet. When they confirm, call book_text_find_quote again with the same words and choice 1.",
         BookTextQuoteFindStatus.Choose =>

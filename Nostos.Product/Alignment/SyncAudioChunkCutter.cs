@@ -21,7 +21,7 @@ public interface ISyncAudioChunkCutter
 }
 
 /// <summary>
-/// Extracts up to 180-second 16 kHz mono WAV windows via ffmpeg over seekable
+/// Extracts up to 310-second 16 kHz mono WAV windows via ffmpeg over seekable
 /// loopback HTTP ranges backed exclusively by <see cref="IBookAssetStorage"/>
 /// and <see cref="IBookTrackStorage"/>.
 /// </summary>
@@ -30,15 +30,17 @@ public sealed class FfmpegSyncAudioChunkCutter(
     IBookTrackStorage? trackStorage = null,
     ILogger<FfmpegSyncAudioChunkCutter>? logger = null) : ISyncAudioChunkCutter
 {
-    public const double MaxChunkSeconds = 180;
+    // A 300s owned chunk with 5s of extraction overlap on each side is 310s.
+    public const double MaxChunkSeconds = 310;
     public const int SampleRate = FfmpegAudioClipCutter.SampleRate;
     public const int Channels = FfmpegAudioClipCutter.Channels;
     public const int BitsPerSample = FfmpegAudioClipCutter.BitsPerSample;
 
     private const int BytesPerSecond = SampleRate * Channels * BitsPerSample / 8;
 
-    // 180s * 32,000 B/s = 5.76 MB; keep a tight 6.5 MiB cap.
-    public const int MaxPcmBytes = 6_500_000;
+    // 310s * 32,000 B/s = 9.92 MB; keep a comfortable 10.5 MiB cap, well under
+    // the 25 MB Whisper upload limit.
+    public const int MaxPcmBytes = 10_500_000;
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(120);
     private static readonly TimeSpan ExitGrace = TimeSpan.FromSeconds(3);
 

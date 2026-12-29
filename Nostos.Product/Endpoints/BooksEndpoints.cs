@@ -188,13 +188,13 @@ public static class BooksEndpoints
             }
         );
 
-        // UPDATE progress (canonical service; validated 0..100, FinishedAt
-        // alignment, version bump; not receipt-guarded by design)
+        // UPDATE progress (canonical service; validated 0..100, preserves FinishedAt
+        // unless dto.Reopen is true, version bump; not receipt-guarded by design)
         group.MapPut(
             "/{id}/progress",
             async (Guid id, UpdateProgressDto dto, ILibraryService library, CancellationToken ct) =>
             {
-                var result = await library.UpdateProgressAsync(id, dto.Location, dto.Percentage, dto.PlaybackRate, ct);
+                var result = await library.UpdateProgressAsync(id, dto.Location, dto.Percentage, dto.PlaybackRate, dto.Reopen == true, ct);
                 return LibraryHttpMapper.MapError(result) ?? Results.Ok(result.Data);
             }
         );
@@ -247,6 +247,26 @@ public static class BooksEndpoints
                 // allEditions=true resets every edition of the book (the work),
                 // the book page's "start over" for a book read in several formats.
                 var result = await library.ResetProgressAsync(id, allEditions == true, ct);
+                return LibraryHttpMapper.MapError(result) ?? Results.Ok(result.Data);
+            }
+        );
+
+        // RESTORE the place remembered before a large progress jump.
+        group.MapPost(
+            "/{id}/progress/restore-pre-jump",
+            async (Guid id, ILibraryService library, CancellationToken ct) =>
+            {
+                var result = await library.RestorePreJumpProgressAsync(id, ct);
+                return LibraryHttpMapper.MapError(result) ?? Results.Ok(result.Data);
+            }
+        );
+
+        // DISMISS the remembered pre-jump place without moving progress.
+        group.MapPost(
+            "/{id}/progress/dismiss-pre-jump",
+            async (Guid id, ILibraryService library, CancellationToken ct) =>
+            {
+                var result = await library.DismissPreJumpProgressAsync(id, ct);
                 return LibraryHttpMapper.MapError(result) ?? Results.Ok(result.Data);
             }
         );
@@ -330,22 +350,15 @@ public static class BooksEndpoints
             "/{id}",
             async (Guid id, ILibraryService library, IBookAssetStorage storage, IBookTextLifecycle bookText, IBookSyncArtifactStorage syncArtifacts, HttpContext http, CancellationToken ct) =>
             {
-                // An unfinished resumable upload would otherwise keep staging
-                // bytes for a row that no longer exists.
-                if (http.RequestServices.GetService<BookUploadService>() is { } uploads)
-                    await uploads.DiscardForBookAsync(id, ct);
-
-                var result = await library.DeleteBookAsync(id, ct);
-                if (LibraryHttpMapper.MapError(result) is { } error)
-                    return error;
-
-                await bookText.DeleteAsync(id, ct);
-                // Read-along maps live under the text book's prefix, so an
-                // audiobook's maps are outside its own folder and would
-                // outlive it without this.
-                await syncArtifacts.DeleteForBookAsync(id, ct);
-                await storage.DeleteBookFilesAsync(id, ct);
-                return Results.NoContent();
+                var result = await BookDeletion.DeleteAsync(
+                    id,
+                    library,
+                    storage,
+                    bookText,
+                    syncArtifacts,
+                    http.RequestServices.GetService<BookUploadService>(),
+                    ct);
+                return LibraryHttpMapper.MapError(result) ?? Results.NoContent();
             }
         );
 
@@ -658,10 +671,6 @@ public static class BooksEndpoints
                 CancellationToken ct
             ) =>
             {
-                var book = await repo.GetByIdAsync(id, ct);
-                if (book is null)
-                    return Results.NotFound();
-
                 if (request.ContentLength is > NostosProductRequestLimits.MaxCoverRequestBytes)
                     return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
 
@@ -678,23 +687,24 @@ public static class BooksEndpoints
                 if (file is null)
                     return ApiErrors.Message("Missing cover file.");
 
-                if (file.Length > NostosProductRequestLimits.MaxCoverUploadBytes)
-                    return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+                await using var coverStream = file.OpenReadStream();
+                var outcome = await BookCoverWriter.SaveAsync(
+                    id,
+                    repo,
+                    storage,
+                    coverStream,
+                    file.ContentType,
+                    file.FileName,
+                    file.Length,
+                    ct);
 
-                if (!BookAssetFormats.IsAllowedCoverUpload(file.ContentType, file.FileName))
-                    return ApiErrors.Message("Cover file type does not match a supported PNG or JPEG filename.");
-
-                await using (var coverStream = file.OpenReadStream())
+                return outcome.Status switch
                 {
-                    await storage.SaveBookCoverAsync(id, coverStream, file.FileName, ct);
-                }
-
-                var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
-                book.FileDetails.SetCover($"cover{ext}");
-
-                await repo.UpdateAsync(book, ct);
-
-                return Results.Ok(new { uploaded = true });
+                    BookCoverWriteStatus.Saved => Results.Ok(new { uploaded = true }),
+                    BookCoverWriteStatus.BookNotFound => Results.NotFound(),
+                    BookCoverWriteStatus.TooLarge => Results.StatusCode(StatusCodes.Status413PayloadTooLarge),
+                    _ => ApiErrors.Message(outcome.ErrorMessage),
+                };
             }
         );
 
@@ -745,17 +755,10 @@ public static class BooksEndpoints
             "/{id}/cover",
             async (Guid id, IBookRepository repo, IBookAssetStorage storage, CancellationToken ct) =>
             {
-                var book = await repo.GetByIdAsync(id, ct);
-                if (book is null)
-                    return Results.NotFound();
-
-                if (!await storage.DeleteCoverAsync(id, ct))
-                    return Results.NotFound();
-
-                book.FileDetails.SetCover(null);
-                await repo.UpdateAsync(book, ct);
-
-                return Results.NoContent();
+                var outcome = await BookCoverWriter.DeleteAsync(id, repo, storage, ct);
+                return outcome.Status == BookCoverDeleteStatus.Deleted
+                    ? Results.NoContent()
+                    : Results.NotFound();
             }
         );
 

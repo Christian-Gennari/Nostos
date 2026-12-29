@@ -12,13 +12,19 @@ import {
 import { BookSyncStatusDto, SyncMapCueDto, SyncMapDocumentDto } from '../../core/dtos/sync-map.dtos';
 import { bookFileUrl, bookTrackUrl } from '../../core/book-url';
 import { coverImageUrl } from '../../core/cover-url';
-import { AUDIO_PLAYER_FACTORY, AudioPlayer, PlaylistTrack } from '../../core/media/track-playlist-player';
+import {
+  AUDIO_PLAYER_FACTORY,
+  AudioPlayer,
+  PlaylistCallbacks,
+  PlaylistTrack,
+} from '../../core/media/track-playlist-player';
 import { BooksService } from '../../core/services/books.service';
 import { AlignmentService } from '../../core/services/alignment.service';
 import { SyncMapService } from '../../core/services/sync-map.service';
 import { COMMON_PLAYBACK_RATES } from '../../ui/playback-speed-menu/playback-speed-menu.component';
 import { PASSAGE_CLIP_PLAY_EVENT } from '../../ui/passage-viewer/clip-player';
 import { ReadAlongFollowState, lookupSyncCueAtMs } from './read-along-sync.types';
+import { AudioHandoff, AudioHandoffService } from './audio-handoff.service';
 
 /** How often a playing companion audiobook saves its position to the server. */
 export const READ_ALONG_SAVE_INTERVAL_MS = 10_000;
@@ -29,12 +35,51 @@ export const READ_ALONG_TICK_MS = 250;
 /** How often to poll sync-map generation status while Queued / Processing / Partial. */
 export const READ_ALONG_SYNC_POLL_MS = 2_500;
 
+/** Persisted preference: follow the audio and highlight the spoken sentence. */
+export const READ_ALONG_FOLLOW_HIGHLIGHT_KEY = 'nostos.read-along-follow-highlight';
+
+/** How far ahead the saved audiobook position must be before offering to resume it. */
+export const READ_ALONG_RESUME_AHEAD_SECONDS = 60;
+
+/** How close the proportional page estimate must be to the saved position to leave it alone. */
+export const READ_ALONG_PAGE_ESTIMATE_TOLERANCE_SECONDS = 10;
+
+/** Page context used to resolve where in the audiobook the open ebook page starts. */
+export interface ReadAlongPageTarget {
+  /** Ebook reading progress percentage (0-100). */
+  progressPercent?: number | null;
+  /** Current EPUB spine index, when known. */
+  spineIndex?: number | null;
+  /** First visible text captured at tap time, when available synchronously. */
+  excerpt?: string | null;
+  /** Resolves the visible excerpt when it requires an async document read (PDF). */
+  resolveExcerpt?: (() => Promise<string | null>) | null;
+  /** Resolves the dense sync cue at the visible page when one is loaded. */
+  cueAtVisiblePage?: (() => SyncMapCueDto | null) | null;
+}
+
 /** Options when starting a companion audiobook inside the ebook reader. */
 export interface StartReadAlongOptions {
   /** Explicit starting timestamp in seconds (e.g. from deep-link handoff). */
   startAt?: number | null;
   /** Whether to begin playback immediately when ready. Defaults to true. */
   autoPlay?: boolean;
+  /** Current ebook page to align the audiobook to once metadata is available. */
+  pageTarget?: ReadAlongPageTarget | null;
+}
+
+export interface PrepareSyncOptions {
+  force?: boolean;
+  silent?: boolean;
+  priorityAudioSeconds?: number | null;
+}
+
+function readStoredFollowAndHighlight(): boolean {
+  try {
+    return localStorage.getItem(READ_ALONG_FOLLOW_HIGHLIGHT_KEY) !== 'false';
+  } catch {
+    return true;
+  }
 }
 
 /**
@@ -58,6 +103,7 @@ export class ReadAlongController implements OnDestroy {
   private readonly alignmentService = inject(AlignmentService);
   private readonly syncMapService = inject(SyncMapService);
   private readonly createPlayer = inject(AUDIO_PLAYER_FACTORY);
+  private readonly handoffService = inject(AudioHandoffService);
 
   readonly availableRates = COMMON_PLAYBACK_RATES;
   readonly rateStep = 0.05;
@@ -90,6 +136,15 @@ export class ReadAlongController implements OnDestroy {
   readonly notice = signal<string | null>(null);
   /** True while a one-tap alignment match is in flight. */
   readonly matching = signal(false);
+  /**
+   * When the audiobook's saved place was >60s ahead of the ebook page, offers
+   * a one-tap resume without moving the reader away from the page.
+   */
+  readonly resumeAheadOffer = signal<{ seconds: number; label: string } | null>(null);
+  /** Follow page turns and highlight the spoken sentence (persisted, default on). */
+  readonly followAndHighlight = signal(readStoredFollowAndHighlight());
+  /** Current EPUB spine index passed as sync priority when generating maps. */
+  readonly prioritySpineIndex = signal<number | null>(null);
 
   // --- Dense EPUB sync state (#1843) ---
 
@@ -110,6 +165,11 @@ export class ReadAlongController implements OnDestroy {
 
   readonly hasSyncCues = computed(() => (this.syncMap()?.cues.length ?? 0) > 0);
 
+  /** Live text sync is active when cues are loaded and Follow & highlight is on. */
+  readonly liveTextSyncActive = computed(
+    () => this.active() && this.hasSyncCues() && this.followAndHighlight(),
+  );
+
   readonly activeCue = computed<SyncMapCueDto | null>(() => {
     if (!this.active()) return null;
     const map = this.syncMap();
@@ -120,19 +180,6 @@ export class ReadAlongController implements OnDestroy {
   readonly syncInProgress = computed(() => {
     const status = this.syncStatus()?.status;
     return status === 'Queued' || status === 'Processing' || status === 'Partial';
-  });
-
-  readonly syncProgressLabel = computed<string | null>(() => {
-    const status = this.syncStatus();
-    if (!status) return null;
-    if (status.status === 'Queued') return 'Syncing text…';
-    if (status.status === 'Processing' || status.status === 'Partial') {
-      if (status.totalChunks > 0) {
-        return `Syncing text… ${status.completedChunks}/${status.totalChunks}`;
-      }
-      return 'Syncing text…';
-    }
-    return null;
   });
 
   readonly syncCoverageLow = computed(() => {
@@ -146,7 +193,7 @@ export class ReadAlongController implements OnDestroy {
   });
 
   readonly detached = computed(
-    () => this.active() && this.hasSyncCues() && this.followState() === 'detached',
+    () => this.active() && this.followState() === 'detached',
   );
 
   readonly chapters = computed<BookChapter[]>(() => this.audioBook()?.chapters ?? []);
@@ -186,6 +233,10 @@ export class ReadAlongController implements OnDestroy {
   private syncMapETag: string | null = null;
   private syncPollTimer: ReturnType<typeof setTimeout> | null = null;
   private syncUserInitiated = false;
+  /** Pairs already auto-prepared this session, so errors never retry-loop. */
+  private readonly autoPrepareAttempted = new Set<string>();
+  private pendingPageTarget: ReadAlongPageTarget | null = null;
+  private pageResolveSeq = 0;
 
   private isInitialized = false;
   private rateChosen = false;
@@ -196,6 +247,8 @@ export class ReadAlongController implements OnDestroy {
   private resumeAfterReload = false;
   private pendingStartAt: number | null = null;
   private wantAutoPlay = false;
+  /** True only during a lookup switch handoff, when this handoff must not write. */
+  private suppressSaves = false;
 
   private tickTimer: ReturnType<typeof setInterval> | null = null;
   private readonly progressSubject = new Subject<{ bookId: string; timestamp: number; percent: number }>();
@@ -290,6 +343,14 @@ export class ReadAlongController implements OnDestroy {
       return;
     }
 
+    // A live player from the full audio reader keeps playing across the route
+    // change; adopt it before creating or loading anything new.
+    const handoff = this.handoffService.claim(audioBookId);
+    if (handoff) {
+      this.adoptLivePlayer(audioBookId, handoff);
+      return;
+    }
+
     const generation = ++this.startGeneration;
     this.active.set(true);
     this.audioBookId.set(audioBookId);
@@ -299,6 +360,8 @@ export class ReadAlongController implements OnDestroy {
     this.loading.set(true);
     this.isInitialized = false;
     this.pendingStartAt = explicitStart;
+    this.pendingPageTarget = options.pageTarget ?? null;
+    this.pageResolveSeq++;
     this.wantAutoPlay = autoPlay;
 
     this.resetSyncState();
@@ -330,16 +393,20 @@ export class ReadAlongController implements OnDestroy {
     });
   }
 
-  /** Stops read-along, saves final position, and releases audio + Media Session resources. */
-  stop(): void {
+  /** Stops read-along, optionally saves final position, and releases audio + Media Session resources. */
+  stop(options?: { persist?: boolean }): void {
     this.startGeneration++;
-    if (this.active()) {
+    if (this.active() && options?.persist !== false) {
       this.saveProgressImmediately();
     }
     this.unloadPlayer();
-    this.resetRecovery();
     this.resetSyncState();
     this.clearMediaSession();
+    this.resetPlaybackState();
+  }
+
+  private resetPlaybackState(): void {
+    this.resetRecovery();
     this.active.set(false);
     this.audioBook.set(null);
     this.audioBookId.set(null);
@@ -350,9 +417,12 @@ export class ReadAlongController implements OnDestroy {
     this.duration.set(0);
     this.notice.set(null);
     this.matching.set(false);
+    this.resumeAheadOffer.set(null);
     this.isInitialized = false;
     this.hasLoaded = false;
     this.pendingStartAt = null;
+    this.pendingPageTarget = null;
+    this.pageResolveSeq++;
     this.wantAutoPlay = false;
   }
 
@@ -394,6 +464,7 @@ export class ReadAlongController implements OnDestroy {
     const clamped = total > 0 ? Math.max(0, Math.min(seconds, total)) : Math.max(0, seconds);
     this.player.seek(clamped);
     this.currentTime.set(clamped);
+    this.resumeAheadOffer.set(null);
     this.updateMediaSessionPositionState();
     if (this.isInitialized) this.savePosition(clamped);
   }
@@ -441,16 +512,47 @@ export class ReadAlongController implements OnDestroy {
   }
 
   /**
-   * Captures the current position, pauses playback, and saves progress so the
-   * user can hand off cleanly to the full AudioReader view.
+   * Hands the live player to the full AudioReader without pausing or unloading
+   * it, and resets this controller so its teardown leaves the player alone.
    */
-  handoffToAudioReader(): { audioBookId: string; positionSeconds: number } | null {
+  handoffToAudioReader(options: { persist?: boolean } = {}): {
+    audioBookId: string;
+    positionSeconds: number;
+    live: boolean;
+  } | null {
     const id = this.audioBookId();
     if (!id) return null;
-    const position = this.recoverLostPosition() ?? this.currentTime();
-    this.pause();
-    this.saveProgressImmediately();
-    return { audioBookId: id, positionSeconds: Math.max(0, position) };
+    const persist = options.persist ?? true;
+    const position = Math.max(0, this.recoverLostPosition() ?? this.currentTime());
+    const player = this.player;
+    const book = this.audioBook();
+    if (!player || !book) {
+      this.suppressSaves = !persist;
+      this.pause();
+      this.suppressSaves = false;
+      if (persist) this.saveProgressImmediately();
+      return { audioBookId: id, positionSeconds: position, live: false };
+    }
+
+    const wasPlaying = player.playing() || this.playing();
+    const rate = this.rate();
+    if (this.isInitialized && persist) this.savePosition(position);
+    this.handoffService.offer({
+      audioBookId: id,
+      player,
+      book,
+      positionSeconds: position,
+      wasPlaying,
+      rate,
+    });
+
+    this.player = null;
+    this.startGeneration++;
+    this.stopTicking();
+    this.resetSyncState();
+    this.clearMediaSession();
+    this.resetPlaybackState();
+    return { audioBookId: id, positionSeconds: position, live: true };
   }
 
   /**
@@ -490,12 +592,12 @@ export class ReadAlongController implements OnDestroy {
    * Optional one-tap "Match audio to page" using the existing AlignmentService.
    * Never runs automatically in the background.
    */
-  async matchAudioToPage(textBookId: string, excerpt: string | null): Promise<void> {
+  async matchAudioToPage(textBookId: string, excerpt: string | null): Promise<boolean> {
     const audioId = this.audioBookId();
-    if (!audioId || !textBookId || this.matching()) return;
+    if (!audioId || !textBookId || this.matching()) return false;
     if (!excerpt?.trim()) {
       this.notice.set('Could not read text on this page to match.');
-      return;
+      return false;
     }
 
     this.matching.set(true);
@@ -509,15 +611,20 @@ export class ReadAlongController implements OnDestroy {
       );
       if (result.located) {
         this.seekTo(result.positionSeconds);
+        this.followState.set('following');
         this.notice.set(`Moved audio to ${formatCompanionTime(result.positionSeconds, this.duration() >= 3600)}.`);
-      } else if (typeof result.approximatePositionSeconds === 'number' && Number.isFinite(result.approximatePositionSeconds)) {
+        return true;
+      }
+      if (typeof result.approximatePositionSeconds === 'number' && Number.isFinite(result.approximatePositionSeconds)) {
         this.seekTo(result.approximatePositionSeconds);
         this.notice.set('Moved near this passage. Exact match was uncertain.');
       } else {
         this.notice.set('Could not find this page in the audiobook.');
       }
+      return false;
     } catch (error) {
       this.notice.set(this.alignmentErrorMessage(error));
+      return false;
     } finally {
       this.matching.set(false);
     }
@@ -544,28 +651,38 @@ export class ReadAlongController implements OnDestroy {
   }
 
   /**
-   * Opt-in action to generate (or re-generate) the dense audiobook-to-EPUB sync
-   * map. Never called automatically — always triggered by an explicit user tap.
+   * Prepare (or re-prepare) the dense audiobook-to-ebook sync map. Automatic
+   * background calls pass `silent: true` so failures never surface as noise.
    */
-  async prepareSync(prioritySpineIndex?: number | null): Promise<void> {
+  async prepareSync(
+    prioritySpineIndexArg?: number | null,
+    options: PrepareSyncOptions = {},
+  ): Promise<void> {
     const textBookId = this.syncTextBookId();
     const audioBookId = this.audioBookId();
     if (!textBookId || !audioBookId || !this.syncSupported() || this.syncPreparing()) return;
 
+    const silent = options.silent === true;
     const current = this.syncStatus();
-    const force = Boolean(current?.stale || current?.status === 'Failed' || current?.status === 'Ready');
-    const position = this.recoverLostPosition() ?? this.currentTime();
+    const force =
+      options.force ??
+      Boolean(current?.stale || current?.status === 'Failed' || current?.status === 'Ready');
+    const position = options.priorityAudioSeconds ?? this.currentPriorityAudioSeconds();
+    const spine =
+      typeof prioritySpineIndexArg === 'number' && prioritySpineIndexArg >= 0
+        ? prioritySpineIndexArg
+        : this.prioritySpineIndex();
     const generation = ++this.syncGeneration;
     this.clearSyncPollTimer();
     this.syncPreparing.set(true);
-    this.syncUserInitiated = true;
-    this.notice.set(null);
+    this.syncUserInitiated = !silent;
+    if (!silent) this.notice.set(null);
 
     try {
       const status = await firstValueFrom(
         this.syncMapService.prepare(textBookId, audioBookId, {
           priorityAudioSeconds: Number.isFinite(position) && position >= 0 ? position : null,
-          prioritySpineIndex: typeof prioritySpineIndex === 'number' && prioritySpineIndex >= 0 ? prioritySpineIndex : null,
+          prioritySpineIndex: typeof spine === 'number' && spine >= 0 ? Math.floor(spine) : null,
           force,
         }),
       );
@@ -573,12 +690,85 @@ export class ReadAlongController implements OnDestroy {
       this.applySyncStatus(status, textBookId, audioBookId, generation);
     } catch (error) {
       if (generation !== this.syncGeneration || !this.active()) return;
-      this.notice.set(this.syncErrorMessage(error));
+      if (!silent) this.notice.set(this.syncErrorMessage(error));
     } finally {
       if (generation === this.syncGeneration) {
         this.syncPreparing.set(false);
       }
     }
+  }
+
+  /**
+   * Reprioritize an in-progress or queued sync map around a new audio/book
+   * position without forcing a restart and without showing any UI feedback.
+   */
+  reprioritizeSync(priorityAudioSeconds?: number | null, prioritySpineIndex?: number | null): void {
+    const textBookId = this.syncTextBookId();
+    const audioBookId = this.audioBookId();
+    if (!this.active() || !textBookId || !audioBookId || !this.syncSupported()) return;
+
+    const position =
+      typeof priorityAudioSeconds === 'number' && Number.isFinite(priorityAudioSeconds) && priorityAudioSeconds >= 0
+        ? priorityAudioSeconds
+        : this.currentPriorityAudioSeconds();
+    const spine =
+      typeof prioritySpineIndex === 'number' && Number.isFinite(prioritySpineIndex) && prioritySpineIndex >= 0
+        ? Math.floor(prioritySpineIndex)
+        : this.prioritySpineIndex();
+    const generation = this.syncGeneration;
+
+    void firstValueFrom(
+      this.syncMapService.prepare(textBookId, audioBookId, {
+        priorityAudioSeconds: Number.isFinite(position) && position >= 0 ? position : null,
+        prioritySpineIndex: typeof spine === 'number' && spine >= 0 ? spine : null,
+        force: false,
+      }),
+    )
+      .then((status) => {
+        if (generation !== this.syncGeneration || !this.active() || !status) return;
+        this.applySyncStatus(status, textBookId, audioBookId, generation);
+      })
+      .catch(() => {
+        // Silent background reprioritization never interrupts playback.
+      });
+  }
+
+  /** Persist and apply whether page-following and sentence highlighting are on. */
+  toggleFollowAndHighlight(): void {
+    const next = !this.followAndHighlight();
+    this.followAndHighlight.set(next);
+    try {
+      localStorage.setItem(READ_ALONG_FOLLOW_HIGHLIGHT_KEY, String(next));
+    } catch {
+      // Storage unavailable; the choice still applies for this session.
+    }
+    if (
+      next &&
+      this.active() &&
+      this.syncSupported() &&
+      (this.syncStatus()?.status === 'NotStarted' || this.syncStatus()?.stale)
+    ) {
+      this.refreshSyncStatus();
+    }
+  }
+
+  /** Set the current EPUB spine index used as sync priority. */
+  setPrioritySpineIndex(index: number | null): void {
+    this.prioritySpineIndex.set(typeof index === 'number' && index >= 0 ? Math.floor(index) : null);
+  }
+
+  /** Resume the previously saved audiobook position offered after starting from a page. */
+  resumeAhead(): void {
+    const offer = this.resumeAheadOffer();
+    if (!offer) return;
+    this.resumeAheadOffer.set(null);
+    this.seekTo(offer.seconds);
+    this.followState.set('following');
+    this.returnToAudioTrigger.update((count) => count + 1);
+  }
+
+  dismissResumeAheadOffer(): void {
+    this.resumeAheadOffer.set(null);
   }
 
   /**
@@ -610,7 +800,7 @@ export class ReadAlongController implements OnDestroy {
    * Play from here.
    */
   detachFollow(): void {
-    if (!this.active() || !this.hasSyncCues()) return;
+    if (!this.active()) return;
     this.followState.set('detached');
   }
 
@@ -645,6 +835,25 @@ export class ReadAlongController implements OnDestroy {
     } else if (status.status === 'NotStarted' || status.stale) {
       this.syncMap.set(null);
       this.syncMapETag = null;
+    }
+
+    // Automatic silent background preparation: once per pair per session, so
+    // an error never produces a retry loop.
+    if (
+      (status.status === 'NotStarted' || status.stale) &&
+      status.sttAvailable &&
+      this.followAndHighlight() &&
+      !this.syncPreparing()
+    ) {
+      const key = `${textBookId}:${audioBookId}`;
+      if (!this.autoPrepareAttempted.has(key)) {
+        this.autoPrepareAttempted.add(key);
+        void this.prepareSync(this.prioritySpineIndex(), {
+          force: status.stale,
+          silent: true,
+          priorityAudioSeconds: this.currentPriorityAudioSeconds(),
+        });
+      }
     }
 
     if (status.status === 'Queued' || status.status === 'Processing' || status.status === 'Partial') {
@@ -719,6 +928,7 @@ export class ReadAlongController implements OnDestroy {
     this.syncPreparing.set(false);
     this.syncUserInitiated = false;
     this.followState.set('following');
+    this.resumeAheadOffer.set(null);
   }
 
   private syncErrorMessage(error: unknown): string {
@@ -783,44 +993,12 @@ export class ReadAlongController implements OnDestroy {
 
     const saved = this.savedPosition(book);
     const startAt = this.resumeAt ?? this.pendingStartAt ?? saved;
+    this.player = this.createPlayer(playlist, this.buildCallbacks(), startAt);
+  }
 
-    const callbacks = {
-      onload: () => {
-        this.loading.set(false);
-        const total = this.player?.duration() || 0;
-        this.duration.set(total);
-        this.player?.rate(this.rate());
-
-        const resumeAt = this.resumeAt;
-        const resumePlaying = this.resumeAfterReload;
-        const explicitStart = this.pendingStartAt;
-        this.pendingStartAt = null;
-        this.hasLoaded = true;
-        this.resetRecovery();
-
-        if (resumeAt !== null) {
-          const target = total > 0 ? Math.min(resumeAt, total) : resumeAt;
-          this.player?.seek(target);
-          this.currentTime.set(target);
-        } else if (explicitStart !== null) {
-          const target = total > 0 ? Math.min(explicitStart, total) : explicitStart;
-          this.player?.seek(target);
-          this.currentTime.set(target);
-        } else if (saved > 0) {
-          const target = total > 0 ? Math.min(saved, total) : saved;
-          this.player?.seek(target);
-          this.currentTime.set(target);
-        } else {
-          this.currentTime.set(0);
-        }
-
-        this.isInitialized = true;
-        this.setupMediaSession();
-
-        if (resumePlaying) {
-          this.play();
-        }
-      },
+  private buildCallbacks(): PlaylistCallbacks {
+    return {
+      onload: () => this.handlePlayerLoad(),
       onloaderror: () => this.handleLoadError(),
       onplay: () => {
         this.playing.set(true);
@@ -842,8 +1020,220 @@ export class ReadAlongController implements OnDestroy {
         this.updateMediaSessionPlaybackState('none');
       },
     };
+  }
 
-    this.player = this.createPlayer(playlist, callbacks, startAt);
+  private handlePlayerLoad(): void {
+    this.loading.set(false);
+    const total = this.player?.duration() || 0;
+    this.duration.set(total);
+    this.player?.rate(this.rate());
+
+    const resumeAt = this.resumeAt;
+    const resumePlaying = this.resumeAfterReload;
+    const explicitStart = this.pendingStartAt;
+    this.pendingStartAt = null;
+    this.hasLoaded = true;
+    this.resetRecovery();
+
+    const book = this.audioBook();
+    const saved = book ? this.savedPosition(book) : 0;
+    let appliedTarget: number | null = null;
+
+    if (resumeAt !== null) {
+      const target = total > 0 ? Math.min(resumeAt, total) : resumeAt;
+      this.player?.seek(target);
+      this.currentTime.set(target);
+    } else if (explicitStart !== null) {
+      const target = total > 0 ? Math.min(explicitStart, total) : explicitStart;
+      this.player?.seek(target);
+      this.currentTime.set(target);
+      appliedTarget = target;
+    } else if (saved > 0) {
+      const target = total > 0 ? Math.min(saved, total) : saved;
+      this.player?.seek(target);
+      this.currentTime.set(target);
+    } else {
+      this.currentTime.set(0);
+    }
+
+    this.isInitialized = true;
+    this.setupMediaSession();
+
+    if (appliedTarget !== null) {
+      this.maybeOfferResumeAhead(saved, appliedTarget);
+    }
+
+    const pageTarget = this.pendingPageTarget;
+    this.pendingPageTarget = null;
+    if (pageTarget && explicitStart === null && resumeAt === null) {
+      void this.resolvePageTarget(pageTarget, saved);
+    }
+
+    if (resumePlaying) {
+      this.play();
+    }
+  }
+
+  /**
+   * Adopt a live player handed over by the full audio reader: no new element,
+   * no pause, callbacks rebound and signals synced to the running timeline.
+   */
+  private adoptLivePlayer(audioBookId: string, handoff: AudioHandoff): void {
+    if (this.player && this.player !== handoff.player) this.unloadPlayer();
+    const generation = ++this.startGeneration;
+    this.active.set(true);
+    this.audioBookId.set(audioBookId);
+    this.audioBook.set(handoff.book);
+    this.notice.set(null);
+    this.loadError.set(null);
+    this.reconnecting.set(false);
+    this.loading.set(false);
+    this.isInitialized = false;
+    this.pendingStartAt = null;
+    this.pendingPageTarget = null;
+    this.pageResolveSeq++;
+    this.wantAutoPlay = handoff.wasPlaying;
+    this.resumeAheadOffer.set(null);
+    this.resetSyncState();
+    this.refreshSyncStatus();
+
+    const player = handoff.player;
+    this.player = player;
+    this.rateChosen = handoff.rate !== this.initialRate(handoff.book);
+    this.rate.set(this.clampRate(handoff.rate));
+    player.rate(this.rate());
+    const position = Math.max(
+      0,
+      Number.isFinite(handoff.positionSeconds) ? handoff.positionSeconds : 0,
+    );
+    const total = player.duration();
+    this.duration.set(total > 0 ? total : this.playlistDuration(handoff.book));
+    this.currentTime.set(position);
+    this.hasLoaded = true;
+    this.resetRecovery();
+    this.resumeAt = position;
+    this.resumeAfterReload = handoff.wasPlaying;
+    player.setCallbacks?.(this.buildCallbacks());
+    this.isInitialized = true;
+    this.playing.set(player.playing());
+    if (player.playing()) this.startTicking();
+    this.setupMediaSession();
+    this.updateMediaSessionPlaybackState(player.playing() ? 'playing' : 'paused');
+    if (generation !== this.startGeneration || !this.active()) return;
+  }
+
+  private async resolvePageTarget(
+    target: ReadAlongPageTarget,
+    savedPosition: number,
+  ): Promise<void> {
+    const seq = ++this.pageResolveSeq;
+    const audioBookId = this.audioBookId();
+    const textBookId = this.syncTextBookId();
+    if (!audioBookId || !this.active()) return;
+
+    let targetSeconds: number | null = null;
+
+    // 1. A loaded sync map already knows the cue at the visible page.
+    try {
+      const cue = target.cueAtVisiblePage?.() ?? null;
+      if (cue) targetSeconds = cue.startMs / 1000;
+    } catch {
+      targetSeconds = null;
+    }
+
+    // 2. Passage alignment against the visible text, when available.
+    if (targetSeconds === null && textBookId && target.excerpt !== null) {
+      let excerpt = target.excerpt ?? null;
+      if (!excerpt && target.resolveExcerpt) {
+        try {
+          excerpt = await target.resolveExcerpt();
+        } catch {
+          excerpt = null;
+        }
+      }
+      if (seq !== this.pageResolveSeq || !this.active()) return;
+      if (excerpt?.trim()) {
+        try {
+          const result = await firstValueFrom(
+            this.alignmentService.locateAudio(textBookId, {
+              targetBookId: audioBookId,
+              excerpt: excerpt.trim(),
+            }),
+          );
+          if (seq !== this.pageResolveSeq || !this.active()) return;
+          if (result.located) {
+            targetSeconds = result.positionSeconds;
+          } else if (
+            typeof result.approximatePositionSeconds === 'number' &&
+            Number.isFinite(result.approximatePositionSeconds)
+          ) {
+            targetSeconds = result.approximatePositionSeconds;
+          }
+        } catch {
+          // Unavailable or failed matching falls through to the estimate.
+        }
+      }
+    }
+
+    // 3. Proportional estimate from the ebook reading progress.
+    if (targetSeconds === null) {
+      const duration = this.duration();
+      const progress = target.progressPercent;
+      if (
+        duration > 0 &&
+        typeof progress === 'number' &&
+        Number.isFinite(progress) &&
+        progress >= 0
+      ) {
+        const estimated = Math.max(0, Math.min(duration, (progress / 100) * duration));
+        if (Math.abs(estimated - savedPosition) > READ_ALONG_PAGE_ESTIMATE_TOLERANCE_SECONDS) {
+          targetSeconds = estimated;
+        }
+      }
+    }
+
+    if (targetSeconds === null || seq !== this.pageResolveSeq || !this.active()) return;
+    const total = this.duration();
+    const clamped = total > 0 ? Math.max(0, Math.min(targetSeconds, total)) : Math.max(0, targetSeconds);
+    this.seekTo(clamped);
+    this.followState.set('following');
+    this.maybeOfferResumeAhead(savedPosition, clamped);
+  }
+
+  private currentPriorityAudioSeconds(): number {
+    const playerPosition = this.recoverLostPosition();
+    if (playerPosition !== null && playerPosition > 0) return playerPosition;
+    const known = this.currentTime();
+    if (known > 0) return known;
+    if (this.pendingStartAt !== null) return this.pendingStartAt;
+    const id = this.audioBookId();
+    const book = this.audioBook() ?? (id ? this.prefetchedBooks.get(id) : undefined);
+    return book ? this.savedPosition(book) : 0;
+  }
+
+  private maybeOfferResumeAhead(savedPosition: number, targetSeconds: number): void {
+    if (
+      savedPosition > targetSeconds + READ_ALONG_RESUME_AHEAD_SECONDS &&
+      this.duration() >= 0
+    ) {
+      this.resumeAheadOffer.set({
+        seconds: savedPosition,
+        label: formatCompanionTime(savedPosition, this.duration() >= 3600),
+      });
+    } else {
+      this.resumeAheadOffer.set(null);
+    }
+  }
+
+  private playlistDuration(book: Book): number {
+    const tracks = book.tracks ?? [];
+    const total = tracks.reduce((sum, track) => sum + (Number.isFinite(track.duration) ? track.duration : 0), 0);
+    if (total > 0) return total;
+    const parts = (book.duration ?? '').split(':').map((part) => Number(part));
+    if (parts.length >= 2 && parts.every((part) => Number.isFinite(part) && part >= 0)) {
+      return parts.reduce((sum, part) => sum * 60 + part, 0);
+    }
+    return 0;
   }
 
   private unloadPlayer(): void {
@@ -974,6 +1364,7 @@ export class ReadAlongController implements OnDestroy {
   }
 
   private saveProgressImmediately(): void {
+    if (this.suppressSaves) return;
     const id = this.audioBookId();
     if (!id || !this.player || !this.isInitialized) return;
     const seek = this.recoverLostPosition() ?? 0;
@@ -983,6 +1374,7 @@ export class ReadAlongController implements OnDestroy {
   }
 
   private savePosition(seconds: number): void {
+    if (this.suppressSaves) return;
     const id = this.audioBookId();
     if (!id) return;
     const total = this.duration();

@@ -1,3 +1,5 @@
+using Nostos.Backend.Services.Notes;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -88,7 +90,7 @@ public static class NostosMcp
     public static IServiceCollection AddNostosMcp(this IServiceCollection services)
     {
         services.AddHttpContextAccessor();
-        services.AddSingleton<McpChapterCache>();
+        services.TryAddSingleton<EpubChapterCache>();
         services.AddScoped<McpChapters>();
         services.AddScoped<McpCitations>();
         services.AddSingleton<McpRegistered>();

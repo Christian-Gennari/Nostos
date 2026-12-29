@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Nostos.Backend.Data.Interfaces;
 using Nostos.Backend.Services;
@@ -106,6 +107,25 @@ public static class NotesEndpoints
             "/notes/summary",
             async (INoteService notes, CancellationToken ct) =>
                 Results.Ok(await notes.GetSummaryAsync(ct))
+        );
+
+        // One earlier highlight for the Home page, stable for a client's local
+        // calendar day. `before` is the start of that client's current month.
+        group.MapGet(
+            "/notes/resurfaced",
+            async (string? before, string? day, INoteService notes, CancellationToken ct) =>
+            {
+                if (!TryParseUtcInstant(before, out var beforeUtc))
+                    return ApiErrors.Error("before must be an ISO 8601 instant.");
+
+                if (string.IsNullOrWhiteSpace(day)
+                    || !DateOnly.TryParseExact(
+                        day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+                    return ApiErrors.Error("day must be yyyy-MM-dd.");
+
+                var note = await notes.GetResurfacedAsync(beforeUtc, day, ct);
+                return note is null ? Results.NoContent() : Results.Ok(note);
+            }
         );
 
         // The books that have notes in one place (the same filters as /notes,
@@ -459,6 +479,20 @@ public static class NotesEndpoints
         {
             return ApiErrors.Error(ex.Message);
         }
+    }
+
+    private static bool TryParseUtcInstant(string? value, out DateTime utc)
+    {
+        utc = default;
+        if (string.IsNullOrWhiteSpace(value)
+            || !DateTimeOffset.TryParse(
+                value,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                out var parsed))
+            return false;
+        utc = parsed.UtcDateTime;
+        return true;
     }
 
     private static string? HeaderValue(HttpRequest request, string name) =>

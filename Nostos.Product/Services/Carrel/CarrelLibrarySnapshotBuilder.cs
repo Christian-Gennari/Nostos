@@ -168,6 +168,13 @@ public static class CarrelLibrarySnapshotBuilder
     }
 
     /// <summary>
+    /// How <see cref="CitationMarkdown"/> writes a footnote. A device keeps the
+    /// text it was given, so raise this when the wording changes: every item is
+    /// then sent once more (2: only places a footnote may name).
+    /// </summary>
+    private const string CitationFormat = "2";
+
+    /// <summary>
     /// The version that decides whether a device is told about an item: the
     /// note's own version plus the book headline and topics, none of which
     /// moves the note's <c>UpdatedAt</c>. The text itself is not hashed again;
@@ -177,6 +184,7 @@ public static class CarrelLibrarySnapshotBuilder
     {
         var canonical = string.Join(
             '\u001f',
+            CitationFormat,
             note.Id.ToString("D"),
             (note.UpdatedAt ?? note.CreatedAt).Ticks.ToString(CultureInfo.InvariantCulture),
             note.Kind ?? string.Empty,
@@ -272,7 +280,7 @@ public static class CarrelLibrarySnapshotBuilder
             ? thought ?? TopicReferences.AsPlainWords(Clean(note.Content)) ?? string.Empty
             : (note.SelectedText ?? string.Empty).Trim();
 
-        var located = MarkdownNotesRenderer.Locate(new MarkdownNote(
+        var place = new MarkdownNote(
             note.Id,
             note.Content ?? string.Empty,
             note.CfiRange,
@@ -284,7 +292,8 @@ public static class CarrelLibrarySnapshotBuilder
             note.AnchorVerified,
             note.PassageTitle,
             note.PassageEnd,
-            [])).Words;
+            []);
+        var located = MarkdownNotesRenderer.Locate(place).Words;
         var passageTitle = kind == "passage" ? Clean(note.PassageTitle) : null;
         var location = located ?? (passageTitle is null ? null : $"“{passageTitle}”");
 
@@ -297,7 +306,11 @@ public static class CarrelLibrarySnapshotBuilder
             location,
             topics,
             new CarrelLibraryCitation(
-                CitationMarkdown(note.BookAuthor, note.BookTitle, located, passageTitle),
+                CitationMarkdown(
+                    note.BookAuthor,
+                    note.BookTitle,
+                    MarkdownNotesRenderer.LocateForCitation(place).Words,
+                    passageTitle),
                 $"{baseUrl.TrimEnd('/')}/brain/notes/{note.Id:D}"));
     }
 
@@ -334,8 +347,6 @@ public static class CarrelLibrarySnapshotBuilder
             return "at " + value["At ".Length..];
         if (value.StartsWith("From ", StringComparison.Ordinal) && value.Contains(" to ", StringComparison.Ordinal))
             return "at " + value["From ".Length..].Replace(" to ", "–", StringComparison.Ordinal);
-        if (value.StartsWith("In ", StringComparison.Ordinal))
-            return value["In ".Length..];
         return value;
     }
 

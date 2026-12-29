@@ -14,6 +14,9 @@ public static class LibraryReplyFormatter
     public static string BookUpdated(string title) => $"Book updated: {title}.";
     public static string ProgressUpdated(string title) => $"Progress updated: {title}.";
     public static string ProgressReset(string title) => $"Progress reset: {title}.";
+    public static string PreJumpRestored(string title) => $"Reading place restored: {title}.";
+    public static string PreJumpDismissed(string title) => $"Earlier reading place dismissed: {title}.";
+    public static string PreJumpNotFound => "No earlier reading place is available.";
     public static string BookDeleted(string title) => $"Book deleted: {title}.";
     public static string BookInUse(string title) => $"Book \"{title}\" is in use by notes and cannot be deleted.";
     public static string Book(string title) => $"Book: {title}.";

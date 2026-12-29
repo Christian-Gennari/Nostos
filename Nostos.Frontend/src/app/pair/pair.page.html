@@ -31,15 +31,17 @@
           <button type="button" appButton variant="secondary" size="sm" (click)="startOver()" data-testid="pair-again">
             Pair another device
           </button>
-          <a
-            appButton
-            [variant]="returnLink() ? 'secondary' : 'primary'"
-            size="sm"
-            routerLink="/library"
-            data-testid="pair-library"
-          >
-            Go to the Library
-          </a>
+          @if (!returnToApp()) {
+            <a
+              appButton
+              [variant]="returnLink() ? 'secondary' : 'primary'"
+              size="sm"
+              routerLink="/library"
+              data-testid="pair-library"
+            >
+              Go to the Library
+            </a>
+          }
         </div>
       </div>
     } @else if (device(); as found) {
@@ -147,8 +149,12 @@
     }
 
     <footer class="pair-foot">
-      Paired devices can be revoked at any time in
-      <a routerLink="/settings" [queryParams]="{ section: 'devices' }">Settings → Companions</a>.
+      @if (returnToApp()) {
+        Paired devices can be revoked at any time in Settings → Companions on the web.
+      } @else {
+        Paired devices can be revoked at any time in
+        <a routerLink="/settings" [queryParams]="{ section: 'devices' }">Settings → Companions</a>.
+      }
     </footer>
   </section>
 </main>

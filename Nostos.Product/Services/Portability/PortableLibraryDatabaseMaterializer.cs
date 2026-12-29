@@ -86,11 +86,13 @@ internal static class PortableLibraryDatabaseMaterializer
         NostosDbContext db,
         PortableLibraryData data,
         IReadOnlyList<PortablePreparedMedia> stagedMedia,
-        CancellationToken ct)
+        CancellationToken ct,
+        DateTime? importedAt = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(stagedMedia);
+        var addedAt = importedAt ?? DateTime.UtcNow;
 
         // Tracks are not looked up here: a book's track list travels in the
         // relational payload, and a book may have many of them.
@@ -283,6 +285,10 @@ internal static class PortableLibraryDatabaseMaterializer
                 PassageTitle = x.PassageTitle,
                 PassageEnd = x.PassageEnd,
                 PassageHtml = x.PassageHtml,
+                // Restored notes enter this library now, even when the archive
+                // keeps the source's old CreatedAt (issue #2001). The candidate
+                // builder passes its clock so a rebuild stays deterministic.
+                AddedAt = addedAt,
             });
         db.Notes.AddRange(notes.Values);
 
@@ -655,7 +661,8 @@ public static class PortableLibraryRelationalRestore
         NostosDbContext db,
         Stream verifiedRelationalPayload,
         IReadOnlyList<PortablePreparedMedia> stagedMedia,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        DateTime? importedAt = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(verifiedRelationalPayload);
@@ -664,7 +671,7 @@ public static class PortableLibraryRelationalRestore
         var data = await PortableLibraryDatabaseMaterializer
             .ReadRelationalDataAsync(verifiedRelationalPayload, stagedMedia, cancellationToken);
         var result = await PortableLibraryDatabaseMaterializer
-            .ApplyRelationalDataAsync(db, data, stagedMedia, cancellationToken);
+            .ApplyRelationalDataAsync(db, data, stagedMedia, cancellationToken, importedAt);
         return new PortableRelationalRestoreResult(
             result.SkippedTopicKinds,
             result.EffectiveData);

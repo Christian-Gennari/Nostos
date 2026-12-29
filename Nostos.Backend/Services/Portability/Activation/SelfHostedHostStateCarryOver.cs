@@ -171,6 +171,10 @@ internal static class SelfHostedHostStateCarryOver
             typeof(RuelleTombstoneModel),
             HostStateCarryOverKind.Clear,
             "Ruelle deletion tombstones name books, notes and topics of the replaced generation. The imported generation has its own rows, so old tombstones must not delete anything the paired device downloads from it."),
+        new(
+            typeof(DiscoverSettingsModel),
+            HostStateCarryOverKind.Clear,
+            "Discover browsing preferences store excluded collection ids and dismissed pick keys from the replaced library generation; clearing resets Discover cleanly for the imported library."),
     ];
 
     internal static IReadOnlyList<HostStateCarryOverDecision> CarryDecisions { get; } =

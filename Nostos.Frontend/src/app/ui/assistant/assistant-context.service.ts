@@ -226,7 +226,7 @@ export class AssistantContextService {
     const segments = path.split('/').filter(Boolean);
 
     let surface: AssistantSurface = 'other';
-    if (path === '' || path === '/') surface = 'home';
+    if (path === '' || path === '/' || path === '/home' || path === '/home/') surface = 'home';
     else if (path.startsWith('/read')) surface = 'reader';
     else if (path.startsWith('/library/')) surface = 'book-detail';
     else if (path.startsWith('/library')) surface = 'library';

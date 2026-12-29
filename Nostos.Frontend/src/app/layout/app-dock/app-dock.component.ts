@@ -20,7 +20,11 @@ import {
   type UrlTree,
 } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { NavigationHistoryService } from '../../core/services/navigation-history.service';
+import {
+  NavigationHistoryService,
+  isBooksUrl,
+  isLibraryUrl,
+} from '../../core/services/navigation-history.service';
 import { FeedbackLinkService } from '../../core/services/feedback-link.service';
 import { LibraryFilterService } from '../../library/library-filter.service';
 import { NostosIconComponent } from '../../ui/icon/nostos-icon.component';
@@ -54,22 +58,22 @@ const isNarrowViewport = isPhoneViewport;
       <div class="dock-bar" #dockBar [class.has-pending]="pendingDestination() !== null">
         <span class="dock-pill" aria-hidden="true"></span>
         <a
-          [routerLink]="getLink('/library')"
-          (click)="handleDockClick('/library', $event)"
-          routerLinkActive="active"
-          #libraryRla="routerLinkActive"
-          [class.pending]="pendingDestination() === '/library'"
+          [routerLink]="getLink('/books')"
+          (click)="handleDockClick('/books', $event)"
+          [class.active]="booksActive()"
+          [attr.aria-current]="booksActive() ? 'page' : null"
+          [class.pending]="pendingDestination() === '/books'"
           class="dock-item"
-          title="Library"
+          title="Books"
         >
           <span class="dock-icon">
             <nostos-icon
               name="books"
               [size]="20"
-              [weight]="isSelected('/library', libraryRla.isActive) ? 'fill' : 'regular'"
+              [weight]="isSelected('/books', booksActive()) ? 'fill' : 'regular'"
             ></nostos-icon>
           </span>
-          <span class="label">Library</span>
+          <span class="label">Books</span>
         </a>
 
         <a
@@ -230,7 +234,7 @@ const isNarrowViewport = isPhoneViewport;
           }
           <!-- Feedback and Settings are utilities, not destinations: one hairline
                sets them apart, and they are icon-only so the dock reads
-               Library / Brain / Studio first. The label stays in the DOM as the
+               Books / Brain / Studio first. The label stays in the DOM as the
                accessible name and the tooltip carries it for the pointer. -->
           <span class="dock-divider" aria-hidden="true"></span>
           @if (isCloud()) {
@@ -711,6 +715,10 @@ const isNarrowViewport = isPhoneViewport;
 
         .dock-icon {
           width: 52px;
+          /* Six items at 320px give each item less than 52px: shrink the icon
+             pill with its item instead of overlapping its neighbours. */
+          max-width: 100%;
+          min-width: 0;
           height: 28px;
           border-radius: 999px;
           transition:
@@ -747,9 +755,13 @@ const isNarrowViewport = isPhoneViewport;
         .label {
           /* 0.7rem is the floor: below ~11px the labels stop being readable at
              arm's length (mobile-dock.spec). */
+          max-width: 100%;
+          overflow: hidden;
           font-size: 0.7rem;
           font-weight: 500;
           letter-spacing: 0.01em;
+          text-overflow: ellipsis;
+          white-space: nowrap;
         }
 
         .dock-item.pending .label,
@@ -838,16 +850,20 @@ export class AppDockComponent {
   /** Destination chosen by the pointer but not yet committed by the router. */
   readonly pendingDestination = signal<string | null>(null);
 
+  /** Current router URL so the unified Books slot tracks both /home and /library*. */
+  readonly currentUrl = signal(this.router.url);
+  readonly booksActive = computed(() => isBooksUrl(this.currentUrl()));
+
   /** The dock's own breakpoint, because the two branches render different DOM. */
   readonly isNarrow = signal(isNarrowViewport());
 
   constructor() {
     this.router.events.pipe(takeUntilDestroyed()).subscribe((event) => {
-      if (
-        event instanceof NavigationEnd ||
-        event instanceof NavigationCancel ||
-        event instanceof NavigationError
-      ) {
+      if (event instanceof NavigationEnd) {
+        this.currentUrl.set(event.urlAfterRedirects);
+        this.pendingDestination.set(null);
+        this.movePill();
+      } else if (event instanceof NavigationCancel || event instanceof NavigationError) {
         this.pendingDestination.set(null);
         this.movePill();
       }
@@ -941,11 +957,20 @@ export class AppDockComponent {
   }
 
   handleDockClick(prefix: string, event: Event) {
+    if (prefix === '/books' && isBooksUrl(this.router.url)) {
+      event.preventDefault();
+      this.pendingDestination.set(null);
+      // Re-clicking Books while in the Library clears filters and returns to Home.
+      if (isLibraryUrl(this.router.url)) {
+        this.filters.clearAll();
+        void this.router.navigateByUrl('/home');
+      }
+      return;
+    }
+
     if (this.router.url.startsWith(prefix)) {
       event.preventDefault();
       this.pendingDestination.set(null);
-      // Re-clicking the Library dock item clears the active filters.
-      if (prefix === '/library') this.filters.clearAll();
       return;
     }
 

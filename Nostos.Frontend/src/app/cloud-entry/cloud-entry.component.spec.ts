@@ -1,13 +1,17 @@
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { vi } from 'vitest';
 import { CloudEntryComponent } from './cloud-entry.component';
+import { CloudSignInComponent } from './cloud-sign-in.component';
 import { CloudEntryService, CloudEntryView } from '../core/services/cloud-entry.service';
+import { CloudSignInService } from '../core/services/cloud-sign-in.service';
 
 describe('CloudEntryComponent', () => {
   let mockEntry: {
     view: ReturnType<typeof signal<CloudEntryView>>;
+    openedFromApp: ReturnType<typeof signal<boolean>>;
     actionPending: ReturnType<typeof signal<boolean>>;
     actionError: ReturnType<typeof signal<string | null>>;
     checkoutRedirect: ReturnType<typeof signal<string | null>>;
@@ -54,6 +58,7 @@ describe('CloudEntryComponent', () => {
         },
       }),
       actionPending: signal(false),
+      openedFromApp: signal(false),
       actionError: signal<string | null>(null),
       checkoutRedirect: signal<string | null>(null),
       productReady: signal(false),
@@ -84,6 +89,13 @@ describe('CloudEntryComponent', () => {
       imports: [CloudEntryComponent],
       providers: [
         { provide: CloudEntryService, useValue: mockEntry },
+        {
+          provide: CloudSignInService,
+          useValue: {
+            options: vi.fn().mockResolvedValue(null),
+            loadClerk: vi.fn(),
+          },
+        },
         { provide: Router, useValue: routerMock },
       ],
     });
@@ -295,5 +307,206 @@ describe('CloudEntryComponent', () => {
     expect(routerMock.navigate).toHaveBeenCalledWith(['/settings/library'], {
       queryParams: { action: 'import', source: 'first-run' },
     });
+  });
+
+  function onboarding(overrides: Record<string, unknown> = {}) {
+    return {
+      state: 'subscription_required',
+      subscriptionStatus: 'None',
+      ready: false,
+      canCheckout: true,
+      canCheckSubscription: true,
+      canManageSubscription: true,
+      canRetry: false,
+      selectedOffer: {
+        offerId: 'standard-monthly',
+        planName: 'Standard',
+        billingCadence: 'Monthly',
+      },
+      ...overrides,
+    } as any;
+  }
+
+  function renderEntry(): { fixture: ReturnType<typeof TestBed.createComponent<CloudEntryComponent>>; compiled: HTMLElement } {
+    const fixture = TestBed.createComponent(CloudEntryComponent);
+    fixture.detectChanges();
+    return { fixture, compiled: fixture.nativeElement as HTMLElement };
+  }
+
+  function expectNoPaymentPolicySurfaces(compiled: HTMLElement): void {
+    const text = compiled.textContent ?? '';
+    expect(compiled.querySelectorAll('a[href*="nostos.page/pricing"]').length).toBe(0);
+    expect(compiled.querySelectorAll('a[href*="nostos.page/account"]').length).toBe(0);
+    expect(text).not.toContain('Paddle');
+    expect(text).not.toContain('Continue to checkout');
+    expect(text).not.toContain('Re-subscribe');
+    expect(text).not.toContain('Manage subscription');
+    expect(text).not.toContain('Update payment');
+    expect(text).not.toContain('View Nostos Cloud plans');
+    expect(text).not.toContain('Account & billing');
+    expect(text).not.toContain('Standard');
+    expect(text).not.toContain('Monthly');
+  }
+
+  function expectReturnToAppLink(compiled: HTMLElement): HTMLAnchorElement {
+    const link = compiled.querySelector('[data-testid="cloud-entry-return-app"]') as HTMLAnchorElement | null;
+    expect(link).not.toBeNull();
+    expect(link!.tagName).toBe('A');
+    expect(link!.getAttribute('href')).toBe('nostos://paired');
+    expect(link!.textContent?.trim()).toBe('Return to the app');
+    return link!;
+  }
+
+  describe('opened from the mobile app', () => {
+    beforeEach(() => {
+      mockEntry.openedFromApp.set(true);
+    });
+
+    it('signed_out keeps brand copy and disables sign-up on the embedded form', async () => {
+      mockEntry.view.set({ kind: 'signed_out' });
+      const { fixture, compiled } = renderEntry();
+      await new Promise((resolve) => setTimeout(resolve));
+      fixture.detectChanges();
+
+      expect(compiled.textContent).toContain('Come home to your reading.');
+      expect(compiled.textContent).toContain('Sign in to your Nostos Cloud account to pair this phone.');
+      expect(compiled.textContent).not.toContain('Sign in or create an account to open your private Nostos library.');
+
+      const signIn = fixture.debugElement.query(By.directive(CloudSignInComponent));
+      expect(signIn).toBeTruthy();
+      expect(signIn.componentInstance.allowSignUp()).toBe(false);
+      expect(compiled.querySelector('app-cloud-sign-in button')?.textContent?.trim()).toBe('Sign in');
+    });
+
+    it('subscription_required hides pricing, plan and checkout and offers Check again + Return to the app', () => {
+      mockEntry.view.set({ kind: 'subscription_required', onboarding: onboarding() });
+      const { compiled } = renderEntry();
+
+      expectNoPaymentPolicySurfaces(compiled);
+      expect(compiled.textContent).toContain('Nostos Cloud');
+      expect(compiled.textContent).toContain('An active Nostos Cloud library is needed.');
+      expect(compiled.textContent).toContain(
+        'Manage your Nostos Cloud account in a browser outside the app, then check again.',
+      );
+      expectReturnToAppLink(compiled);
+
+      const check = Array.from(compiled.querySelectorAll('button')).find((b) =>
+        (b.textContent ?? '').includes('Check again'),
+      ) as HTMLButtonElement;
+      expect(check).toBeTruthy();
+      check.click();
+      expect(mockEntry.checkSubscription).toHaveBeenCalledTimes(1);
+    });
+
+    it('subscription_required without Check again still offers the Return to the app link', () => {
+      mockEntry.view.set({
+        kind: 'subscription_required',
+        onboarding: onboarding({ canCheckSubscription: false }),
+      });
+      const { compiled } = renderEntry();
+
+      expectNoPaymentPolicySurfaces(compiled);
+      expectReturnToAppLink(compiled);
+      expect(compiled.querySelectorAll('button').length).toBe(0);
+    });
+
+    it('payment_recovery hides Paddle, update payment, plan and cadence and offers Check again + Return to the app', () => {
+      mockEntry.view.set({
+        kind: 'payment_recovery',
+        onboarding: onboarding({ state: 'past_due', subscriptionStatus: 'PastDue' }),
+      });
+      const { compiled } = renderEntry();
+
+      expectNoPaymentPolicySurfaces(compiled);
+      expect(compiled.textContent).toContain('Access');
+      expect(compiled.textContent).toContain('Your Nostos Cloud library needs attention.');
+      expect(compiled.textContent).toContain(
+        'Manage your Nostos Cloud account in a browser outside the app, then check again.',
+      );
+      expectReturnToAppLink(compiled);
+
+      const check = Array.from(compiled.querySelectorAll('button')).find((b) =>
+        (b.textContent ?? '').includes('Check again'),
+      ) as HTMLButtonElement;
+      expect(check).toBeTruthy();
+      check.click();
+      expect(mockEntry.checkSubscription).toHaveBeenCalledTimes(1);
+      expect(mockEntry.beginCheckout).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['canceled', { state: 'canceled', subscriptionStatus: 'Canceled' }],
+      ['inactive', { state: 'inactive', subscriptionStatus: 'Inactive' }],
+    ])('%s hides pricing, plan, re-subscribe and manage subscription and offers Check again + Return to the app', (kind, state) => {
+      mockEntry.view.set({ kind: kind as CloudEntryView['kind'], onboarding: onboarding(state) });
+      const { compiled } = renderEntry();
+
+      expectNoPaymentPolicySurfaces(compiled);
+      expect(compiled.textContent).toContain('Access');
+      expect(compiled.textContent).toContain('This Nostos Cloud library isn’t active.');
+      expect(compiled.textContent).toContain(
+        'Manage your Nostos Cloud account in a browser outside the app, then check again.',
+      );
+      expect(compiled.textContent).not.toContain('Your subscription has ended.');
+      expect(compiled.textContent).not.toContain('Your subscription isn’t active.');
+      expectReturnToAppLink(compiled);
+
+      const check = Array.from(compiled.querySelectorAll('button')).find((b) =>
+        (b.textContent ?? '').includes('Check again'),
+      ) as HTMLButtonElement;
+      expect(check).toBeTruthy();
+      check.click();
+      expect(mockEntry.checkSubscription).toHaveBeenCalledTimes(1);
+      expect(mockEntry.beginCheckout).not.toHaveBeenCalled();
+    });
+
+    it('account_deletion hides billing copy and link and adds Return to the app', () => {
+      mockEntry.view.set({ kind: 'account_deletion' });
+      mockEntry.accountDeletionStatus.set({
+        state: 'GracePeriod',
+        gracePeriodDays: 14,
+        requestedAtUtc: '2026-10-01T12:00:00Z',
+        eligibleAtUtc: '2026-10-15T12:00:00Z',
+        completedAtUtc: null,
+        canCancel: true,
+        portableExportUrl: '/api/portability/export',
+      });
+      mockEntry.accountDeletionStatusFailed.set(true);
+      mockEntry.accountDeletionSessionExpired.set(true);
+      mockEntry.deletionExportUrl.set('/api/portability/export');
+      mockEntry.accountManagementUrl.set('https://nostos.page/account');
+
+      const { compiled } = renderEntry();
+      const text = compiled.textContent ?? '';
+
+      expect(text).toContain('Deletion pending');
+      expect(text).toContain('15 Oct 2026');
+      expect(text).not.toContain('Account & billing');
+      expect(text).not.toContain('Your subscription will not renew while deletion is pending');
+      expect(text).not.toContain('subscribe again');
+      expect(compiled.querySelectorAll('a[href*="nostos.page/account"]').length).toBe(0);
+      expect(compiled.querySelector('a[href="/api/portability/export"]')).not.toBeNull();
+      expect(text).toContain('Export my library');
+      expect(text).toContain('Cancel deletion');
+      expect(text).toContain('Check status');
+      expect(text).toContain('Sign in again');
+      expect(compiled.querySelector('a[href="/api/auth/login"]')).not.toBeNull();
+      expectReturnToAppLink(compiled);
+
+      const cancel = Array.from(compiled.querySelectorAll('button')).find((button) =>
+        (button.textContent ?? '').includes('Cancel deletion'),
+      ) as HTMLButtonElement;
+      cancel.click();
+      expect(mockEntry.cancelAccountDeletion).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('signed_out keeps the browser copy and sign-up when not opened from the app', () => {
+    mockEntry.openedFromApp.set(false);
+    mockEntry.view.set({ kind: 'signed_out' });
+    const { compiled } = renderEntry();
+
+    expect(compiled.textContent).toContain('Sign in or create an account to open your private Nostos library.');
+    expect(compiled.textContent).not.toContain('pair this phone');
   });
 });

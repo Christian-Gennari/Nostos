@@ -36,32 +36,60 @@ public static class AssistantEndpoints
         var changesets = group.MapGroup("/changesets/{changesetId}");
         changesets.MapPost("/preview", (string changesetId, AssistantChangesetPreviewRequest request,
             AssistantChangesetCoordinator coordinator, CancellationToken ct) =>
-            ActionResultAsync(coordinator.PreviewAsync(changesetId, request, ct)));
+            PreviewChangesetAsync(changesetId, request, coordinator, ct));
         changesets.MapPost("/apply", (string changesetId, AssistantChangesetApplyRequest request,
             AssistantChangesetCoordinator coordinator, CancellationToken ct) =>
-            ActionResultAsync(coordinator.ApplyAsync(changesetId, request, ct)));
+            ApplyChangesetAsync(changesetId, request, coordinator, ct));
         changesets.MapPost("/discard", (string changesetId, AssistantChangesetTokenRequest request,
             AssistantChangesetCoordinator coordinator) =>
-            ActionResult(coordinator.Discard(changesetId, request)));
+            DiscardChangeset(changesetId, request, coordinator));
         changesets.MapPost("/undo", (string changesetId, AssistantChangesetTokenRequest request,
             AssistantChangesetCoordinator coordinator, CancellationToken ct) =>
-            ActionResultAsync(coordinator.UndoAsync(changesetId, request, ct)));
+            UndoChangesetAsync(changesetId, request, coordinator, ct));
         return routes;
     }
 
-    private static async Task<IResult> StatusAsync(
+    internal static Task<IResult> PreviewChangesetAsync(
+        string changesetId,
+        AssistantChangesetPreviewRequest request,
+        AssistantChangesetCoordinator coordinator,
+        CancellationToken ct) =>
+        ActionResultAsync(coordinator.PreviewAsync(changesetId, request, ct));
+
+    internal static Task<IResult> ApplyChangesetAsync(
+        string changesetId,
+        AssistantChangesetApplyRequest request,
+        AssistantChangesetCoordinator coordinator,
+        CancellationToken ct) =>
+        ActionResultAsync(coordinator.ApplyAsync(changesetId, request, ct));
+
+    internal static IResult DiscardChangeset(
+        string changesetId,
+        AssistantChangesetTokenRequest request,
+        AssistantChangesetCoordinator coordinator) =>
+        ActionResult(coordinator.Discard(changesetId, request));
+
+    internal static Task<IResult> UndoChangesetAsync(
+        string changesetId,
+        AssistantChangesetTokenRequest request,
+        AssistantChangesetCoordinator coordinator,
+        CancellationToken ct) =>
+        ActionResultAsync(coordinator.UndoAsync(changesetId, request, ct));
+
+    internal static async Task<IResult> StatusAsync(
         IAiProviderConfigResolver config,
         IAiAccessPolicy access,
         CancellationToken ct)
     {
         if (!await access.IsAllowedAsync(ct))
-            return Results.Ok(new AssistantStatusResponse(false));
+            return Results.Ok(new AssistantStatusResponse(false, false));
 
         var effective = await config.GetEffectiveLlmAsync(ct);
-        return Results.Ok(new AssistantStatusResponse(effective.IsAvailable));
+        var voice = await config.GetEffectiveSttAsync(ct);
+        return Results.Ok(new AssistantStatusResponse(effective.IsAvailable, voice.IsAvailable));
     }
 
-    private static async Task<IResult> TurnAsync(
+    internal static async Task<IResult> TurnAsync(
         HttpContext http,
         AssistantTurnRequest request,
         AssistantOrchestrator orchestrator,
@@ -100,7 +128,7 @@ public static class AssistantEndpoints
         }
     }
 
-    private static async Task StreamTurnAsync(
+    internal static async Task StreamTurnAsync(
         HttpContext http,
         AssistantTurnRequest request,
         AssistantOrchestrator orchestrator,
@@ -232,7 +260,7 @@ public static class AssistantEndpoints
         }
     }
 
-    private static IResult CancelTurn(
+    internal static IResult CancelTurn(
         AssistantTurnCancelRequest request,
         AssistantTurnExecutionRegistry executions,
         IAssistantOwner owner)
@@ -439,4 +467,4 @@ public static class AssistantEndpoints
     }
 }
 
-public sealed record AssistantStatusResponse(bool Available);
+public sealed record AssistantStatusResponse(bool Available, bool VoiceAvailable);

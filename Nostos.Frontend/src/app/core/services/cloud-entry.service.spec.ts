@@ -10,6 +10,7 @@ import { CloudOnboardingService } from './cloud-onboarding.service';
 import { DeploymentCapabilitiesService } from './deployment-capabilities.service';
 import { createDeploymentCapabilitiesServiceMock } from './deployment-capabilities.testing';
 import { PortableLibraryService } from './portable-library.service';
+import { isOpenedFromAppLocation } from '../../pair/pair-return';
 
 describe('CloudEntryService', () => {
   let service: CloudEntryService;
@@ -890,5 +891,121 @@ describe('CloudEntryService', () => {
     await service.retry();
     expect(onboarding.provision).toHaveBeenCalledTimes(1);
     expect(service.view().kind).toBe('provisioning');
+  });
+
+  describe('opened from the mobile app', () => {
+    it('recognises only /pair or /approve with the exact return=app value', () => {
+      expect(isOpenedFromAppLocation({ pathname: '/pair', search: '?code=K7Q-4MZ&return=app' })).toBe(true);
+      expect(isOpenedFromAppLocation({ pathname: '/pair/', search: '?return=app' })).toBe(true);
+      expect(isOpenedFromAppLocation({ pathname: '/approve', search: '?code=K7Q-4MZ&return=app' })).toBe(true);
+      expect(isOpenedFromAppLocation({ pathname: '/APPROVE/', search: '?return=app' })).toBe(true);
+      expect(isOpenedFromAppLocation({ pathname: '/Pair', search: '?return=app' })).toBe(true);
+
+      expect(isOpenedFromAppLocation({ pathname: '/start', search: '?return=app' })).toBe(false);
+      expect(isOpenedFromAppLocation({ pathname: '/pair', search: '?code=K7Q-4MZ' })).toBe(false);
+      expect(isOpenedFromAppLocation({ pathname: '/pair', search: '?return=APP' })).toBe(false);
+      expect(isOpenedFromAppLocation({ pathname: '/pair', search: '?return=nope' })).toBe(false);
+      expect(isOpenedFromAppLocation({ pathname: '/pairing', search: '?return=app' })).toBe(false);
+      expect(isOpenedFromAppLocation({ pathname: '/pair/extra', search: '?return=app' })).toBe(false);
+    });
+
+    it.each([
+      '/pair?code=K7Q-4MZ&return=app',
+      '/approve?code=K7Q-4MZ&return=app',
+    ])('marks %s as opened from the app', async (url) => {
+      history.replaceState({}, '', url);
+      capabilities.get.mockReturnValue(of(cloudCapabilities));
+      auth.getSession.mockReturnValue(of({
+        authenticated: false,
+        accountState: null,
+        account: null,
+      }));
+      auth.loginUrl.mockReturnValue('/api/auth/login');
+
+      expect(service.openedFromApp()).toBe(false);
+      await service.initialize();
+      expect(service.openedFromApp()).toBe(true);
+      expect(service.view().kind).toBe('signed_out');
+    });
+
+    it('stays false for a normal browser visit to /pair without return=app', async () => {
+      history.replaceState({}, '', '/pair?code=K7Q-4MZ');
+      capabilities.get.mockReturnValue(of(cloudCapabilities));
+      auth.getSession.mockReturnValue(of({
+        authenticated: false,
+        accountState: null,
+        account: null,
+      }));
+      auth.loginUrl.mockReturnValue('/api/auth/login');
+
+      await service.initialize();
+      expect(service.openedFromApp()).toBe(false);
+      expect(service.view().kind).toBe('signed_out');
+    });
+
+    it('never creates checkout or a billing portal when opened from the app', async () => {
+      history.replaceState({}, '', '/pair?code=K7Q-4MZ&return=app');
+      capabilities.get.mockReturnValue(of(cloudCapabilities));
+      auth.getSession.mockReturnValue(of(session));
+      onboarding.getState.mockReturnValue(of({
+        state: 'subscription_required',
+        subscriptionStatus: 'None',
+        ready: false,
+        canCheckout: true,
+        canCheckSubscription: true,
+        canManageSubscription: true,
+        canRetry: false,
+        selectedOffer: {
+          offerId: 'standard-monthly',
+          planName: 'Standard',
+          billingCadence: 'Monthly',
+        },
+      }));
+
+      await service.initialize();
+
+      expect(service.openedFromApp()).toBe(true);
+      expect(service.view().kind).toBe('subscription_required');
+      expect(await service.beginCheckout('standard-monthly')).toBeNull();
+      expect(await service.openBillingPortal()).toBeNull();
+      expect(onboarding.createCheckout).not.toHaveBeenCalled();
+      expect(onboarding.createBillingPortal).not.toHaveBeenCalled();
+      expect(service.checkoutRedirect()).toBeNull();
+    });
+
+    it('never auto-advances checkout when the app-origin flag is set', async () => {
+      history.replaceState({}, '', '/start?offer=standard-monthly');
+      sessionStorage.clear();
+      capabilities.get.mockReturnValue(of(cloudCapabilities));
+      auth.getSession.mockReturnValue(of(session));
+      onboarding.getState.mockReturnValue(of({
+        state: 'subscription_required',
+        subscriptionStatus: 'None',
+        ready: false,
+        canCheckout: true,
+        canCheckSubscription: true,
+        canManageSubscription: false,
+        canRetry: false,
+        selectedOffer: {
+          offerId: 'standard-monthly',
+          planName: 'Standard',
+          billingCadence: 'Monthly',
+        },
+      }));
+
+      await service.initialize();
+      expect(service.openedFromApp()).toBe(false);
+      expect(onboarding.createCheckout).toHaveBeenCalledTimes(1);
+
+      onboarding.createCheckout.mockClear();
+      service.checkoutRedirect.set(null);
+      service.openedFromApp.set(true);
+      await (service as unknown as {
+        maybeAutoAdvanceCheckout: (snapshot: unknown) => Promise<void>;
+      }).maybeAutoAdvanceCheckout(service.view().onboarding);
+
+      expect(onboarding.createCheckout).not.toHaveBeenCalled();
+      expect(service.checkoutRedirect()).toBeNull();
+    });
   });
 });

@@ -18,11 +18,16 @@ export interface StudioSourceReturnSnapshotV1 {
   };
 }
 
-export interface ReaderReturnOriginV1 {
-  version: 1;
-  kind: 'studio';
-  writingId: string;
-}
+export type ReaderReturnOriginV1 =
+  | {
+      version: 1;
+      kind: 'studio';
+      writingId: string;
+    }
+  | {
+      version: 1;
+      kind: 'home';
+    };
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
@@ -120,13 +125,26 @@ export function readerReturnOriginState(
   };
 }
 
+/** The reader was opened from Home: closing it returns to /home. */
+export function homeReaderReturnOriginState(): Record<string, ReaderReturnOriginV1> {
+  return {
+    [READER_RETURN_ORIGIN_STATE_KEY]: {
+      version: 1,
+      kind: 'home',
+    },
+  };
+}
+
 export function readReaderReturnOrigin(state: unknown): ReaderReturnOriginV1 | null {
   const raw = asRecord(state)[READER_RETURN_ORIGIN_STATE_KEY];
   if (!raw || typeof raw !== 'object') return null;
 
   const origin = raw as Record<string, unknown>;
+  if (origin['version'] !== 1) return null;
+  if (origin['kind'] === 'home') return { version: 1, kind: 'home' };
+  if (origin['kind'] !== 'studio') return null;
   const writingId = typeof origin['writingId'] === 'string' ? origin['writingId'].trim() : '';
-  if (origin['version'] !== 1 || origin['kind'] !== 'studio' || !writingId) return null;
+  if (!writingId) return null;
 
   return { version: 1, kind: 'studio', writingId };
 }

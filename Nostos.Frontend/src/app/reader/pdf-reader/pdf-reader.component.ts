@@ -32,6 +32,8 @@ import {
 } from 'ngx-extended-pdf-viewer';
 import './pdf-defaults';
 import { EMPTY } from 'rxjs';
+import { tap } from 'rxjs/operators';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { PageHighlight, PdfAnnotationManager } from './pdf-annotation-manager';
 import { bookFileUrl } from '../../core/book-url';
@@ -70,6 +72,7 @@ import {
 import { NoteLocationCoordinator, newNotesSince } from '../shared/note-location-coordinator';
 import { commitNote } from '../shared/note-save';
 import { ReaderProgressReporter } from '../shared/reader-progress-reporter';
+import { ReaderLookupSession } from '../reader-lookup-session';
 import { PassageDraft, PassageMark, excerptOf } from '../passage/passage-mark';
 import { isDesktopMouseSelection, type SelectionAnchor } from '../selection-anchor';
 import {
@@ -143,6 +146,7 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
   private pdfSearch = inject(NgxExtendedPdfViewerService);
   private cdr = inject(ChangeDetectorRef);
   private destroyRef = inject(DestroyRef);
+  private readonly lookupSession = inject(ReaderLookupSession, { optional: true });
 
   /**
    * This component's own host element. The library renders the viewer and find
@@ -238,6 +242,12 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
   surfaceInteracted = output<void>();
   /** A click or tap landed on saved highlights; the shell opens the one to show. */
   highlightActivated = output<HighlightHit[]>();
+  /** Normal reading progress was saved; the shell clears a continue landing's URL. */
+  progressSaved = output<{ location: string; percentage: number }>();
+  /** An internal link or search result is about to jump; enter lookup first. */
+  inReaderJumpRequested = output<void>();
+  /** Paging during lookup returned to the saved place; lookup ended on its own. */
+  lookupEndedAutomatically = output<void>();
   /** The mouse is over a saved highlight, which shows the pointer cursor. */
   readonly overHighlight = signal(false);
   private hoverPoint: { target: EventTarget | null; x: number; y: number } | null = null;
@@ -420,6 +430,8 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
     destroyRef: this.destroyRef,
     // Writes stay closed until the opening page has been displayed.
     isReady: () => this.initialLoadComplete,
+    // Lookup mode closes saving: looking something up never moves the place.
+    canSave: () => this.lookupSession?.canSaveProgress() ?? true,
     // A page is the whole position: the same page in another book is still a
     // new place, so the book is part of the comparison.
     isSamePosition: (previous, current) =>
@@ -428,14 +440,41 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
     concurrency: 'merge',
     write: (report) => {
       if (report.bookId !== this.bookId()) return EMPTY;
-      return this.booksService.updateProgress(report.bookId, report.location, report.percentage);
+      return this.booksService
+        .updateProgress(report.bookId, report.location, report.percentage)
+        .pipe(
+          tap(() => {
+            this.lookupSession?.recordNormalReadingPlace(report.location, report.percentage);
+            this.progressSaved.emit({ location: report.location, percentage: report.percentage });
+          }),
+        );
     },
     onWriteError: (error) => console.warn('Could not save reading progress:', error),
   });
 
+  /** Opened page restore is not a page turn during lookup. */
+  private suppressLookupRecording = false;
+  /** Page already counted as a lookup page turn, so a duplicate event is ignored. */
+  private lastLookupPageRecorded: number | null = null;
+  /** A page whose progress report is already covered by a Go back restore. */
+  private suppressNextPageSave: number | null = null;
+  /** True while Go back restores the saved page; that move writes nothing. */
+  private returningToSavedPlace = false;
+  /** True when a non-lookup continue landing should save its confirmed page once load finishes. */
+  private saveConfirmedLanding = false;
+  /** True while a PDF search may jump to a matching page; cleared on non-search moves or zero matches. */
+  private pendingSearchJump = false;
+
   constructor() {
     this.destroyRef.onDestroy(() => {
       this.ngOnDestroy();
+    });
+
+    effect(() => {
+      const status = this.searchState().status;
+      if (status === 'idle' || status === 'not-found') {
+        this.pendingSearchJump = false;
+      }
     });
 
     effect(() => {
@@ -451,18 +490,28 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
   }
 
   search(query: string): void {
+    this.pendingSearchJump = query.trim().length > 0;
     this.searchController.search(query);
   }
 
   nextSearchResult(): void {
+    if (this.searchState().total > 0) {
+      this.pendingSearchJump = true;
+      this.inReaderJumpRequested.emit();
+    }
     this.searchController.nextResult();
   }
 
   previousSearchResult(): void {
+    if (this.searchState().total > 0) {
+      this.pendingSearchJump = true;
+      this.inReaderJumpRequested.emit();
+    }
     this.searchController.previousResult();
   }
 
   clearSearch(): void {
+    this.pendingSearchJump = false;
     this.searchController.clear();
   }
 
@@ -529,7 +578,34 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
       { explicit: true },
     );
 
+    // Capture phase: a pdf.js internal link must enter lookup before pdf.js's
+    // own click handler follows it.
+    this.host.nativeElement.addEventListener('click', this.onPdfClickCapture, true);
     this.resetForBook();
+  }
+
+  private readonly onPdfClickCapture = (event: MouseEvent): void => {
+    const anchor = this.internalLinkAnchorOf(event.target);
+    if (!anchor) return;
+    this.capturedLinkClick = event;
+    this.pendingInternalLinkJump = true;
+    this.inReaderJumpRequested.emit();
+  };
+
+  private capturedLinkClick: MouseEvent | null = null;
+  private pendingInternalLinkJump = false;
+
+  private internalLinkAnchorOf(target: EventTarget | null): Element | null {
+    const element = target as Element | null;
+    const anchor =
+      element && typeof element.closest === 'function' ? element.closest('.annotationLayer a') : null;
+    if (!anchor) return null;
+    const href = (anchor.getAttribute('href') ?? '').trim();
+    const internal =
+      anchor.classList.contains('internalLink') ||
+      anchor.classList.contains('internal-link') ||
+      href.startsWith('#');
+    return internal ? anchor : null;
   }
 
   /**
@@ -550,6 +626,13 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
 
     this.initialLoadComplete = false;
     this.pendingGroundedSourcePage = null;
+    this.suppressLookupRecording = false;
+    this.lastLookupPageRecorded = null;
+    this.suppressNextPageSave = null;
+    this.returningToSavedPlace = false;
+    this.saveConfirmedLanding = false;
+    this.pendingSearchJump = false;
+    this.pendingInternalLinkJump = false;
     this._currentPage.set(1);
     this.totalPages = 0;
     this.toc.set([]);
@@ -588,17 +671,30 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
 
   next(): void {
     if (this.currentPage < this.totalPages) {
-      this.goTo(this.currentPage + 1);
+      this.pendingSearchJump = false;
+      this.pendingInternalLinkJump = false;
+      this.navigateToPage(this.currentPage + 1, 'forward');
     }
   }
 
   previous(): void {
     if (this.currentPage > 1) {
-      this.goTo(this.currentPage - 1);
+      this.pendingSearchJump = false;
+      this.pendingInternalLinkJump = false;
+      this.navigateToPage(this.currentPage - 1, 'backward');
     }
   }
 
   goTo(target: string | number): void {
+    this.pendingSearchJump = false;
+    this.pendingInternalLinkJump = false;
+    this.navigateToPage(target, 'jump');
+  }
+
+  private navigateToPage(
+    target: string | number,
+    direction: 'forward' | 'backward' | 'jump',
+  ): void {
     let targetPage = this.currentPage;
     let targetYPercent: number | null = null;
 
@@ -629,6 +725,7 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
     }
 
     if (targetPage > 0 && targetPage <= this.totalPages) {
+      const previousPage = this.currentPage;
       this.clearNativeSelection();
       this.highlightWarning.set(null);
       // The pager and the contents list come through here, and set the page
@@ -638,11 +735,129 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
       }
       this.currentPage = targetPage;
       this.updateProgressState(targetPage);
+      if (targetPage !== previousPage) this.recordLookupPageMove(targetPage, previousPage, direction);
       if (targetYPercent !== null) {
         this.scrollToWithinPage(targetPage, targetYPercent);
       } else {
         this.timers.clearTimeout('scrollToWithinPage');
       }
+    }
+  }
+
+  // --- Lookup mode protocol ---
+
+  flushPendingProgress(): boolean {
+    return this.progressReporter.flushPending();
+  }
+
+  cancelPendingProgress(): void {
+    this.progressReporter.cancelPending();
+  }
+
+  getCurrentProgressPercent(): number {
+    return this.progress().percentage;
+  }
+
+  saveCurrentPlaceNow(
+    options?: { reopen?: boolean },
+  ): { location: string; percentage: number } | null {
+    if (this.currentPage <= 0) return null;
+    const location = this.locationForPage(this.currentPage);
+    const percentage = this.getCurrentProgressPercent();
+    this.progressReporter.cancelPending();
+    this.booksService
+      .updateProgress(this.bookId(), location, percentage, undefined, options)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        error: (error) => console.warn('Could not save reading progress:', error),
+      });
+    this.progressReporter.markPositionSaved({
+      bookId: this.bookId(),
+      location,
+      percentage,
+    });
+    this.progressSaved.emit({ location, percentage });
+    return { location, percentage };
+  }
+
+  /**
+   * Go back to the saved page without writing it: the next report for that page
+   * is suppressed and marked saved, so only a later page turn writes again.
+   */
+  returnToSavedPlace(location: string): void {
+    const page = this.savedPageNumber(location) ?? this.currentPage;
+    this.progressReporter.cancelPending();
+    this.saveConfirmedLanding = false;
+    this.pendingSearchJump = false;
+    this.pendingInternalLinkJump = false;
+    this.suppressNextPageSave = page;
+    this.returningToSavedPlace = true;
+    try {
+      this.navigateToPage(location, 'jump');
+    } finally {
+      this.returningToSavedPlace = false;
+    }
+    this.progressReporter.markPositionSaved({
+      bookId: this.bookId(),
+      location: this.locationForPage(page),
+      percentage: this.getCurrentProgressPercent(),
+    });
+  }
+
+  matchesSavedLocation(savedLocation: string): boolean {
+    return this.savedPageNumber(savedLocation) === this.currentPage;
+  }
+
+  private locationForPage(page: number): string {
+    return JSON.stringify({ pageNumber: page, yPercent: 0, rects: [] });
+  }
+
+  private savedPageNumber(savedLocation: string | null | undefined): number | null {
+    if (!savedLocation) return null;
+    const trimmed = savedLocation.trim();
+    if (trimmed.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        const page = Number(parsed?.pageNumber);
+        if (Number.isFinite(page) && page > 0) return page;
+      } catch {
+        // Fall through to a plain page number.
+      }
+    }
+    const page = Number(trimmed);
+    return Number.isFinite(page) && page > 0 ? page : null;
+  }
+
+  private recordLookupPageMove(
+    page: number,
+    previousPage: number,
+    direction: 'forward' | 'backward' | 'jump',
+  ): void {
+    if (this.returningToSavedPlace) return;
+    const session = this.lookupSession;
+    if (!session?.active()) {
+      this.lastLookupPageRecorded = null;
+      return;
+    }
+    if (this.suppressLookupRecording) return;
+    if (this.lastLookupPageRecorded === page && page === previousPage) return;
+    this.lastLookupPageRecorded = page;
+    const savedLocation = session.savedPlace()?.location ?? null;
+    const matchesSaved = this.savedPageNumber(savedLocation) === page;
+    const percentage = this.progress().percentage;
+    const outcome = session.recordPageTurnDuringLookup(
+      direction,
+      this.locationForPage(page),
+      percentage,
+      matchesSaved,
+    );
+    if (outcome === 'ended-at-saved-place') {
+      this.progressReporter.markPositionSaved({
+        bookId: this.bookId(),
+        location: this.locationForPage(page),
+        percentage,
+      });
+      this.lookupEndedAutomatically.emit();
     }
   }
 
@@ -674,19 +889,35 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
       this.sourcePageLabels.set(target.pdfPage, sourceLabel);
     }
 
+    const shouldSaveContinueLanding = !!this.lookupSession && !this.lookupSession.active();
+
     // ReaderShell can receive a grounded citation before pdf.js has emitted
     // pagesLoaded. goTo() rejects pages above totalPages=0, so remember this
     // exact physical page until the document is ready rather than consuming
     // the source link and silently staying on page 1.
     if (this.totalPages <= 0) {
       this.pendingGroundedSourcePage = target.pdfPage;
+      this.saveConfirmedLanding = shouldSaveContinueLanding;
       this.highlightSourcePassage(target.excerpt);
       return;
     }
 
     this.pendingGroundedSourcePage = null;
+    this.saveConfirmedLanding = shouldSaveContinueLanding;
     this.goTo(target.pdfPage);
+    if (this.initialLoadComplete) this.saveConfirmedLandingIfNeeded();
     this.highlightSourcePassage(target.excerpt);
+  }
+
+  private saveConfirmedLandingIfNeeded(): void {
+    if (this.lookupSession?.active()) {
+      this.saveConfirmedLanding = false;
+      return;
+    }
+    if (!this.saveConfirmedLanding) return;
+    this.saveConfirmedLanding = false;
+    const saved = this.saveCurrentPlaceNow();
+    if (saved) this.lookupSession?.recordNormalReadingPlace(saved.location, saved.percentage);
   }
 
   getCurrentLocation(): string {
@@ -807,18 +1038,42 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
     if (this.pendingGroundedSourcePage !== null) {
       const groundedPage = this.pendingGroundedSourcePage;
       this.pendingGroundedSourcePage = null;
-      this.goTo(groundedPage);
-      this.timers.replaceTimeout('initialLoad', () => (this.initialLoadComplete = true), 500);
+      this.suppressLookupRecording = true;
+      try {
+        this.goTo(groundedPage);
+      } finally {
+        this.suppressLookupRecording = false;
+      }
+      this.timers.replaceTimeout(
+        'initialLoad',
+        () => {
+          this.initialLoadComplete = true;
+          this.saveConfirmedLandingIfNeeded();
+        },
+        500,
+      );
     } else if (!this.initialLoadComplete) {
       const startLoc = this.initialLocation();
 
-      if (startLoc) {
-        this.goTo(startLoc);
-      } else {
-        this.updateProgressState(1);
+      this.suppressLookupRecording = true;
+      try {
+        if (startLoc) {
+          this.goTo(startLoc);
+        } else {
+          this.updateProgressState(1);
+        }
+      } finally {
+        this.suppressLookupRecording = false;
       }
 
-      this.timers.replaceTimeout('initialLoad', () => (this.initialLoadComplete = true), 500);
+      this.timers.replaceTimeout(
+        'initialLoad',
+        () => {
+          this.initialLoadComplete = true;
+          this.saveConfirmedLandingIfNeeded();
+        },
+        500,
+      );
     }
   }
 
@@ -893,13 +1148,31 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
     // The viewer's `page` model is `number | undefined` (ngx-extended-pdf-viewer 26+);
     // undefined means no document page yet, which is not a move.
     if (newPage === undefined) return;
-    if (newPage !== this.currentPage) {
+    const previousPage = this.currentPage;
+    let direction: 'forward' | 'backward' | 'jump' =
+      newPage === previousPage + 1
+        ? 'forward'
+        : newPage === previousPage - 1
+          ? 'backward'
+          : 'jump';
+    const internalLinkJump = this.pendingInternalLinkJump;
+    this.pendingInternalLinkJump = false;
+    if (newPage !== previousPage) {
+      if (internalLinkJump) {
+        direction = 'jump';
+      }
+      if (this.pendingSearchJump) {
+        this.pendingSearchJump = false;
+        direction = 'jump';
+        this.inReaderJumpRequested.emit();
+      }
       this.clearNativeSelection();
       this.highlightWarning.set(null);
       this.notifyReaderMoved();
     }
     this.currentPage = newPage;
     this.updateProgressState(newPage);
+    if (newPage !== previousPage) this.recordLookupPageMove(newPage, previousPage, direction);
   }
 
   onTextLayerRendered(event: TextLayerRenderedEvent): void {
@@ -964,6 +1237,11 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
   }
 
   onSurfaceClick(event: MouseEvent): void {
+    if (this.capturedLinkClick === event) {
+      this.capturedLinkClick = null;
+    } else if (this.internalLinkAnchorOf(event.target)) {
+      this.inReaderJumpRequested.emit();
+    }
     const now = Date.now();
     if (
       shouldSuppressTouchClick(
@@ -1533,6 +1811,10 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
     });
 
     const location = JSON.stringify({ pageNumber: page, yPercent: 0, rects: [] });
+    if (this.suppressNextPageSave === page) {
+      this.suppressNextPageSave = null;
+      return;
+    }
     this.progressReporter.report({ bookId: this.bookId(), location, percentage });
   }
 
@@ -1600,6 +1882,7 @@ export class PdfReader implements OnInit, OnChanges, OnDestroy, IReader {
   ngOnDestroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.host.nativeElement.removeEventListener('click', this.onPdfClickCapture, true);
     this.timers.cancelAll();
     this.readAlongSync.end();
     this.readAloudBridge.reset();

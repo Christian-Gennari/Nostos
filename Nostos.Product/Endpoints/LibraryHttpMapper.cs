@@ -16,18 +16,27 @@ namespace Nostos.Backend.Endpoints;
 /// </summary>
 public static class LibraryHttpMapper
 {
-    public static IResult? MapError(LibraryCommandResultDto envelope)
+    public static bool TryGetError(
+        LibraryCommandResultDto envelope,
+        out string code,
+        out string message,
+        out int status)
     {
-        var code = envelope.Data switch
+        code = envelope.Data switch
         {
             LibraryErrorDto e => e.Code,
             LibraryConfirmationErrorDto c => c.Code,
             _ => null,
-        };
-        if (code is null)
-            return null;
+        } ?? string.Empty;
+        message = envelope.Reply;
+        if (code.Length == 0)
+        {
+            status = 0;
+            message = string.Empty;
+            return false;
+        }
 
-        var status = code switch
+        status = code switch
         {
             var c when c.Contains("_not_found", StringComparison.Ordinal) => StatusCodes.Status404NotFound,
             var c when c.StartsWith("invalid_", StringComparison.Ordinal) => StatusCodes.Status400BadRequest,
@@ -36,7 +45,14 @@ public static class LibraryHttpMapper
                 or "book_in_use" => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status422UnprocessableEntity,
         };
+        return true;
+    }
 
-        return ApiErrors.Problem(status, code, envelope.Reply);
+    public static IResult? MapError(LibraryCommandResultDto envelope)
+    {
+        if (!TryGetError(envelope, out var code, out var message, out var status))
+            return null;
+
+        return ApiErrors.Problem(status, code, message);
     }
 }

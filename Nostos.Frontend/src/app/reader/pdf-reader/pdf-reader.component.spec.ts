@@ -1,3 +1,4 @@
+import { ReaderLookupSession } from '../reader-lookup-session';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Component, input, output } from '@angular/core';
@@ -580,7 +581,7 @@ describe('PdfReader theme-following surround and page inversion (#259)', () => {
     expect(css).toContain('env(safe-area-inset-bottom, 0px)');
     const viewerContainerRule = css.slice(css.indexOf('#viewerContainer'));
     expect(viewerContainerRule).toContain(
-      'calc(var(--toolbar-height, 60px) + env(safe-area-inset-bottom, 0px))',
+      'calc(var(--toolbar-height, 60px) + var(--lookup-bar-clearance, 0px) + env(safe-area-inset-bottom, 0px))',
     );
   });
 });
@@ -1609,6 +1610,7 @@ describe('PdfReader book-change reset, timer cancellation, and host-scoped DOM (
         { provide: BooksService, useValue: booksService },
         { provide: NgxExtendedPdfViewerService, useValue: pdfSearch },
         { provide: PdfAnnotationManager, useValue: annotationManager },
+        ReaderLookupSession,
       ],
     })
       .overrideComponent(PdfReader, {
@@ -1904,6 +1906,65 @@ describe('PdfReader book-change reset, timer cancellation, and host-scoped DOM (
     } finally {
       decoyContainer.remove();
       hostContainer.remove();
+    }
+  });
+
+  it('records an internal PDF link click to an adjacent page as a jump and clears flags on resetForBook', () => {
+    const session = TestBed.inject(ReaderLookupSession);
+    session.initializeForBook({
+      bookId: 'book-1',
+      format: 'pdf',
+      location: JSON.stringify({ pageNumber: 5, yPercent: 0, rects: [] }),
+      percent: 50,
+      finishedAt: null,
+      overallStatus: 'reading',
+      hasSourceTarget: true,
+      intent: 'lookup',
+    });
+    const recordSpy = vi.spyOn(session, 'recordPageTurnDuringLookup');
+
+    fixture = TestBed.createComponent(PdfReader);
+    fixture.componentRef.setInput('bookId', 'book-1');
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance as unknown as {
+      totalPages: number;
+      currentPage: number;
+      initialLoadComplete: boolean;
+      saveConfirmedLanding: boolean;
+      pendingSearchJump: boolean;
+      pendingInternalLinkJump: boolean;
+      onPageChange(page: number): void;
+      resetForBook(): void;
+    };
+    component.totalPages = 10;
+    component.currentPage = 4;
+    component.initialLoadComplete = true;
+
+    const layer = document.createElement('div');
+    layer.className = 'annotationLayer';
+    const anchor = document.createElement('a');
+    anchor.className = 'internalLink';
+    anchor.setAttribute('href', '#page=5');
+    layer.appendChild(anchor);
+    fixture.nativeElement.appendChild(layer);
+
+    try {
+      anchor.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      component.onPageChange(5);
+      expect(recordSpy).toHaveBeenCalledWith('jump', expect.any(String), 50, true);
+      expect(session.active()).toBe(true);
+
+      // Book change resets all pending landing/search/link flags.
+      component.saveConfirmedLanding = true;
+      component.pendingSearchJump = true;
+      component.pendingInternalLinkJump = true;
+      component.resetForBook();
+      expect(component.saveConfirmedLanding).toBe(false);
+      expect(component.pendingSearchJump).toBe(false);
+      expect(component.pendingInternalLinkJump).toBe(false);
+    } finally {
+      layer.remove();
     }
   });
 });

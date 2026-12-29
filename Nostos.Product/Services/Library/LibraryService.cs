@@ -170,14 +170,25 @@ public sealed class LibraryService : ILibraryService, ILibraryChangesetService
         string location,
         int percentage,
         double? playbackRate = null,
+        bool reopen = false,
         CancellationToken ct = default) =>
-        _progress.UpdateProgressAsync(bookId, location, percentage, playbackRate, ct);
+        _progress.UpdateProgressAsync(bookId, location, percentage, playbackRate, reopen, ct);
 
     public Task<LibraryCommandResultDto> ResetProgressAsync(
         Guid bookId,
         bool allEditions = false,
         CancellationToken ct = default) =>
         _progress.ResetProgressAsync(bookId, allEditions, ct);
+
+    public Task<LibraryCommandResultDto> RestorePreJumpProgressAsync(
+        Guid bookId,
+        CancellationToken ct = default) =>
+        _progress.RestorePreJumpProgressAsync(bookId, ct);
+
+    public Task<LibraryCommandResultDto> DismissPreJumpProgressAsync(
+        Guid bookId,
+        CancellationToken ct = default) =>
+        _progress.DismissPreJumpProgressAsync(bookId, ct);
 
     public Task<LibraryCommandResultDto> SetBookStatusAsync(
         Guid bookId,

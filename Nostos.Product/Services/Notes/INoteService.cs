@@ -30,6 +30,11 @@ public interface INoteService
         NoteBrowseQuery query, int limit, int offset, CancellationToken ct = default);
     Task<IReadOnlyList<NoteBookFacetDto>> GetBookFacetsAsync(NoteBrowseQuery query, CancellationToken ct = default);
     Task<NoteSummaryDto> GetSummaryAsync(CancellationToken ct = default);
+    /// <summary>
+    /// One earlier highlight chosen by the client's calendar day; null when none
+    /// qualifies. The same library and day always answer the same note.
+    /// </summary>
+    Task<NoteDto?> GetResurfacedAsync(DateTime beforeUtc, string day, CancellationToken ct = default);
 
     /// <summary>
     /// Adds a <c>[[Topic]]</c> reference for each named topic to each listed note,

@@ -5,6 +5,7 @@ import {
   STUDIO_SOURCE_RETURN_STATE_KEY,
   StudioSourceReturnSnapshotV1,
   hasStudioSourceReturnState,
+  homeReaderReturnOriginState,
   readReaderReturnOrigin,
   readStudioSourceReturnSnapshot,
   readerReturnOriginState,
@@ -132,6 +133,12 @@ describe('reader return origin', () => {
     const state = readerReturnOriginState('w1');
 
     expect(readReaderReturnOrigin(state)).toEqual({ version: 1, kind: 'studio', writingId: 'w1' });
+  });
+
+  it('round-trips Home as an explicit reader return origin', () => {
+    const state = homeReaderReturnOriginState();
+
+    expect(readReaderReturnOrigin(state)).toEqual({ version: 1, kind: 'home' });
   });
 
   it.each([

@@ -95,6 +95,7 @@ public sealed class AiProviderSettingsStoreTests : IDisposable
         effective.ApiKey.Should().Be(apiKey);
         effective.HasKey.Should().BeTrue();
         effective.KeyFromServerEnv.Should().BeFalse();
+        effective.KeyRequired.Should().BeFalse("SelfHosted allows keyless local servers");
 
         string? ciphertextBefore;
         await using (var db = _fixture.CreateContext(path))

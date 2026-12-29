@@ -37,7 +37,7 @@
   /* A stable reading inset keeps prose clear of transient controls in both
      states. The engine paginates once into this box; reveal never reflows it. */
   padding-top: calc(84px + env(safe-area-inset-top, 0px));
-  padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(72px + var(--lookup-bar-clearance, 0px) + env(safe-area-inset-bottom, 0px));
   /* Centre the capped spread, then apply the chosen inset inside it. A max
      between these values makes every preset identical on wider screens. The
      inset is 0/4/8% of the available spread, capped at 80rem, not the monitor. */
@@ -105,7 +105,7 @@
 @media (max-width: 768px) {
   #epub-viewer {
     padding-top: calc(72px + env(safe-area-inset-top, 0px));
-    padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(64px + var(--lookup-bar-clearance, 0px) + env(safe-area-inset-bottom, 0px));
   }
 }
 
@@ -114,7 +114,7 @@
 @media (max-height: 500px) {
   #epub-viewer {
     padding-top: calc(24px + env(safe-area-inset-top, 0px));
-    padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(24px + var(--lookup-bar-clearance, 0px) + env(safe-area-inset-bottom, 0px));
   }
 }
 

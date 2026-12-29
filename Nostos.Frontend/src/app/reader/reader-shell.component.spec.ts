@@ -118,6 +118,25 @@ class PdfReaderStub {
   previous = vi.fn();
   commitHighlight = vi.fn();
   discardHighlight = vi.fn();
+  progressSaved = output<{ location: string; percentage: number }>();
+  inReaderJumpRequested = output<void>();
+  lookupEndedAutomatically = output<void>();
+  getCurrentLocation = vi.fn((): string | null => null);
+  getCurrentProgressPercent = vi.fn(() => this.progress().percentage);
+  flushPendingProgress = vi.fn();
+  cancelPendingProgress = vi.fn();
+  saveCurrentPlaceNow = vi.fn(
+    (_options?: { reopen?: boolean }): { location: string; percentage: number } | null => null,
+  );
+  returnToSavedPlace = vi.fn((_location: string): void => undefined);
+  matchesSavedLocation = vi.fn((_location: string): boolean => false);
+  readAlongSync = {
+    userMoved: signal(0),
+    cueAtVisiblePage: vi.fn(() => null),
+    presentCue: vi.fn(() => Promise.resolve()),
+    setActive: vi.fn(),
+    end: vi.fn(),
+  };
 }
 
 @Component({ selector: 'app-epub-reader', standalone: true, template: '' })
@@ -167,6 +186,7 @@ class EpubReaderStub {
   resetTypography = vi.fn();
   next = vi.fn();
   previous = vi.fn();
+  goTo = vi.fn();
   // IReader surface the shell reads once the reader is active.
   toc = signal<unknown[]>([]);
   progress = signal<{
@@ -177,6 +197,33 @@ class EpubReaderStub {
   }>({ label: '', percentage: 0 });
   currentLocationTarget = signal<unknown>(null);
   goToSource = vi.fn(() => Promise.resolve());
+  progressSaved = output<{ location: string; percentage: number }>();
+  inReaderJumpRequested = output<void>();
+  lookupEndedAutomatically = output<void>();
+  getCurrentLocation = vi.fn((): string | null => null);
+  getCurrentProgressPercent = vi.fn(() => this.progress().percentage);
+  flushPendingProgress = vi.fn();
+  cancelPendingProgress = vi.fn();
+  saveCurrentPlaceNow = vi.fn(
+    (_options?: { reopen?: boolean }): { location: string; percentage: number } | null => null,
+  );
+  returnToSavedPlace = vi.fn((_location: string): void => undefined);
+  matchesSavedLocation = vi.fn((_location: string): boolean => false);
+  readAlongSync = {
+    userMoved: signal(0),
+    cueAtVisiblePage: vi.fn(() => null),
+    presentCue: vi.fn(() => Promise.resolve()),
+    setActive: vi.fn(),
+    end: vi.fn(),
+  };
+  readAloud = {
+    language: () => 'en',
+    begin: vi.fn(() => Promise.resolve({ text: 'Call me Ishmael.' })),
+    step: vi.fn(() => Promise.resolve({ text: 'Some years ago.' })),
+    upcoming: vi.fn(() => []),
+    end: vi.fn(),
+    userMoved: signal(0),
+  };
 }
 
 
@@ -344,7 +391,7 @@ async function configureReaderShell(
       },
       {
         provide: BooksService,
-        useValue: { get: booksGetSpy, updateProgress: vi.fn(() => of(null)) },
+        useValue: { get: booksGetSpy, updateProgress: vi.fn(() => of(null)), resetProgress: vi.fn(() => of(null)) },
       },
       {
         provide: NotesService,
@@ -555,6 +602,30 @@ describe('ReaderShell Studio return origin (#510/#511)', () => {
 
     expect(back).not.toHaveBeenCalled();
     expect(navigate).toHaveBeenCalledWith(['/library', 'book-1'], { replaceUrl: true });
+    fixture.destroy();
+  });
+
+  it('returns to Home when Home opened the reader', async () => {
+    window.history.replaceState(
+      {
+        navigationId: 18,
+        nostosReaderReturnOrigin: { version: 1, kind: 'home' },
+      },
+      '',
+      window.location.href,
+    );
+
+    const fixture = await configureReaderShell();
+    const router = TestBed.inject(Router);
+    const location = TestBed.inject(Location);
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    const back = vi.spyOn(location, 'back');
+
+    fixture.detectChanges();
+    fixture.componentInstance.goBack();
+
+    expect(back).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith(['/home'], { replaceUrl: true });
     fixture.destroy();
   });
 
@@ -4366,5 +4437,996 @@ describe('ReaderShell finishing at 100%', () => {
       request.next({ ...pdfWithAudio, id, finishedAt: '2026-10-01T10:00:00Z', progressPercent: 100 });
       request.complete();
     }
+  });
+});
+
+describe('ReaderShell lookup mode (PR 2C)', () => {
+  const readingBook = (overrides: Partial<Book> = {}) =>
+    ({
+      ...audiobook,
+      id: 'book-1',
+      type: 'ebook',
+      fileName: 'book.pdf',
+      progressPercent: 40,
+      lastLocation: JSON.stringify({ pageNumber: 4, yPercent: 0, rects: [] }),
+      finishedAt: null,
+      ...overrides,
+    }) as Book;
+
+  beforeEach(() => {
+    booksGetSpy.mockReset();
+    localStorage.clear();
+    document.documentElement.removeAttribute('data-theme');
+    mockMatchMedia();
+  });
+
+  async function openLookup(book: Book, params: Record<string, string | number> = {}) {
+    booksGetSpy.mockReturnValue(of(book));
+    const fixture = await configureReaderShell(params, book.id);
+    fixture.detectChanges();
+    fixture.detectChanges();
+    await mountReader(fixture);
+    await new Promise((resolve) => setTimeout(resolve, 130));
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  const pdfStubOf = (fixture: ComponentFixture<ReaderShell>) =>
+    fixture.debugElement.query(By.directive(PdfReaderStub)).componentInstance as PdfReaderStub;
+
+  it('shows the lookup bar for a lookup link, and Go back strips the source params', async () => {
+    const book = readingBook();
+    const fixture = await openLookup(book, { sourcePage: 9 });
+    const bar = fixture.nativeElement.querySelector('[data-testid="reader-lookup-bar"]') as HTMLElement;
+    expect(bar).not.toBeNull();
+    expect(bar.getAttribute('role')).toBe('region');
+    expect(bar.getAttribute('aria-label')).toBe('Reading place');
+    expect(bar.textContent).toContain('Your place: 40%');
+
+    const stub = pdfStubOf(fixture);
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    (fixture.nativeElement.querySelector('[data-testid="lookup-go-back"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.lookupSession.active()).toBe(false);
+    expect(stub.returnToSavedPlace).toHaveBeenCalledWith(book.lastLocation);
+    expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ replaceUrl: true }));
+    expect(fixture.nativeElement.querySelector('[data-testid="reader-lookup-bar"]')).toBeNull();
+    fixture.destroy();
+  });
+
+  it('Read from here moves the place, and Undo restores the previous place', async () => {
+    const book = readingBook();
+    const fixture = await openLookup(book, { sourcePage: 9 });
+    const stub = pdfStubOf(fixture);
+    const books = TestBed.inject(BooksService) as unknown as {
+      updateProgress: ReturnType<typeof vi.fn>;
+    };
+    const currentLocation = JSON.stringify({ pageNumber: 7, yPercent: 0, rects: [] });
+    stub.saveCurrentPlaceNow.mockReturnValue({ location: currentLocation, percentage: 70 });
+
+    (fixture.nativeElement.querySelector('[data-testid="lookup-read-from-here"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(stub.saveCurrentPlaceNow).toHaveBeenCalled();
+    expect(fixture.componentInstance.lookupSession.active()).toBe(false);
+    expect(fixture.nativeElement.querySelector('[data-testid="lookup-place-moved-bar"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="reader-lookup-bar"]')).toBeNull();
+
+    books.updateProgress.mockClear();
+    stub.returnToSavedPlace.mockClear();
+    (fixture.nativeElement.querySelector('[data-testid="lookup-undo"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(books.updateProgress).toHaveBeenCalledWith('book-1', book.lastLocation, 40);
+    expect(stub.returnToSavedPlace).toHaveBeenCalledWith(book.lastLocation);
+    expect(fixture.nativeElement.querySelector('[data-testid="lookup-place-moved-bar"]')).toBeNull();
+    expect(fixture.componentInstance.lookupSession.placeMovedUndo()).toBeNull();
+    fixture.destroy();
+  });
+
+  it('finished lookup asks before Read again and clears the edition finish date', async () => {
+    const finished = readingBook({
+      finishedAt: '2026-11-01T00:00:00Z',
+      progressPercent: 100,
+    });
+    const fixture = await openLookup(finished, { sourcePage: 9, intent: 'lookup' });
+    const stub = pdfStubOf(fixture);
+    const newLocation = JSON.stringify({ pageNumber: 1, yPercent: 0, rects: [] });
+    stub.saveCurrentPlaceNow.mockReturnValue({ location: newLocation, percentage: 1 });
+
+    const bar = fixture.nativeElement.querySelector('[data-testid="reader-lookup-bar"]') as HTMLElement;
+    expect(bar.textContent).toContain('Finished');
+    (fixture.nativeElement.querySelector('[data-testid="lookup-read-again"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    const dialog = fixture.nativeElement.querySelector(
+      '[data-testid="lookup-read-again-confirm"] dialog[role="alertdialog"]',
+    ) as HTMLElement;
+    expect(dialog).not.toBeNull();
+    expect(dialog.textContent).toContain(
+      "Read from here again? This clears this edition's finish date.",
+    );
+
+    (fixture.nativeElement.querySelector(
+      '[data-testid="lookup-read-again-confirm"] .btn-confirm',
+    ) as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(stub.saveCurrentPlaceNow).toHaveBeenCalledWith({ reopen: true });
+    expect(fixture.componentInstance.lookupSession.active()).toBe(false);
+    expect(fixture.componentInstance.book()?.finishedAt).toBeNull();
+    expect(fixture.componentInstance.book()?.progressPercent).toBe(1);
+    expect(fixture.componentInstance.book()?.lastLocation).toBe(newLocation);
+    fixture.destroy();
+  });
+
+  it('dismisses a sustained resume offer and continues to it when asked', async () => {
+    const offerLocation = JSON.stringify({ pageNumber: 6, yPercent: 0, rects: [] });
+    localStorage.setItem(
+      'nostos.lookup-resume-offer.book-1',
+      JSON.stringify({
+        bookId: 'book-1',
+        location: offerLocation,
+        percent: 60,
+        savedAt: '2026-12-01T00:00:00Z',
+      }),
+    );
+    const fixture = await openLookup(readingBook());
+    const offer = fixture.nativeElement.querySelector(
+      '[data-testid="lookup-resume-offer"]',
+    ) as HTMLElement;
+    expect(offer).not.toBeNull();
+    expect(offer.textContent).toContain('You read on to 60% last time. Continue from there?');
+
+    const stub = pdfStubOf(fixture);
+    const books = TestBed.inject(BooksService) as unknown as {
+      updateProgress: ReturnType<typeof vi.fn>;
+    };
+    (fixture.nativeElement.querySelector(
+      '[data-testid="lookup-resume-continue"]',
+    ) as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(stub.goTo).toHaveBeenCalledWith(offerLocation);
+    expect(books.updateProgress).toHaveBeenCalledWith('book-1', offerLocation, 60);
+    expect(fixture.componentInstance.lookupSession.resumeOffer()).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="lookup-resume-offer"]')).toBeNull();
+    fixture.destroy();
+  });
+
+  it('strips a continue landing URL after its first saved position', async () => {
+    const fixture = await openLookup(readingBook(), { sourcePage: 9, intent: 'continue' });
+    expect(fixture.componentInstance.lookupSession.active()).toBe(false);
+    expect(fixture.componentInstance.pendingContinueStrip).toBe(true);
+
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    pdfStubOf(fixture).progressSaved.emit({ location: 'saved', percentage: 40 });
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.pendingContinueStrip).toBe(false);
+    expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ replaceUrl: true }));
+    fixture.destroy();
+  });
+
+  it('does not enter lookup when jumping via TOC on an unstarted book', async () => {
+    const unstarted = readingBook({ lastLocation: null, progressPercent: 0 });
+    const fixture = await openLookup(unstarted);
+    const stub = pdfStubOf(fixture);
+    stub.getCurrentLocation.mockReturnValue(JSON.stringify({ pageNumber: 1, yPercent: 0, rects: [] }));
+    stub.flushPendingProgress.mockReturnValue(false);
+
+    fixture.componentInstance.handleTocClick({ label: 'Chapter 2', target: 10 });
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.lookupSession.active()).toBe(false);
+    expect(stub.goTo).toHaveBeenCalledWith(10);
+    expect(fixture.nativeElement.querySelector('[data-testid="reader-lookup-bar"]')).toBeNull();
+    fixture.destroy();
+  });
+
+  it('does not finish the book or prompt when reaching 100% during lookup', async () => {
+    const book = readingBook({
+      otherEditions: [
+        { id: 'audio-9', type: 'audiobook', progressPercent: 20, finishedAt: null, format: 'm4b' } as any,
+      ],
+    });
+    const fixture = await openLookup(book, { sourcePage: 9, intent: 'lookup' });
+    const stub = pdfStubOf(fixture);
+    const finishEditions = TestBed.inject(FinishEditionsService);
+    const askSpy = vi.spyOn(finishEditions, 'ask');
+
+    stub.progress.set({ label: 'Page 10 / 10', percentage: 100 });
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.book()?.finishedAt).toBeNull();
+    expect(askSpy).not.toHaveBeenCalled();
+
+    // Clicking Go back while the reader's progress signal is still transiently
+    // at 100% (before async returnToSavedPlace updates it) must not flip the
+    // book to finished or open the finish-editions prompt.
+    fixture.componentInstance.lookupGoBack();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.book()?.finishedAt).toBeNull();
+    expect(askSpy).not.toHaveBeenCalled();
+
+    // Once the reader settles back at the saved place (< 100%), later normal
+    // reading to 100% still finishes the book as expected.
+    stub.progress.set({ label: 'Page 4 / 10', percentage: 40 });
+    fixture.detectChanges();
+    stub.progress.set({ label: 'Page 10 / 10', percentage: 100 });
+    fixture.detectChanges();
+    expect(fixture.componentInstance.book()?.finishedAt).not.toBeNull();
+    expect(askSpy).toHaveBeenCalledTimes(1);
+    fixture.destroy();
+  });
+
+  it('opens an audiobook in lookup from a lookup link with zero progress writes', async () => {
+    const fixture = await openLookup(audiobook, { sourceTime: 120, intent: 'lookup' });
+    const books = TestBed.inject(BooksService) as unknown as {
+      updateProgress: ReturnType<typeof vi.fn>;
+    };
+    expect(fixture.componentInstance.lookupSession.active()).toBe(true);
+    expect(fixture.componentInstance.lookupSession.reason()).toBe('lookup');
+    const bar = fixture.nativeElement.querySelector('[data-testid="reader-lookup-bar"]') as HTMLElement;
+    expect(bar).not.toBeNull();
+    expect(bar.textContent).toContain('Your place: 10%');
+    expect(fixture.nativeElement.querySelector('[data-testid="lookup-go-back"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="lookup-read-from-here"]')).not.toBeNull();
+    expect(books.updateProgress).not.toHaveBeenCalled();
+    fixture.destroy();
+  });
+
+  it('opens a finished audiobook in finished lookup', async () => {
+    const finished = {
+      ...audiobook,
+      finishedAt: '2026-11-01T00:00:00Z',
+      progressPercent: 100,
+    } as Book;
+    const fixture = await openLookup(finished);
+    expect(fixture.componentInstance.lookupSession.active()).toBe(true);
+    expect(fixture.componentInstance.lookupSession.isFinishedLookup()).toBe(true);
+    const bar = fixture.nativeElement.querySelector('[data-testid="reader-lookup-bar"]') as HTMLElement;
+    expect(bar.textContent).toContain('Finished');
+    expect(fixture.nativeElement.querySelector('[data-testid="lookup-read-again"]')).not.toBeNull();
+    fixture.destroy();
+  });
+
+  it('keeps audiobook chapter jumps as ordinary listening', async () => {
+    booksGetSpy.mockReturnValue(of(audiobook));
+    const fixture = await configureReaderShell({}, audiobook.id);
+    fixture.detectChanges();
+    fixture.detectChanges();
+    await mountReader(fixture);
+    await new Promise((resolve) => setTimeout(resolve, 130));
+    fixture.detectChanges();
+    const shell = fixture.componentInstance;
+    const reader = fixture.debugElement.query(By.directive(AudioReader)).componentInstance as AudioReader;
+    shell.handleTocClick({ label: 'Book Two', target: 600 });
+    fixture.detectChanges();
+
+    expect(shell.lookupSession.active()).toBe(false);
+    expect(reader.currentTime()).toBe(600);
+    expect(fixture.nativeElement.querySelector('[data-testid="reader-lookup-bar"]')).toBeNull();
+    fixture.destroy();
+  });
+
+  it('strips continue landing URL params after an audiobook progressSaved', async () => {
+    const fixture = await openLookup(audiobook, { sourceTime: 120, intent: 'continue' });
+    const shell = fixture.componentInstance;
+    const reader = fixture.debugElement.query(By.directive(AudioReader)).componentInstance as AudioReader;
+    expect(shell.lookupSession.active()).toBe(false);
+    expect(shell.pendingContinueStrip).toBe(true);
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+    reader.progressSaved.emit({ location: '120', percentage: 10 });
+    fixture.detectChanges();
+
+    expect(shell.pendingContinueStrip).toBe(false);
+    expect(navigate).toHaveBeenCalledWith([], expect.objectContaining({ replaceUrl: true }));
+    fixture.destroy();
+  });
+});
+
+
+describe('ReaderShell seamless listen-along handoff and page start', () => {
+  const epubWithAudio = {
+    ...audiobook,
+    id: 'book-1',
+    type: 'ebook',
+    fileName: 'iliad.epub',
+    otherEditions: [
+      { id: 'audio-2', type: 'audiobook', progressPercent: 0, hasFile: true, narrator: 'Narrator' },
+    ],
+  } as Book;
+
+  beforeEach(() => {
+    booksGetSpy.mockReset();
+    localStorage.clear();
+    document.documentElement.removeAttribute('data-theme');
+    mockMatchMedia();
+  });
+
+  it('auto-starts read-along from ?listenAlong once the paired text reader mounts', async () => {
+    booksGetSpy.mockReturnValue(of(epubWithAudio));
+    const fixture = await configureReaderShell({ listenAlong: 'audio-2' });
+    const start = vi.spyOn(fixture.componentInstance.readAlong, 'start').mockImplementation(() => undefined);
+
+    fixture.detectChanges();
+    await mountReader(fixture);
+    fixture.componentInstance.ready.set(true);
+    fixture.detectChanges();
+    await mountReader(fixture);
+
+    expect(start).toHaveBeenCalledWith('audio-2', expect.objectContaining({ autoPlay: true }));
+    fixture.destroy();
+  });
+
+  it('opens the full audio reader from the live companion player without stopping or pausing it', async () => {
+    booksGetSpy.mockReturnValue(of(epubWithAudio));
+    const fixture = await configureReaderShell();
+    fixture.detectChanges();
+    const shell = fixture.componentInstance;
+    vi.spyOn(shell.readAlong, 'handoffToAudioReader').mockReturnValue({
+      audioBookId: 'audio-2',
+      positionSeconds: 123,
+      live: true,
+    });
+    const stop = vi.spyOn(shell.readAlong, 'stop').mockImplementation(() => undefined);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+
+    shell.openCompanionAudioReader();
+
+    expect(stop).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith(['/read', 'audio-2'], { queryParams: undefined });
+    fixture.destroy();
+  });
+
+  it('jumps to a proportional estimate from the page without snapping the ebook back, and reprioritizes sync', async () => {
+    booksGetSpy.mockReturnValue(of(epubWithAudio));
+    const fixture = await configureReaderShell();
+    fixture.detectChanges();
+    await mountReader(fixture);
+    fixture.componentInstance.ready.set(true);
+    fixture.detectChanges();
+    const shell = fixture.componentInstance;
+    const stub = fixture.debugElement.query(By.directive(EpubReaderStub))
+      .componentInstance as EpubReaderStub;
+    stub.progress.set({ label: 'Halfway', percentage: 50 });
+    shell.readAlong.duration.set(1000);
+    const seek = vi.spyOn(shell.readAlong, 'seekTo').mockImplementation(() => undefined);
+    const reprioritize = vi.spyOn(shell.readAlong, 'reprioritizeSync').mockImplementation(() => undefined);
+    const returnToAudio = vi.spyOn(shell.readAlong, 'returnToAudio').mockImplementation(() => undefined);
+    vi.spyOn(shell, 'matchAudioToPage').mockResolvedValue(false);
+    const triggerBefore = shell.readAlong.returnToAudioTrigger();
+
+    await shell.playReadAlongFromHere();
+
+    expect(seek).toHaveBeenCalledWith(500);
+    expect(shell.readAlong.followState()).toBe('following');
+    expect(shell.readAlong.notice()).toBe('Jumped to estimated chapter position');
+    expect(shell.readAlong.returnToAudioTrigger()).toBe(triggerBefore);
+    expect(returnToAudio).not.toHaveBeenCalled();
+    expect(reprioritize).toHaveBeenCalledWith(500, null);
+    fixture.destroy();
+  });
+});
+
+describe('ReaderShell audiobook and read-along lookup (PR 3: Cases 15–19)', () => {
+  const ebookBook = (overrides: Partial<Book> = {}) =>
+    ({
+      ...audiobook,
+      id: 'book-1',
+      type: 'ebook',
+      fileName: 'book.epub',
+      lastLocation: 'epubcfi(/6/2)',
+      progressPercent: 40,
+      ...overrides,
+    }) as Book;
+
+  const audioBookWithEbook = (overrides: Partial<Book> = {}) =>
+    ({
+      ...audiobook,
+      id: 'book-1',
+      otherEditions: [
+        {
+          id: 'ebook-2',
+          type: 'ebook',
+          format: 'epub',
+          hasEbook: true,
+          hasFile: true,
+          progressPercent: 30,
+        } as any,
+      ],
+      ...overrides,
+    }) as Book;
+
+  const syncMap = {
+    cues: [
+      {
+        startMs: 0,
+        endMs: 10_000,
+        spineIndex: 0,
+        resourceHref: 'chapter1.xhtml',
+        startOffset: 0,
+        endOffset: 20,
+        globalStartOffset: 0,
+        globalEndOffset: 20,
+        confidence: 0.98,
+      },
+    ],
+  } as any;
+
+  beforeEach(() => {
+    booksGetSpy.mockReset();
+    localStorage.clear();
+    document.documentElement.removeAttribute('data-theme');
+    mockMatchMedia();
+  });
+
+  async function mountEbook(
+    params: Record<string, string | number> = {},
+    book: Book = ebookBook(),
+  ): Promise<ComponentFixture<ReaderShell>> {
+    booksGetSpy.mockReturnValue(of(book));
+    const fixture = await configureReaderShell(params, book.id);
+    fixture.detectChanges();
+    fixture.detectChanges();
+    await mountReader(fixture);
+    await new Promise((resolve) => setTimeout(resolve, 130));
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  async function mountAudio(
+    params: Record<string, string | number> = {},
+    book: Book = audioBookWithEbook(),
+  ): Promise<ComponentFixture<ReaderShell>> {
+    booksGetSpy.mockReturnValue(of(book));
+    const fixture = await configureReaderShell(params, book.id);
+    fixture.detectChanges();
+    fixture.detectChanges();
+    await mountReader(fixture);
+    await new Promise((resolve) => setTimeout(resolve, 130));
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  const epubStubOf = (fixture: ComponentFixture<ReaderShell>) =>
+    fixture.debugElement.query(By.directive(EpubReaderStub)).componentInstance as EpubReaderStub;
+
+  it('Case 17: following read-along saves both editions normally', async () => {
+    const fixture = await mountEbook();
+    const shell = fixture.componentInstance;
+    const stub = epubStubOf(fixture);
+    const books = TestBed.inject(BooksService) as unknown as {
+      updateProgress: ReturnType<typeof vi.fn>;
+    };
+    shell.readAlong.active.set(true);
+    shell.readAlong.syncMap.set(syncMap);
+    shell.readAlong.followAndHighlight.set(true);
+    shell.readAlong.followState.set('following');
+    fixture.detectChanges();
+    books.updateProgress.mockClear();
+
+    stub.progressSaved.emit({ location: 'cfi-following', percentage: 55 });
+    fixture.detectChanges();
+
+    expect(shell.lookupSession.active()).toBe(false);
+    expect(shell.lookupSession.canSaveProgress()).toBe(true);
+    expect(shell.lookupSession.savedPlace()?.location).toBe('cfi-following');
+    expect(shell.lookupSession.savedPlace()?.percent).toBe(55);
+    fixture.destroy();
+  });
+
+  it('Case 18: detached live sync enters lookup and keeps the ebook place; Return and Play from here', async () => {
+    const fixture = await mountEbook();
+    const shell = fixture.componentInstance;
+    const stub = epubStubOf(fixture);
+    const books = TestBed.inject(BooksService) as unknown as {
+      updateProgress: ReturnType<typeof vi.fn>;
+    };
+    shell.readAlong.active.set(true);
+    shell.readAlong.syncMap.set(syncMap);
+    shell.readAlong.followAndHighlight.set(true);
+    shell.readAlong.followState.set('following');
+    fixture.detectChanges();
+    stub.progressSaved.emit({ location: 'cfi-following', percentage: 55 });
+    fixture.detectChanges();
+    books.updateProgress.mockClear();
+    stub.cancelPendingProgress.mockClear();
+
+    stub.readAlongSync.userMoved.update((count) => count + 1);
+    fixture.detectChanges();
+
+    expect(shell.readAlong.followState()).toBe('detached');
+    expect(shell.readAlong.detached()).toBe(true);
+    expect(shell.lookupSession.active()).toBe(true);
+    expect(shell.lookupSession.reason()).toBe('lookup');
+    expect(shell.lookupSession.savedPlace()?.location).toBe('cfi-following');
+    expect(stub.cancelPendingProgress).toHaveBeenCalled();
+    expect(books.updateProgress).not.toHaveBeenCalled();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="reader-lookup-bar"]')).not.toBeNull();
+
+    // Return to audio ends lookup without committing the browsed page.
+    const triggerBefore = shell.readAlong.returnToAudioTrigger();
+    shell.returnToReadAlongAudio();
+    fixture.detectChanges();
+    expect(shell.lookupSession.active()).toBe(false);
+    expect(shell.readAlong.followState()).toBe('following');
+    expect(shell.readAlong.returnToAudioTrigger()).toBe(triggerBefore + 1);
+    expect(stub.saveCurrentPlaceNow).not.toHaveBeenCalled();
+    expect(books.updateProgress).not.toHaveBeenCalled();
+
+    // Detach again and Play from here commits the page and moves the audio.
+    stub.readAlongSync.userMoved.update((count) => count + 1);
+    fixture.detectChanges();
+    expect(shell.lookupSession.active()).toBe(true);
+    stub.saveCurrentPlaceNow.mockReturnValue({ location: 'cfi-browsed', percentage: 70 });
+    stub.progress.set({ label: 'Page 7', percentage: 70 });
+    shell.readAlong.duration.set(1000);
+    const seekTo = vi.spyOn(shell.readAlong, 'seekTo').mockImplementation(() => undefined);
+    const reprioritize = vi
+      .spyOn(shell.readAlong, 'reprioritizeSync')
+      .mockImplementation(() => undefined);
+    vi.spyOn(shell, 'matchAudioToPage').mockResolvedValue(false);
+
+    await shell.playReadAlongFromHere();
+    fixture.detectChanges();
+
+    expect(stub.saveCurrentPlaceNow).toHaveBeenCalled();
+    expect(shell.lookupSession.active()).toBe(false);
+    expect(shell.book()?.lastLocation).toBe('cfi-browsed');
+    expect(shell.book()?.progressPercent).toBe(70);
+    expect(seekTo).toHaveBeenCalledWith(700);
+    expect(reprioritize).toHaveBeenCalledWith(700, null);
+    fixture.destroy();
+  });
+
+  it('Case 19: manual page turns without live text sync stay ordinary reading', async () => {
+    const fixture = await mountEbook();
+    const shell = fixture.componentInstance;
+    const stub = epubStubOf(fixture);
+    shell.readAlong.active.set(true);
+    shell.readAlong.followAndHighlight.set(true);
+    shell.readAlong.followState.set('following');
+    fixture.detectChanges();
+
+    // No cues loaded: a page turn is ordinary reading.
+    stub.readAlongSync.userMoved.update((count) => count + 1);
+    fixture.detectChanges();
+    expect(shell.readAlong.followState()).toBe('following');
+    expect(shell.lookupSession.active()).toBe(false);
+
+    // Cues loaded but Follow & highlight is off: still ordinary reading.
+    shell.readAlong.syncMap.set(syncMap);
+    shell.readAlong.followAndHighlight.set(false);
+    fixture.detectChanges();
+    stub.readAlongSync.userMoved.update((count) => count + 1);
+    fixture.detectChanges();
+    expect(shell.readAlong.followState()).toBe('following');
+    expect(shell.lookupSession.active()).toBe(false);
+
+    stub.progressSaved.emit({ location: 'cfi-next', percentage: 60 });
+    fixture.detectChanges();
+    expect(shell.lookupSession.active()).toBe(false);
+    expect(shell.lookupSession.canSaveProgress()).toBe(true);
+    expect(shell.lookupSession.savedPlace()?.location).toBe('cfi-next');
+    fixture.destroy();
+  });
+
+  it('Read aloud preserves lookup mode and writes zero progress', async () => {
+    const fixture = await mountEbook({ sourceCfi: 'epubcfi(/6/4!/4/2/6:0)', intent: 'lookup' });
+    const shell = fixture.componentInstance;
+    const books = TestBed.inject(BooksService) as unknown as {
+      updateProgress: ReturnType<typeof vi.fn>;
+    };
+    const voice = {
+      id: 'test-voice',
+      speak: vi.fn(() => new Promise<never>(() => undefined)),
+      cancel: vi.fn(),
+    };
+    shell.readAloud.setVoices(voice);
+    books.updateProgress.mockClear();
+
+    await shell.readAloud.start();
+    await Promise.resolve();
+    expect(shell.readAloud.active()).toBe(true);
+    expect(shell.lookupSession.active()).toBe(true);
+    shell.readAloud.next();
+    await Promise.resolve();
+    expect(shell.lookupSession.active()).toBe(true);
+    shell.readAloud.stop();
+    expect(shell.lookupSession.active()).toBe(true);
+    expect(books.updateProgress).not.toHaveBeenCalled();
+    fixture.destroy();
+  });
+
+  it('Read aloud preserves normal reading mode and writes no spurious progress', async () => {
+    const fixture = await mountEbook();
+    const shell = fixture.componentInstance;
+    const books = TestBed.inject(BooksService) as unknown as {
+      updateProgress: ReturnType<typeof vi.fn>;
+    };
+    const voice = {
+      id: 'test-voice',
+      speak: vi.fn(() => new Promise<never>(() => undefined)),
+      cancel: vi.fn(),
+    };
+    shell.readAloud.setVoices(voice);
+    books.updateProgress.mockClear();
+
+    await shell.readAloud.start();
+    await Promise.resolve();
+    expect(shell.readAloud.active()).toBe(true);
+    expect(shell.lookupSession.active()).toBe(false);
+    shell.readAloud.next();
+    await Promise.resolve();
+    shell.readAloud.stop();
+    expect(shell.lookupSession.active()).toBe(false);
+    expect(books.updateProgress).not.toHaveBeenCalled();
+    fixture.destroy();
+  });
+
+  it('openCompanionAudioReader preserves lookup intent and suppresses the switch save', async () => {
+    const epubWithAudio = ebookBook({
+      otherEditions: [
+        {
+          id: 'audio-2',
+          type: 'audiobook',
+          hasFile: true,
+          progressPercent: 0,
+          narrator: 'Narrator',
+        } as any,
+      ],
+    });
+    const fixture = await mountEbook(
+      { sourceCfi: 'epubcfi(/6/4!/4/2/6:0)', intent: 'lookup' },
+      epubWithAudio,
+    );
+    const shell = fixture.componentInstance;
+    const handoff = vi.spyOn(shell.readAlong, 'handoffToAudioReader').mockReturnValue({
+      audioBookId: 'audio-2',
+      positionSeconds: 123,
+      live: true,
+    });
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+
+    shell.openCompanionAudioReader();
+
+    expect(shell.lookupSession.active()).toBe(true);
+    expect(handoff).toHaveBeenCalledWith({ persist: false });
+    expect(navigate).toHaveBeenCalledWith(['/read', 'audio-2'], {
+      queryParams: { intent: 'lookup' },
+    });
+    fixture.destroy();
+  });
+
+  it('openCompanionAudioReader keeps a normal switch as continue', async () => {
+    const epubWithAudio = ebookBook({
+      otherEditions: [
+        {
+          id: 'audio-2',
+          type: 'audiobook',
+          hasFile: true,
+          progressPercent: 0,
+          narrator: 'Narrator',
+        } as any,
+      ],
+    });
+    const fixture = await mountEbook({}, epubWithAudio);
+    const shell = fixture.componentInstance;
+    const handoff = vi.spyOn(shell.readAlong, 'handoffToAudioReader').mockReturnValue({
+      audioBookId: 'audio-2',
+      positionSeconds: 123,
+      live: true,
+    });
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+
+    shell.openCompanionAudioReader();
+
+    expect(handoff).toHaveBeenCalledWith({ persist: true });
+    expect(navigate).toHaveBeenCalledWith(['/read', 'audio-2'], { queryParams: undefined });
+    fixture.destroy();
+  });
+
+  it('switchToPairedEbook opens a normal switch with listenAlong and hands off audio', async () => {
+    const fixture = await mountAudio();
+    const shell = fixture.componentInstance;
+    const reader = fixture.debugElement.query(By.directive(AudioReader))
+      .componentInstance as AudioReader;
+    const handoff = vi.spyOn(reader, 'handoffPlayer').mockReturnValue(null as any);
+    const cancel = vi.spyOn(reader, 'cancelPendingProgress');
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+
+    shell.switchToPairedEbook();
+
+    expect(handoff).toHaveBeenCalledTimes(1);
+    expect(cancel).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith(['/read', 'ebook-2'], {
+      queryParams: { listenAlong: 'book-1' },
+    });
+    fixture.destroy();
+  });
+
+  it('switchToPairedEbook preserves lookup and touches neither saved place', async () => {
+    const fixture = await mountAudio({ sourceTime: 120, intent: 'lookup' });
+    const shell = fixture.componentInstance;
+    const reader = fixture.debugElement.query(By.directive(AudioReader))
+      .componentInstance as AudioReader;
+    const books = TestBed.inject(BooksService) as unknown as {
+      updateProgress: ReturnType<typeof vi.fn>;
+    };
+    const handoff = vi.spyOn(reader, 'handoffPlayer').mockReturnValue(null as any);
+    const cancel = vi.spyOn(reader, 'cancelPendingProgress');
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    books.updateProgress.mockClear();
+
+    shell.switchToPairedEbook();
+
+    expect(shell.lookupSession.active()).toBe(true);
+    expect(handoff).not.toHaveBeenCalled();
+    expect(cancel).toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith(['/read', 'ebook-2'], {
+      queryParams: { intent: 'lookup' },
+    });
+    expect(books.updateProgress).not.toHaveBeenCalled();
+    fixture.destroy();
+  });
+});
+
+describe('ReaderShell EditionPlaceKeeper lookup gating (PR 3)', () => {
+  const initialSettleMs = EditionPlaceKeeper.SettleMs;
+
+  const keeperBook = (overrides: Partial<Book> = {}) =>
+    ({
+      ...audiobook,
+      id: 'book-1',
+      type: 'ebook',
+      fileName: 'source.epub',
+      lastLocation: 'epubcfi(/6/2)',
+      progressPercent: 20,
+      otherEditions: [
+        { id: 'audio-9', type: 'audiobook', hasFile: true, progressPercent: 0, finishedAt: null } as any,
+      ],
+      ...overrides,
+    }) as Book;
+
+  function spyAlignment(fixture: ComponentFixture<ReaderShell>) {
+    const locateAudio = vi.fn(() => new Subject());
+    const injector = (fixture.componentInstance as unknown as { injector: Injector }).injector;
+    const get = injector.get.bind(injector);
+    vi.spyOn(injector, 'get').mockImplementation(((token: unknown, ...rest: unknown[]) =>
+      token === AlignmentService ? { locateAudio } : (get as (...a: unknown[]) => unknown)(token, ...rest)) as never);
+    return locateAudio;
+  }
+
+  function stubOf(fixture: ComponentFixture<ReaderShell>): EpubReaderStub {
+    return fixture.debugElement.query(By.directive(EpubReaderStub))
+      .componentInstance as EpubReaderStub;
+  }
+
+  beforeEach(() => {
+    booksGetSpy.mockReset();
+    localStorage.clear();
+    document.documentElement.removeAttribute('data-theme');
+    mockMatchMedia();
+    (EditionPlaceKeeper as { SettleMs: number }).SettleMs = 20;
+    rememberSwitched('book-1', 'audio-9');
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    (EditionPlaceKeeper as { SettleMs: number }).SettleMs = initialSettleMs;
+    localStorage.removeItem('nostos.switch-edition.used');
+  });
+
+  async function prepare(
+    queryParams: Record<string, string | number> = {},
+    book: Book = keeperBook(),
+  ): Promise<{ fixture: ComponentFixture<ReaderShell>; locateAudio: ReturnType<typeof vi.fn> }> {
+    booksGetSpy.mockReturnValue(of(book));
+    const fixture = await configureReaderShell(queryParams);
+    fixture.detectChanges();
+    fixture.detectChanges();
+    const locateAudio = spyAlignment(fixture);
+    await new Promise((resolve) => setTimeout(resolve, 130));
+    fixture.detectChanges();
+    vi.useFakeTimers();
+    await mountReader(fixture);
+    fixture.detectChanges();
+    const stub = stubOf(fixture);
+    (stub as unknown as { visibleExcerpt?: () => string }).visibleExcerpt = () =>
+      'It was the best of times.';
+    return { fixture, locateAudio };
+  }
+
+  it('makes zero alignment calls while lookup is active from a link, and resumes after it ends', async () => {
+    const { fixture, locateAudio } = await prepare({
+      sourceCfi: 'epubcfi(/6/4!/4/2/6:0)',
+      intent: 'lookup',
+    });
+    const stub = stubOf(fixture);
+    expect(fixture.componentInstance.lookupSession.active()).toBe(true);
+
+    stub.progress.set({ label: 'Page 5', percentage: 30 });
+    fixture.detectChanges();
+    await vi.advanceTimersByTimeAsync(EditionPlaceKeeper.SettleMs + 5);
+    expect(locateAudio).not.toHaveBeenCalled();
+
+    stub.progress.set({ label: 'Page 6', percentage: 35 });
+    fixture.detectChanges();
+    await vi.advanceTimersByTimeAsync(EditionPlaceKeeper.MinimumGapMs);
+    expect(locateAudio).not.toHaveBeenCalled();
+
+    fixture.componentInstance.lookupSession.endViaGoBack();
+    fixture.detectChanges();
+    (stub as unknown as { visibleExcerpt?: () => string }).visibleExcerpt = () =>
+      'It was the worst of times.';
+    stub.progress.set({ label: 'Page 7', percentage: 40 });
+    fixture.detectChanges();
+    await vi.waitFor(() =>
+      expect(locateAudio).toHaveBeenCalledExactlyOnceWith('book-1', {
+        targetBookId: 'audio-9',
+        excerpt: 'It was the worst of times.',
+      }),
+    );
+    fixture.destroy();
+  });
+
+  it('makes zero alignment calls while lookup is active from an in-reader jump', async () => {
+    const { fixture, locateAudio } = await prepare();
+    const stub = stubOf(fixture);
+    stub.flushPendingProgress.mockReturnValue(false);
+    fixture.componentInstance.handleTocClick({ label: 'Chapter 2', target: 'epubcfi(/6/6)' });
+    fixture.detectChanges();
+    expect(fixture.componentInstance.lookupSession.active()).toBe(true);
+
+    stub.progress.set({ label: 'Page 9', percentage: 50 });
+    fixture.detectChanges();
+    await vi.advanceTimersByTimeAsync(EditionPlaceKeeper.SettleMs + EditionPlaceKeeper.MinimumGapMs);
+    expect(locateAudio).not.toHaveBeenCalled();
+    fixture.destroy();
+  });
+
+  it('makes zero alignment calls while lookup is active for a finished book', async () => {
+    const { fixture, locateAudio } = await prepare(
+      {},
+      keeperBook({ finishedAt: '2026-11-01T00:00:00Z', progressPercent: 100 }),
+    );
+    const stub = stubOf(fixture);
+    expect(fixture.componentInstance.lookupSession.active()).toBe(true);
+    expect(fixture.componentInstance.lookupSession.isFinishedLookup()).toBe(true);
+
+    stub.progress.set({ label: 'Page 1', percentage: 1 });
+    fixture.detectChanges();
+    await vi.advanceTimersByTimeAsync(EditionPlaceKeeper.SettleMs + EditionPlaceKeeper.MinimumGapMs);
+    expect(locateAudio).not.toHaveBeenCalled();
+    fixture.destroy();
+  });
+
+  it('makes zero alignment calls while lookup is active from detached read-along', async () => {
+    const { fixture, locateAudio } = await prepare();
+    const shell = fixture.componentInstance;
+    const stub = stubOf(fixture);
+    shell.readAlong.active.set(true);
+    shell.readAlong.syncMap.set({
+      cues: [
+        {
+          startMs: 0,
+          endMs: 10_000,
+          spineIndex: 0,
+          resourceHref: 'chapter1.xhtml',
+          startOffset: 0,
+          endOffset: 20,
+          globalStartOffset: 0,
+          globalEndOffset: 20,
+          confidence: 0.98,
+        },
+      ],
+    } as any);
+    shell.readAlong.followAndHighlight.set(true);
+    shell.readAlong.followState.set('following');
+    fixture.detectChanges();
+
+    stub.readAlongSync.userMoved.update((count) => count + 1);
+    fixture.detectChanges();
+    expect(shell.lookupSession.active()).toBe(true);
+    expect(shell.readAlong.detached()).toBe(true);
+
+    // Even with the companion audio stopped, lookup still blocks the keeper.
+    shell.readAlong.stop();
+    fixture.detectChanges();
+    stub.progress.set({ label: 'Page 8', percentage: 45 });
+    fixture.detectChanges();
+    await vi.advanceTimersByTimeAsync(EditionPlaceKeeper.SettleMs + EditionPlaceKeeper.MinimumGapMs);
+    expect(locateAudio).not.toHaveBeenCalled();
+    fixture.destroy();
+  });
+
+  it('cancels pending source landing when Go back runs before the reader mounts', async () => {
+    const { fixture } = await prepare({
+      sourceCfi: 'epubcfi(/6/4!/4/2/6:0)',
+      intent: 'lookup',
+    });
+    const shell = fixture.componentInstance;
+    const stub = stubOf(fixture);
+    stub.goToSource.mockClear();
+
+    // Queue a fresh grounded source target, then Go back before it lands.
+    (shell as any).pendingGroundedSourceTarget = { type: 'epub', cfi: 'epubcfi(/6/8!/4/2/2:0)' };
+    const beforeGen = (shell as any).sourceNavigationGeneration;
+    shell.lookupGoBack();
+
+    expect((shell as any).pendingGroundedSourceTarget).toBeNull();
+    expect((shell as any).sourceNavigationGeneration).toBeGreaterThan(beforeGen);
+    (shell as any).navigateGroundedSource(beforeGen);
+    expect(stub.goToSource).not.toHaveBeenCalled();
+    fixture.destroy();
+  });
+
+  it('keeps finished lookup active on detached read-along Return to audio and Play from here', async () => {
+    const { fixture } = await prepare(
+      {},
+      keeperBook({ finishedAt: '2026-11-01T00:00:00Z', progressPercent: 100 }),
+    );
+    const shell = fixture.componentInstance;
+    const stub = stubOf(fixture);
+    const updateProgressSpy = vi.spyOn((shell as any).booksService, 'updateProgress');
+    shell.readAlong.active.set(true);
+    shell.readAlong.syncMap.set({
+      cues: [
+        {
+          startMs: 12_000,
+          endMs: 18_000,
+          spineIndex: 0,
+          resourceHref: 'chapter1.xhtml',
+          startOffset: 0,
+          endOffset: 20,
+          globalStartOffset: 0,
+          globalEndOffset: 20,
+          confidence: 0.98,
+        },
+      ],
+    } as any);
+    shell.readAlong.followAndHighlight.set(true);
+    shell.readAlong.followState.set('detached');
+    const returnSpy = vi.spyOn(shell.readAlong, 'returnToAudio');
+    const seekCueSpy = vi.spyOn(shell.readAlong, 'seekToSyncedCue');
+    (stub.readAlongSync.cueAtVisiblePage as ReturnType<typeof vi.fn>).mockReturnValue(shell.readAlong.syncMap()!.cues[0]);
+
+    expect(shell.lookupSession.isFinishedLookup()).toBe(true);
+
+    shell.returnToReadAlongAudio();
+    expect(returnSpy).toHaveBeenCalledTimes(1);
+    expect(shell.lookupSession.active()).toBe(true);
+    expect(shell.lookupSession.isFinishedLookup()).toBe(true);
+    expect(updateProgressSpy).not.toHaveBeenCalled();
+
+    await shell.playReadAlongFromHere();
+    expect(seekCueSpy).toHaveBeenCalledTimes(1);
+    expect(shell.lookupSession.active()).toBe(true);
+    expect(shell.lookupSession.isFinishedLookup()).toBe(true);
+    expect(shell.book()?.finishedAt).toBe('2026-11-01T00:00:00Z');
+    expect(updateProgressSpy).not.toHaveBeenCalled();
+    fixture.destroy();
+  });
+
+  it('stops read-along without persisting when switching to a book with intent=lookup', async () => {
+    const { fixture } = await prepare();
+    const shell = fixture.componentInstance;
+    const stopSpy = vi.spyOn(shell.readAlong, 'stop');
+    // Simulate route snapshot carrying intent=lookup during loadBook.
+    vi.spyOn((shell as any).route.snapshot.queryParamMap, 'get').mockImplementation((key: unknown) =>
+      key === 'intent' ? 'lookup' : null,
+    );
+
+    (shell as any).loadBook('book-2');
+    expect(stopSpy).toHaveBeenCalledWith({ persist: false });
+    fixture.destroy();
   });
 });

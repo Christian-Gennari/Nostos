@@ -90,7 +90,8 @@ public sealed record SyncMapGenerationContext(
     string AudioRevision,
     double TotalAudioSeconds,
     double? PriorityAudioSeconds,
-    int? PrioritySpineIndex);
+    int? PrioritySpineIndex,
+    Func<CancellationToken, Task<double?>>? GetCurrentPriorityAudioSeconds = null);
 
 /// <summary>
 /// Pluggable dense sync-map generator boundary.

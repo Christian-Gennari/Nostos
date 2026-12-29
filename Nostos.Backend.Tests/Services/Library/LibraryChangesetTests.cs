@@ -597,6 +597,82 @@ public sealed class LibraryChangesetTests : IClassFixture<SqliteTestFixture>
     // Fixture
     // ------------------------------------------------------------------
 
+    [Fact]
+    public async Task Undo_of_finish_changeset_clears_recorded_pre_jump_place()
+    {
+        var h = await SeedAsync();
+        await using (var db = await h.Factory.CreateDbContextAsync())
+        {
+            var letters = await db.Books.SingleAsync(b => b.Id == h.Letters);
+            letters.Progress.LastLocation = "cfi(/6/12)";
+            letters.Progress.ProgressPercent = 56;
+            letters.Progress.FinishedAt = null;
+            await db.SaveChangesAsync();
+        }
+
+        var applied = await h.Service.ApplyAsync(
+            [new UpdateBookOp(h.Letters, IsFinished: true)],
+            expectedDiffHash: null);
+        applied.Success.Should().BeTrue(applied.ErrorMessage);
+
+        await using (var db = await h.Factory.CreateDbContextAsync())
+        {
+            var mid = await db.Books.AsNoTracking().SingleAsync(b => b.Id == h.Letters);
+            mid.Progress.ProgressPercent.Should().Be(100);
+            mid.Progress.PreJumpPercent.Should().Be(56);
+            mid.Progress.PreJumpRecordedAt.Should().NotBeNull();
+        }
+
+        var reverted = await h.Service.RevertAsync(applied.Undo!);
+        reverted.Success.Should().BeTrue();
+        reverted.Conflicts.Should().BeEmpty();
+
+        await using (var db = await h.Factory.CreateDbContextAsync())
+        {
+            var after = await db.Books.AsNoTracking().SingleAsync(b => b.Id == h.Letters);
+            after.Progress.ProgressPercent.Should().Be(56);
+            after.Progress.FinishedAt.Should().BeNull();
+            after.Progress.PreJumpLocation.Should().BeNull();
+            after.Progress.PreJumpPercent.Should().BeNull();
+            after.Progress.PreJumpRecordedAt.Should().BeNull();
+        }
+    }
+
+    [Fact]
+    public async Task Undo_of_title_only_changeset_preserves_active_pre_jump_place()
+    {
+        var h = await SeedAsync();
+        var recordedAt = DateTime.UtcNow.AddHours(-1);
+        await using (var db = await h.Factory.CreateDbContextAsync())
+        {
+            var dune = await db.Books.SingleAsync(b => b.Id == h.Dune);
+            dune.Progress.LastLocation = "cfi(/6/2)";
+            dune.Progress.ProgressPercent = 12;
+            dune.Progress.PreJumpLocation = "cfi(/6/12)";
+            dune.Progress.PreJumpPercent = 56;
+            dune.Progress.PreJumpRecordedAt = recordedAt;
+            await db.SaveChangesAsync();
+        }
+
+        var applied = await h.Service.ApplyAsync(
+            [new UpdateBookOp(h.Dune, Title: "Dune (Revised)")],
+            expectedDiffHash: null);
+        applied.Success.Should().BeTrue(applied.ErrorMessage);
+
+        var reverted = await h.Service.RevertAsync(applied.Undo!);
+        reverted.Success.Should().BeTrue();
+        reverted.Conflicts.Should().BeEmpty();
+
+        await using (var db = await h.Factory.CreateDbContextAsync())
+        {
+            var after = await db.Books.AsNoTracking().SingleAsync(b => b.Id == h.Dune);
+            after.Title.Should().Be("Dune");
+            after.Progress.PreJumpLocation.Should().Be("cfi(/6/12)");
+            after.Progress.PreJumpPercent.Should().Be(56);
+            after.Progress.PreJumpRecordedAt.Should().Be(recordedAt);
+        }
+    }
+
     private sealed record Harness(
         IDbContextFactory<NostosDbContext> Factory,
         ILibraryChangesetService Service,

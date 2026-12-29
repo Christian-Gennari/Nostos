@@ -82,6 +82,20 @@
 
 <ng-template #voiceMenu>
   <nostos-menu aria-label="Voice" class="read-aloud-menu" data-testid="read-aloud-voice-menu">
+    @if (audiobookEditions().length > 0) {
+      <div class="read-aloud-menu-heading" role="presentation">Audiobook</div>
+      <div nostosMenuGroup>
+        @for (edition of audiobookEditions(); track edition.id) {
+          <button
+            nostosMenuItem
+            icon="headphones"
+            (triggered)="audiobookSelected.emit(edition.id)"
+            data-testid="read-aloud-switch-audiobook"
+          >{{ audiobookLabel(edition) }}</button>
+        }
+      </div>
+      <hr nostosMenuSeparator />
+    }
     @if (voices().length > 0) {
       <div class="read-aloud-menu-heading" role="presentation">Natural voices</div>
       <div nostosMenuGroup>

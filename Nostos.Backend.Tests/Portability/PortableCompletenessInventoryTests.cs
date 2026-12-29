@@ -120,6 +120,15 @@ public sealed class PortableCompletenessInventoryTests
                     Excluded(
                         "PlaybackRate",
                         "The speed an audiobook plays at, saved with its position; a listening preference, not library content, so an archive does not carry it."),
+                    Excluded(
+                        "PreJumpLocation",
+                        "Transient 14-day progress-jump safety net (the place before a large jump); server-side recovery state, not library content, so an archive does not carry it."),
+                    Excluded(
+                        "PreJumpPercent",
+                        "Transient 14-day progress-jump safety net (the percentage before a large jump); server-side recovery state, not library content, so an archive does not carry it."),
+                    Excluded(
+                        "PreJumpRecordedAt",
+                        "Transient 14-day progress-jump safety net timestamp; server-side recovery state, not library content, so an archive does not carry it."),
                 ]),
 
             ["FileInfoDetails"] = PortableEntity(
@@ -231,6 +240,9 @@ public sealed class PortableCompletenessInventoryTests
                     Excluded(
                         "UpdatedAt",
                         "Edit-conflict version token (issue #1404), not library content; a note without one is versioned by its CreatedAt, so an imported note works unchanged and the next edit stamps it."),
+                    Excluded(
+                        "AddedAt",
+                        "Server-receive sync watermark (issue #2001), not library content; a restore stamps it for the destination library so paired devices receive the notes."),
                 ],
                 excludedNavigations:
                 [
@@ -439,6 +451,9 @@ public sealed class PortableCompletenessInventoryTests
 
             ["ProviderPreferenceModel"] = ExcludedEntity(
                 "Local provider enablement choices about which free sources this installation searches; host configuration rather than portable library content."),
+
+            ["DiscoverSettingsModel"] = ExcludedEntity(
+                "Local Discover browsing preferences (which library signals to use, excluded collections, dismissed picks); host/browsing configuration rather than portable library content, same rationale as ProviderPreferenceModel."),
 
             ["AlignmentAnchorModel"] = ExcludedEntity(
                 "Derived audiobook/ebook alignment anchors, bound to exact file revisions and rebuilt on demand by transcription; regeneratable state rather than portable library content."),

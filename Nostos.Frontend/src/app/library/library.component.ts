@@ -15,8 +15,7 @@ import {
   ViewChild,
 } from '@angular/core';
 import { LoadingIndicatorComponent } from '../ui/loading-indicator/loading-indicator.component';
-import { PHONE_QUERY, isPhoneViewport } from '../ui/breakpoints';
-import { lockScrollWhile } from '../ui/scroll-lock/scroll-lock.service';
+import { isPhoneViewport } from '../ui/breakpoints';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationStart, Router } from '@angular/router';
 import { BooksService, type BookListOptions } from '../core/services/books.service';
@@ -26,8 +25,7 @@ import { DOCUMENT } from '@angular/common';
 import { AddBookModal } from '../add-book-modal/add-book-modal.component';
 import { ConfirmModal } from '../ui/confirm-modal/confirm-modal.component';
 import { DropdownOption } from '../ui/dropdown/dropdown.component';
-import { DrawerFocusDirective } from '../core/directives/drawer-focus.directive';
-import { SidebarCollections } from './sidebar-collections/sidebar-collections.component';
+import { BooksSidebarBridgeService } from './books-sidebar-bridge.service';
 import { Book, EditionSummaryDto, PaginatedResponse } from '../core/dtos/book.dtos';
 import { forkJoin, Subject, Subscription } from 'rxjs';
 import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
@@ -151,8 +149,6 @@ function prefersReducedMotion(): boolean {
     LoadingIndicatorComponent,
     AddBookModal,
     ConfirmModal,
-    DrawerFocusDirective,
-    SidebarCollections,
     EmptyStateComponent,
     PagingStatusComponent,
     LibraryToolbar,
@@ -176,6 +172,7 @@ export class Library implements OnInit, AfterViewInit, OnDestroy {
   private booksService = inject(BooksService);
   private collectionsService = inject(CollectionsService);
   private preferences = inject(LibraryPreferencesService);
+  private readonly sidebarBridge = inject(BooksSidebarBridgeService);
   private toast = inject(ToastService);
   private readonly document = inject(DOCUMENT);
   readonly filters = inject(LibraryFilterService);
@@ -231,7 +228,6 @@ export class Library implements OnInit, AfterViewInit, OnDestroy {
   rawBooks = signal<Book[]>([]);
   collections = signal<Collection[]>([]);
 
-  @ViewChild(SidebarCollections) private sidebar?: SidebarCollections;
   @ViewChild('resultsScroller') private resultsScroller?: ElementRef<HTMLElement>;
 
   /**
@@ -389,7 +385,7 @@ export class Library implements OnInit, AfterViewInit, OnDestroy {
     updateTotal: (update) => this.totalItems.update(update),
     syncToggledBook: (book, refreshCounts) => this.syncToggledBook(book, refreshCounts),
     refreshStatusCounts: () => this.refreshStatusCounts(),
-    refreshCollectionCounts: () => this.sidebar?.loadCounts(),
+    refreshCollectionCounts: () => this.sidebarBridge.requestRefreshCounts(),
     refreshAfterMembershipChange: () => this.refreshBooks(true, false),
   };
 
@@ -409,8 +405,9 @@ export class Library implements OnInit, AfterViewInit, OnDestroy {
   readonly bulkDeleteDescription = this.selection.bulkDeleteDescription;
 
   constructor() {
-    // The phone drawer owns the screen while open.
-    lockScrollWhile(() => this.sidebarExpanded(), PHONE_QUERY);
+    this.sidebarBridge.booksDropped$
+      .pipe(takeUntilDestroyed())
+      .subscribe((event) => this.onBooksDropped(event));
     // "Add a book" from anywhere (the command palette) lands here as
     // ?add=book. Open the dialog, then drop the parameter so a reload or Back
     // does not open it again.
@@ -969,7 +966,7 @@ export class Library implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private refreshStatusCounts(): void {
-    this.sidebar?.loadStatusCounts();
+    this.sidebarBridge.requestRefreshStatusCounts();
   }
 
   // --- Import progress, ON the item -------------------------------------

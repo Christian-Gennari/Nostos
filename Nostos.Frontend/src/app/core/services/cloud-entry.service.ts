@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
+import { isOpenedFromAppLocation } from '../../pair/pair-return';
 import { CloudOnboardingSnapshot } from '../dtos/cloud-onboarding.dtos';
 import { CloudSession } from '../dtos/cloud-auth.dtos';
 import { CloudAccountDeletionStatus } from '../dtos/cloud-account-deletion.dtos';
@@ -55,6 +56,8 @@ export class CloudEntryService {
   private pollHandle: ReturnType<typeof setTimeout> | undefined;
 
   readonly view = signal<CloudEntryView>({ kind: 'loading' });
+  /** True when opened from the mobile app (`/pair` or `/approve` with `return=app`). */
+  readonly openedFromApp = signal(false);
   readonly actionPending = signal(false);
   readonly actionError = signal<string | null>(null);
   readonly checkoutRedirect = signal<string | null>(null);
@@ -113,6 +116,7 @@ export class CloudEntryService {
   ) {}
 
   async initialize(force = false): Promise<void> {
+    this.openedFromApp.set(isOpenedFromAppLocation(globalThis.location));
     this.clearPoll();
     this.actionError.set(null);
     this.checkoutRedirect.set(null);
@@ -259,6 +263,8 @@ export class CloudEntryService {
   }
 
   async beginCheckout(offerId: string | null): Promise<string | null> {
+    if (this.openedFromApp()) return null;
+
     const selectedOffer = this.selectedOffer();
     if (!selectedOffer || !offerId || offerId !== selectedOffer.offerId) {
       this.actionError.set('Choose a valid Cloud plan before continuing to checkout.');
@@ -302,6 +308,8 @@ export class CloudEntryService {
   }
 
   async openBillingPortal(): Promise<string | null> {
+    if (this.openedFromApp()) return null;
+
     this.actionPending.set(true);
     this.actionError.set(null);
 
@@ -530,6 +538,7 @@ export class CloudEntryService {
   }
 
   private async maybeAutoAdvanceCheckout(snapshot: CloudOnboardingSnapshot): Promise<void> {
+    if (this.openedFromApp()) return;
     if (this.hasAutoAdvancedCheckout) return;
 
     // Only auto-advance if user explicitly arrived with an offer,

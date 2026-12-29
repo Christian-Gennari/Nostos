@@ -130,4 +130,18 @@ public sealed class BookTextQuoteMatcherTests
 
     private static BookTextIndexedChunk Chunk(int ordinal, string text) =>
         new(Guid.NewGuid(), Guid.Empty, new string('a', 64), "v", BookTextSourceFormat.Epub, ordinal, text, [], []);
+
+    [Theory]
+    [InlineData("and the sound is its answer forever")]
+    [InlineData("the sound is its answer today")]
+    public void A_wrong_last_word_does_not_take_in_the_next_sentence(string endsWith)
+    {
+        const string text = "The hammer falls, and the sound is its answer. It is the whole argument.";
+
+        var span = QuoteMatcher.FindSpans(
+            text, QuoteMatcher.Tokenize("the hammer falls"), QuoteMatcher.Tokenize(endsWith), 6000)[0];
+
+        Assert.Equal("The hammer falls, and the sound is its answer.", text[span.Start..span.End]);
+        Assert.False(span.EndMatches);
+    }
 }

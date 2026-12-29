@@ -1,4 +1,5 @@
 import { Passage } from '../../core/dtos/note.dtos';
+import { readerSourceQueryParams, type ReaderSourceQueryParams } from '../../core/reader-link';
 import { noteWikilinksToText } from '../pipes/note-format.pipe';
 
 /**
@@ -32,19 +33,23 @@ function passageTextHtml(passage: Pick<Passage, 'html' | 'text'>): string {
 /** Reader route query params that open the book at a passage's start. */
 export function passageSourceParams(
   passage: Pick<Passage, 'anchorKind' | 'start'>,
-): Record<string, string | number> | null {
+): ReaderSourceQueryParams | null {
   const start = passage.start?.trim();
   if (!start) return null;
   switch (passage.anchorKind) {
     case 'epub_cfi':
-      return { sourceCfi: start };
+      return readerSourceQueryParams({ sourceCfi: start }, 'lookup');
     case 'pdf_page': {
       const page = Number(start);
-      return Number.isInteger(page) && page > 0 ? { sourcePage: page } : null;
+      return Number.isInteger(page) && page > 0
+        ? readerSourceQueryParams({ sourcePage: page }, 'lookup')
+        : null;
     }
     case 'audio_timestamp': {
       const time = Number(start);
-      return Number.isFinite(time) && time >= 0 ? { sourceTime: time } : null;
+      return Number.isFinite(time) && time >= 0
+        ? readerSourceQueryParams({ sourceTime: time }, 'lookup')
+        : null;
     }
     default:
       return null;

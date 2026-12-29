@@ -77,6 +77,28 @@ internal sealed partial class EpubChapters
         return started is null ? section.Before : started.Title;
     }
 
+    /// <summary>
+    /// The chapter of a whole spine file, for text that has no CFI: the chapter
+    /// that runs on into a file the contents do not name, or the one chapter
+    /// that starts at the top of it. Null when the file's words could belong to
+    /// more than one.
+    /// </summary>
+    public string? AtSection(int spineIndex)
+    {
+        if (spineIndex < 0 || spineIndex >= _sections.Length || _sections[spineIndex] is not { Starts: { } starts } section)
+            return null;
+        return starts switch
+        {
+            [] => section.Before,
+            [var only] when AtTop(only.Place) => only.Title,
+            _ => null,
+        };
+    }
+
+    // The file itself, or the chain of first elements under its body.
+    private static bool AtTop(int[] place) =>
+        place.Length == 0 || (place[0] == 4 && place.Skip(1).All(step => step == 2));
+
     private static EpubChapters Read(ZipArchive archive, EpubSections.EpubContents contents)
     {
         var bySection = contents.Entries.ToLookup(entry => entry.Section);

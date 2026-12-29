@@ -1,11 +1,13 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
+import {of, Subject} from 'rxjs';
 
 import { AudioReader, PLAYING_SAVE_INTERVAL_MS, parseTimeString } from './audio-reader.component';
 import { BooksService } from '../../core/services/books.service';
 import { Book } from '../../core/dtos/book.dtos';
 import type { Note } from '../../core/dtos/note.dtos';
 import { AUDIO_PLAYER_FACTORY, PlaylistCallbacks, PlaylistTrack } from '../../core/media/track-playlist-player';
+import { AudioHandoffService } from '../read-along/audio-handoff.service';
+import { ReaderLookupSession, type LookupBookInit } from '../reader-lookup-session';
 
 // A fake player so specs can drive the player lifecycle (onload / onloaderror)
 // without real media loading. `config` holds the callbacks the reader passed.
@@ -1560,5 +1562,543 @@ describe('AudioReader add note at the current moment', () => {
 
     expect(requested).toHaveBeenCalledTimes(1);
     expect(player.pause).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('AudioReader live player handoff', () => {
+  let fixture: ComponentFixture<AudioReader>;
+  let component: AudioReader;
+  const booksServiceMock = {
+    get: vi.fn(),
+    updateProgress: vi.fn(() => of(null)),
+  };
+
+  function makeLivePlayer(overrides: Record<string, unknown> = {}) {
+    const callbacks: { current: PlaylistCallbacks | null } = { current: null };
+    const player = {
+      play: vi.fn(),
+      pause: vi.fn(),
+      playing: vi.fn(() => true),
+      seek: vi.fn((seconds?: number) => (seconds === undefined ? 321 : player)),
+      rate: vi.fn(() => player),
+      duration: vi.fn(() => 1000),
+      unload: vi.fn(),
+      setCallbacks: vi.fn((next: PlaylistCallbacks) => {
+        callbacks.current = next;
+      }),
+      ...overrides,
+    };
+    return { player, callbacks };
+  }
+
+  beforeEach(async () => {
+    playerState.instances.length = 0;
+    booksServiceMock.get.mockReset();
+    booksServiceMock.updateProgress.mockReset();
+
+    await TestBed.configureTestingModule({
+      imports: [AudioReader],
+      providers: [{ provide: BooksService, useValue: booksServiceMock }, FAKE_PLAYER],
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(AudioReader);
+    component = fixture.componentInstance;
+    TestBed.inject(AudioHandoffService).clear();
+  });
+
+  it('adopts a handed-off live player with zero gap and syncs reactive signals', () => {
+    const book = makeBook({ id: 'audio-handoff', lastLocation: '10' });
+    const { player, callbacks } = makeLivePlayer();
+    const service = TestBed.inject(AudioHandoffService);
+    service.offer({
+      audioBookId: 'audio-handoff',
+      player: player as never,
+      book,
+      positionSeconds: 321,
+      wasPlaying: true,
+      rate: 1.5,
+    });
+
+    fixture.componentRef.setInput('bookId', 'audio-handoff');
+    fixture.componentRef.setInput('book', book);
+    fixture.detectChanges();
+
+    expect(component.player).toBe(player as never);
+    // No second player was built; the live one keeps playing uninterrupted.
+    expect(playerState.instances).toHaveLength(0);
+    expect(player.play).not.toHaveBeenCalled();
+    expect(player.pause).not.toHaveBeenCalled();
+    expect(player.unload).not.toHaveBeenCalled();
+    expect(player.rate).toHaveBeenCalledWith(1.5);
+    expect(player.setCallbacks).toHaveBeenCalledTimes(1);
+    expect(callbacks.current).not.toBeNull();
+    expect(component.loading()).toBe(false);
+    expect(component.isPlaying()).toBe(true);
+    expect(component.currentTime()).toBe(321);
+    expect(component.duration()).toBe(1000);
+    expect(component.currentRate()).toBe(1.5);
+    expect(service.claim('audio-handoff')).toBeNull();
+
+    // Swapped callbacks drive the new owner like any live player.
+    callbacks.current!.onpause();
+    expect(component.isPlaying()).toBe(false);
+  });
+
+  it('hands the live player to the service without pausing or unloading it', () => {
+    const book = makeBook({ id: 'audio-out', lastLocation: '50' });
+    fixture.componentRef.setInput('bookId', 'audio-out');
+    fixture.componentRef.setInput('book', book);
+    fixture.detectChanges();
+    const player = mockPlayer(component);
+    player.seek.mockReturnValue(425);
+    player.playing.mockReturnValue(true);
+    component.currentTime.set(425);
+    component.duration.set(1000);
+    component.currentRate.set(1.25);
+
+    const handoff = component.handoffPlayer();
+
+    expect(handoff).not.toBeNull();
+    expect(player.pause).not.toHaveBeenCalled();
+    expect(player.unload).not.toHaveBeenCalled();
+    expect(component.player).toBeNull();
+    const claimed = TestBed.inject(AudioHandoffService).claim('audio-out');
+    expect(claimed).not.toBeNull();
+    expect(claimed!.player).toBe(player);
+    expect(claimed!.positionSeconds).toBe(425);
+    expect(claimed!.wasPlaying).toBe(true);
+    expect(claimed!.rate).toBe(1.25);
+    expect(claimed!.book.id).toBe('audio-out');
+
+    // Destroying the reader no longer unloads the handed-off player.
+    fixture.destroy();
+    expect(player.unload).not.toHaveBeenCalled();
+  });
+});
+
+describe('AudioReader lookup mode (PR 3: Cases 13–14)', () => {
+  let fixture: ComponentFixture<AudioReader>;
+  let component: AudioReader;
+  let session: ReaderLookupSession;
+  let booksServiceMock: { updateProgress: ReturnType<typeof vi.fn> };
+  let player: any;
+  let playing = false;
+  let playerPosition = 120;
+  let visibility: DocumentVisibilityState;
+
+  async function createReader(init: Partial<LookupBookInit>): Promise<void> {
+    session.initializeForBook({
+      bookId: 'book-1',
+      format: 'audio',
+      location: '120',
+      percent: 10,
+      finishedAt: null,
+      overallStatus: 'reading',
+      hasSourceTarget: true,
+      intent: 'lookup',
+      ...init,
+    });
+    fixture.componentRef.setInput('bookId', 'book-1');
+    fixture.componentRef.setInput(
+      'book',
+      makeBook({
+        lastLocation: init.location ?? '120',
+        progressPercent: init.percent ?? 10,
+        chapters: [
+          { title: 'One', startTime: 0 },
+          { title: 'Two', startTime: 600 },
+        ],
+      }),
+    );
+    fixture.detectChanges();
+    player = mockPlayer(component);
+    playerPosition = parseFloat(init.location ?? '120') || 0;
+    playing = false;
+    player.seek = vi.fn((seconds?: number) => {
+      if (seconds === undefined) return playerPosition;
+      playerPosition = seconds;
+      return player;
+    });
+    player.playing = vi.fn(() => playing);
+    player.config.onload();
+    booksServiceMock.updateProgress.mockClear();
+  }
+
+  const startPlaying = () => {
+    playing = true;
+    player.config.onplay();
+  };
+  const pausePlaying = () => {
+    playing = false;
+    player.config.onpause();
+  };
+
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    visibility = 'visible';
+    vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
+    localStorage.clear();
+    booksServiceMock = { updateProgress: vi.fn(() => of(null)) };
+    await TestBed.configureTestingModule({
+      imports: [AudioReader],
+      providers: [
+        { provide: BooksService, useValue: booksServiceMock },
+        FAKE_PLAYER,
+        ReaderLookupSession,
+      ],
+    }).compileComponents();
+    fixture = TestBed.createComponent(AudioReader);
+    component = fixture.componentInstance;
+    session = TestBed.inject(ReaderLookupSession);
+    TestBed.inject(AudioHandoffService).clear();
+  });
+
+  afterEach(() => {
+    fixture.destroy();
+    session.reset();
+    TestBed.inject(AudioHandoffService).clear();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('Case 13: a lookup audiobook writes zero progress across every save path', async () => {
+    await createReader({ intent: 'lookup' });
+
+    startPlaying();
+    vi.advanceTimersByTime(30_000);
+    expect(component.currentTime()).toBe(120);
+
+    // Speed change applies immediately but does not write during lookup.
+    component.setRate(1.5);
+    expect(player.rate).toHaveBeenCalledWith(1.5);
+    expect(booksServiceMock.updateProgress).not.toHaveBeenCalled();
+
+    // Seek, skip and chapter jump are ordinary listening and gated.
+    component.goToTime(300);
+    component.skip(15);
+    component.nextChapter();
+    expect(component.currentTime()).toBeGreaterThan(0);
+    expect(booksServiceMock.updateProgress).not.toHaveBeenCalled();
+
+    // Pause, visibility change, unload listeners and destroy are all gated.
+    pausePlaying();
+    visibility = 'hidden';
+    document.dispatchEvent(new Event('visibilitychange'));
+    visibility = 'visible';
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('beforeunload'));
+    window.dispatchEvent(new Event('pagehide'));
+    vi.advanceTimersByTime(30_000);
+    expect(booksServiceMock.updateProgress).not.toHaveBeenCalled();
+
+    // Handoff and teardown are gated too.
+    component.handoffPlayer();
+    expect(booksServiceMock.updateProgress).not.toHaveBeenCalled();
+    fixture.destroy();
+    expect(booksServiceMock.updateProgress).not.toHaveBeenCalled();
+  });
+
+  it('persists a lookup speed choice only on the next real save', async () => {
+    await createReader({ intent: 'lookup' });
+
+    component.setRate(1.5);
+    expect(booksServiceMock.updateProgress).not.toHaveBeenCalled();
+
+    session.endViaGoBack();
+    component.goToTime(300);
+    expect(booksServiceMock.updateProgress).toHaveBeenCalledTimes(1);
+    expect(booksServiceMock.updateProgress.mock.calls[0][3]).toBe(1.5);
+  });
+
+  it('Case 14: 2 minutes of active playback during lookup emphasizes Read from here and stores a once-only offer', async () => {
+    await createReader({ intent: 'lookup' });
+
+    startPlaying();
+    vi.advanceTimersByTime(60_000);
+    expect(session.emphasizeReadFromHere()).toBe(false);
+
+    // Paused time never counts toward the sustained playback threshold.
+    pausePlaying();
+    vi.advanceTimersByTime(120_000);
+    expect(session.emphasizeReadFromHere()).toBe(false);
+
+    startPlaying();
+    vi.advanceTimersByTime(59_000);
+    expect(session.emphasizeReadFromHere()).toBe(false);
+    vi.advanceTimersByTime(1_000);
+    expect(session.emphasizeReadFromHere()).toBe(true);
+    expect(booksServiceMock.updateProgress).not.toHaveBeenCalled();
+
+    // Closing without acting stores the resume offer for the next normal open.
+    fixture.destroy();
+    expect(localStorage.getItem('nostos.lookup-resume-offer.book-1')).toContain('"bookId":"book-1"');
+    session.reset();
+    session.initializeForBook({
+      bookId: 'book-1',
+      format: 'audio',
+      location: '120',
+      percent: 10,
+      finishedAt: null,
+      overallStatus: 'reading',
+      hasSourceTarget: false,
+      intent: null,
+    });
+    expect(session.resumeOffer()?.location).toBe('120');
+  });
+
+  it('Go back returns to the saved seconds without writing progress', async () => {
+    await createReader({ intent: 'lookup' });
+
+    expect(component.flushPendingProgress()).toBe(false);
+    component.goToTime(500);
+    expect(component.matchesSavedLocation('120')).toBe(false);
+    expect(booksServiceMock.updateProgress).not.toHaveBeenCalled();
+
+    session.endViaGoBack();
+    component.cancelPendingProgress();
+    component.returnToSavedPlace('120');
+
+    expect(player.seek).toHaveBeenLastCalledWith(120);
+    expect(component.currentTime()).toBe(120);
+    expect(component.matchesSavedLocation('120')).toBe(true);
+    expect(component.getCurrentLocation()).toBe('120');
+    expect(booksServiceMock.updateProgress).not.toHaveBeenCalled();
+  });
+
+  it('Read from here persists with the playback rate, and Read again sends reopen', async () => {
+    await createReader({ intent: 'lookup' });
+    const savedEvents: Array<{ location: string; percentage: number }> = [];
+    component.progressSaved.subscribe((event) => savedEvents.push(event));
+
+    component.goToTime(300);
+    expect(booksServiceMock.updateProgress).not.toHaveBeenCalled();
+    const saved = component.saveCurrentPlaceNow();
+    expect(saved).toEqual({ location: '300', percentage: 4 });
+    expect(booksServiceMock.updateProgress).toHaveBeenCalledExactlyOnceWith(
+      'book-1',
+      '300',
+      4,
+      1,
+    );
+    expect(savedEvents).toEqual([{ location: '300', percentage: 4 }]);
+    expect(session.endViaReadFromHere(saved!.location, saved!.percentage)).not.toBeNull();
+    expect(session.active()).toBe(false);
+
+    // Undo path: returning to the previous place writes nothing by itself.
+    booksServiceMock.updateProgress.mockClear();
+    component.returnToSavedPlace('120');
+    expect(booksServiceMock.updateProgress).not.toHaveBeenCalled();
+
+    // Finished audiobook opened in finished lookup: Read again sends reopen.
+    session.initializeForBook({
+      bookId: 'book-1',
+      format: 'audio',
+      location: '7200',
+      percent: 100,
+      finishedAt: '2026-01-02T00:00:00Z',
+      overallStatus: 'finished',
+      hasSourceTarget: false,
+      intent: null,
+    });
+    expect(session.isFinishedLookup()).toBe(true);
+    component.goToTime(300);
+    component.setRate(1.25);
+    expect(booksServiceMock.updateProgress).not.toHaveBeenCalled();
+    component.saveCurrentPlaceNow({ reopen: true });
+    expect(booksServiceMock.updateProgress).toHaveBeenCalledTimes(1);
+    const args = booksServiceMock.updateProgress.mock.calls[0];
+    expect(args[1]).toBe('300');
+    expect(args[3]).toBe(1.25);
+    expect(args[4]).toEqual({ reopen: true });
+  });
+
+  it('saves a continue landing with progressSaved, but never a lookup landing', async () => {
+    // Continue landing: queued until the player loads, then saved once and reported.
+    await createReader({
+      intent: 'continue',
+      hasSourceTarget: true,
+      location: '120',
+      percent: 10,
+    });
+    // Recreate with a queued source time before load.
+    fixture.destroy();
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [AudioReader],
+      providers: [
+        { provide: BooksService, useValue: booksServiceMock },
+        FAKE_PLAYER,
+        ReaderLookupSession,
+      ],
+    }).compileComponents();
+    fixture = TestBed.createComponent(AudioReader);
+    component = fixture.componentInstance;
+    session = TestBed.inject(ReaderLookupSession);
+    session.initializeForBook({
+      bookId: 'book-1',
+      format: 'audio',
+      location: '120',
+      percent: 10,
+      finishedAt: null,
+      overallStatus: 'reading',
+      hasSourceTarget: true,
+      intent: 'continue',
+    });
+    booksServiceMock.updateProgress.mockClear();
+    const savedEvents: Array<{ location: string; percentage: number }> = [];
+    component.progressSaved.subscribe((event) => savedEvents.push(event));
+    fixture.componentRef.setInput('bookId', 'book-1');
+    fixture.componentRef.setInput('book', makeBook({ lastLocation: '120', progressPercent: 10 }));
+    fixture.detectChanges();
+    player = mockPlayer(component);
+    player.seek.mockImplementation((seconds?: number) => {
+      if (seconds === undefined) return 0;
+      playerPosition = seconds;
+      return player;
+    });
+    component.goToSource({ type: 'audio', audioTime: 300 });
+    player.config.onload();
+    expect(component.currentTime()).toBe(300);
+    expect(booksServiceMock.updateProgress).toHaveBeenCalledTimes(1);
+    expect(booksServiceMock.updateProgress.mock.calls[0][1]).toBe('300');
+    expect(savedEvents).toEqual([{ location: '300', percentage: 4 }]);
+
+    // Lookup landing: applies the position but writes nothing.
+    session.initializeForBook({
+      bookId: 'book-1',
+      format: 'audio',
+      location: '120',
+      percent: 10,
+      finishedAt: null,
+      overallStatus: 'reading',
+      hasSourceTarget: true,
+      intent: 'lookup',
+    });
+    booksServiceMock.updateProgress.mockClear();
+    savedEvents.length = 0;
+    component.goToSource({ type: 'audio', audioTime: 420 });
+    expect(component.currentTime()).toBe(420);
+    expect(booksServiceMock.updateProgress).not.toHaveBeenCalled();
+    expect(savedEvents).toEqual([]);
+  });
+
+  it('ordinary listening still saves on seek, skip and chapter jumps', async () => {
+    await createReader({ intent: null, hasSourceTarget: false });
+
+    component.seek({ target: { value: '300' } });
+    expect(booksServiceMock.updateProgress).toHaveBeenCalledTimes(1);
+    expect(booksServiceMock.updateProgress.mock.calls[0][1]).toBe('300');
+
+    component.skip(15);
+    expect(booksServiceMock.updateProgress).toHaveBeenCalledTimes(2);
+    expect(booksServiceMock.updateProgress.mock.calls[1][1]).toBe('315');
+
+    component.nextChapter();
+    expect(booksServiceMock.updateProgress).toHaveBeenCalledTimes(3);
+    expect(booksServiceMock.updateProgress.mock.calls[2][1]).toBe('600');
+  });
+
+  it('flushes an unsaved normal position once when not in lookup', async () => {
+    await createReader({ intent: null, hasSourceTarget: false });
+    playerPosition = 175;
+    expect(component.flushPendingProgress()).toBe(true);
+    expect(booksServiceMock.updateProgress).toHaveBeenCalledTimes(1);
+    expect(booksServiceMock.updateProgress.mock.calls[0][1]).toBe('175');
+    expect(component.flushPendingProgress()).toBe(false);
+  });
+
+  it('clears pending source landing when Go back runs before audio finishes loading', async () => {
+    await createReader({ intent: 'lookup', hasSourceTarget: true, location: '120', percent: 10 });
+    // Recreate before onload fires, queue a lookup source landing, then Go back.
+    fixture.destroy();
+    fixture = TestBed.createComponent(AudioReader);
+    component = fixture.componentInstance;
+    session.initializeForBook({
+      bookId: 'book-1',
+      format: 'audio',
+      location: '120',
+      percent: 10,
+      finishedAt: null,
+      overallStatus: 'reading',
+      hasSourceTarget: true,
+      intent: 'lookup',
+    });
+    booksServiceMock.updateProgress.mockClear();
+    fixture.componentRef.setInput('bookId', 'book-1');
+    fixture.componentRef.setInput('book', makeBook({ lastLocation: '120', progressPercent: 10 }));
+    fixture.detectChanges();
+    player = mockPlayer(component);
+    player.seek.mockImplementation((seconds?: number) => {
+      if (seconds === undefined) return playerPosition;
+      playerPosition = seconds;
+      return player;
+    });
+
+    component.goToSource({ type: 'audio', audioTime: 420 });
+    session.endViaGoBack();
+    component.returnToSavedPlace('120');
+
+    // Audio finishes loading after Go back: must stay at saved 120s, not jump back to 420s.
+    player.config.onload();
+    expect(component.currentTime()).toBe(120);
+    expect(booksServiceMock.updateProgress).not.toHaveBeenCalled();
+  });
+
+  it('refuses saveCurrentPlaceNow before audio player initializes', async () => {
+    await createReader({ intent: 'lookup', hasSourceTarget: true, location: '120', percent: 10 });
+    fixture.destroy();
+    fixture = TestBed.createComponent(AudioReader);
+    component = fixture.componentInstance;
+    session.initializeForBook({
+      bookId: 'book-1',
+      format: 'audio',
+      location: '120',
+      percent: 10,
+      finishedAt: null,
+      overallStatus: 'reading',
+      hasSourceTarget: true,
+      intent: 'lookup',
+    });
+    booksServiceMock.updateProgress.mockClear();
+    fixture.componentRef.setInput('bookId', 'book-1');
+    fixture.componentRef.setInput('book', makeBook({ lastLocation: '120', progressPercent: 10 }));
+    fixture.detectChanges();
+
+    expect(component.saveCurrentPlaceNow()).toBeNull();
+    expect(component.saveCurrentPlaceNow({ reopen: true })).toBeNull();
+    expect(booksServiceMock.updateProgress).not.toHaveBeenCalled();
+  });
+
+  it('ignores stale save responses after destroy so they cannot corrupt a new book session', async () => {
+    const response$ = new Subject<void>();
+    await createReader({ intent: null, hasSourceTarget: false, location: '120', percent: 10 });
+    booksServiceMock.updateProgress.mockReturnValueOnce(response$.asObservable());
+
+    const savedEvents: Array<{ location: string; percentage: number }> = [];
+    component.progressSaved.subscribe((event) => savedEvents.push(event));
+
+    component.seek({ target: { value: '300' } });
+    expect(booksServiceMock.updateProgress).toHaveBeenCalledTimes(1);
+
+    // Switch to another book before the prior HTTP response settles.
+    fixture.destroy();
+    session.initializeForBook({
+      bookId: 'book-2',
+      format: 'audio',
+      location: '600',
+      percent: 50,
+      finishedAt: null,
+      overallStatus: 'reading',
+      hasSourceTarget: false,
+      intent: null,
+    });
+
+    response$.next();
+    response$.complete();
+
+    expect(savedEvents).toEqual([]);
+    expect(session.savedPlace()?.bookId).toBe('book-2');
+    expect(session.savedPlace()?.location).toBe('600');
   });
 });

@@ -131,7 +131,7 @@ const SURFACES = [
   { name: 'brain', route: '/brain', settle: 'networkidle' },
   { name: 'studio', route: '/studio', settle: 'networkidle' },
   { name: 'settings', route: '/settings', settle: 'networkidle' },
-  { name: 'home', route: '/', settle: 'networkidle' },
+  { name: 'home', route: '/home', settle: 'networkidle' },
 ];
 
 const VIEWPORTS = [

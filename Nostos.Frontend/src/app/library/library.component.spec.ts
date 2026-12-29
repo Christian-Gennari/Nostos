@@ -1676,18 +1676,14 @@ describe('Library', () => {
     expect(document.body.classList.contains('nostos-library')).toBe(false);
   });
 
-  it('reflects sidebarExpanded on layout-wrapper directly without depending on child initialization', () => {
+  it('toggles sidebarExpanded on LibraryPreferencesService for the shared BooksShell frame', () => {
     const preferences = TestBed.inject(LibraryPreferencesService);
     preferences.setSidebarExpanded(false);
     fixture.detectChanges();
 
-    const wrapper = fixture.nativeElement.querySelector('.layout-wrapper') as HTMLElement;
-    expect(wrapper.classList.contains('sidebar-collapsed')).toBe(true);
-
     component.toggleSidebar();
     fixture.detectChanges();
     expect(preferences.sidebarExpanded()).toBe(true);
-    expect(wrapper.classList.contains('sidebar-collapsed')).toBe(false);
   });
 
   it('waits without flashing the empty state while re-entering the library loads', () => {

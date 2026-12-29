@@ -87,6 +87,7 @@ public static class CarrelRegistration
     {
         services.AddOptions<CarrelOptions>().BindConfiguration(CarrelOptions.SectionName);
         services.TryAddSingleton<ICarrelDeviceDirectory, SingleDatabaseCarrelDeviceDirectory>();
+        services.TryAddSingleton<IMobileOwnerScopeRunner, DefaultMobileOwnerScopeRunner>();
         services.AddSingleton<CarrelPairingService>();
         services.AddSingleton<CarrelSyncService>();
         services.AddSingleton<RuelleSyncService>();

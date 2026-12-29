@@ -104,7 +104,7 @@ public static class LlmErrorCodes
     /// <summary>The integration is switched off (<c>Assistant:Enabled=false</c>).</summary>
     public const string Disabled = "assistant_disabled";
 
-    /// <summary>Enabled, but the configured environment variable holds no key, or the gateway URL/model is missing.</summary>
+    /// <summary>Enabled, but the provider URL/model is missing, or a required key is absent.</summary>
     public const string NotConfigured = "assistant_not_configured";
 
     /// <summary>The host policy does not allow assistant access.</summary>
@@ -137,11 +137,11 @@ public sealed class LlmException(string code, string message) : Exception(messag
 
     public static LlmException Disabled() => new(
         LlmErrorCodes.Disabled,
-        "The assistant is disabled. Set Assistant:Enabled=true and configure a provider key to use it.");
+        "The assistant is disabled. Set Assistant:Enabled=true and configure a provider to use it.");
 
     public static LlmException NotConfigured(string environmentVariable) => new(
         LlmErrorCodes.NotConfigured,
-        $"The assistant is enabled but environment variable '{environmentVariable}' is not set or empty.");
+        $"The assistant is enabled but its provider is not configured. Set Assistant:BaseUrl and Assistant:Model; set environment variable '{environmentVariable}' too when the provider needs an API key.");
 
     public static LlmException NotConfiguredSetting(string setting) => new(
         LlmErrorCodes.NotConfigured,

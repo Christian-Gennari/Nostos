@@ -7,6 +7,7 @@ using Nostos.Backend.Services.BookUpload;
 using Nostos.Backend.Services.Knowledge;
 using Nostos.Backend.Services.Library;
 using Nostos.Backend.Services.Library.Imports;
+using Nostos.Backend.Services.Mobile;
 using Nostos.Backend.Services.Notes;
 using Nostos.Backend.Services.Notes.Imports;
 using Nostos.Backend.Services.ReadingList;
@@ -67,6 +68,10 @@ internal static class NostosLibraryServices
         services.TryAddScoped<NoteProcessingLifecycleService>();
         services.AddScoped<INoteService, NoteService>();
         services.AddScoped<IReadingListService, ReadingListService>();
+        // Mobile book creation and owner-scoped resumable uploads reuse these
+        // services; they are resolved only by /mobile/v1 routes.
+        services.TryAddScoped<MobileBookService>();
+        services.TryAddScoped<MobileBookUploadService>();
         services.AddScoped<KoreaderNoteImportService>();
         services.AddScoped<HighlightImportService>();
         services.AddScoped<ReadwiseApiClient>();

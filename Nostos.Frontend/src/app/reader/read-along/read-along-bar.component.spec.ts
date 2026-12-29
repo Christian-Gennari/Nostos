@@ -34,7 +34,8 @@ function createControllerStub() {
     } | null>(null),
     syncPreparing: signal(false),
     syncInProgress: signal(false),
-    syncProgressLabel: signal<string | null>(null),
+    followAndHighlight: signal(true),
+    resumeAheadOffer: signal<{ seconds: number; label: string } | null>(null),
     detached: signal(false),
     currentChapter: signal<string | null>('Chapter 1'),
     timeLabels: signal({ current: '2:00', total: '10:00' }),
@@ -49,6 +50,9 @@ function createControllerStub() {
     stop: vi.fn(),
     retryLoad: vi.fn(),
     dismissNotice: vi.fn(),
+    toggleFollowAndHighlight: vi.fn(),
+    resumeAhead: vi.fn(),
+    dismissResumeAheadOffer: vi.fn(),
   };
 }
 
@@ -117,47 +121,151 @@ describe('ReadAlongBarComponent', () => {
     expect(bar.hasAttribute('inert')).toBe(true);
   });
 
-  it('opens the companion menu and emits match, sync-text, and handoff actions', () => {
+  it('shows only real playback context in the status line, never a sync chunk counter', () => {
+    controller.active.set(true);
+    controller.syncStatus.set({
+      status: 'Processing',
+      stale: false,
+      sttAvailable: true,
+      completedChunks: 2,
+      totalChunks: 214,
+      cueCount: 2,
+      coverageRatio: 0.1,
+      etag: null,
+      errorCode: null,
+      errorMessage: null,
+      updatedAtUtc: null,
+      completedAtUtc: null,
+    });
+    fixture.detectChanges();
+
+    const status = fixture.nativeElement.querySelector('[data-testid="read-along-status"]') as HTMLElement;
+    expect(status.textContent).toBe('Chapter 1');
+    expect(status.textContent).not.toContain('Syncing');
+    expect(status.textContent).not.toContain('214');
+
+    controller.reconnecting.set(true);
+    fixture.detectChanges();
+    expect(status.textContent).toBe('Reconnecting audio…');
+
+    controller.reconnecting.set(false);
+    controller.matching.set(true);
+    fixture.detectChanges();
+    expect(status.textContent).toBe('Matching place…');
+  });
+
+  it('offers the full audio player as a one-tap button beside the options menu', () => {
     controller.active.set(true);
     fixture.componentRef.setInput('canSyncText', true);
+    fixture.detectChanges();
+
+    const openFullSpy = vi.fn();
+    fixture.componentInstance.openInAudioReader.subscribe(openFullSpy);
+    const open = fixture.nativeElement.querySelector('[data-testid="read-along-open-full"]') as HTMLButtonElement;
+    expect(open).not.toBeNull();
+    expect(open.getAttribute('title')).toBe('Full audio player');
+    // It sits on the bar, right next to the options trigger, not inside the menu.
+    expect(open.closest('[data-testid="read-along-bar"]')).not.toBeNull();
+    expect(open.previousElementSibling?.getAttribute('data-testid')).toBe('read-along-options');
+
+    open.click();
+    expect(openFullSpy).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[data-testid="read-along-menu"]')).toBeNull();
+  });
+
+  it('opens the decluttered menu with only follow & highlight and inline audio source choices', () => {
+    controller.active.set(true);
+    fixture.componentRef.setInput('canSyncText', true);
+    fixture.componentRef.setInput('canSwitchToReadAloud', true);
     fixture.componentRef.setInput('editions', [
       { id: 'audio-1', type: 'audiobook', hasFile: true, progressPercent: 0, narrator: 'Narrator A' },
       { id: 'audio-2', type: 'audiobook', hasFile: true, progressPercent: 0, narrator: 'Narrator B' },
     ]);
     fixture.detectChanges();
 
-    const matchPageSpy = vi.fn();
-    const matchAudioSpy = vi.fn();
-    const prepareSyncSpy = vi.fn();
-    const openFullSpy = vi.fn();
+    const switchTtsSpy = vi.fn();
     const editionSpy = vi.fn();
-    fixture.componentInstance.matchPageToAudio.subscribe(matchPageSpy);
-    fixture.componentInstance.matchAudioToPage.subscribe(matchAudioSpy);
-    fixture.componentInstance.prepareSync.subscribe(prepareSyncSpy);
-    fixture.componentInstance.openInAudioReader.subscribe(openFullSpy);
+    fixture.componentInstance.switchToReadAloud.subscribe(switchTtsSpy);
     fixture.componentInstance.editionSelected.subscribe(editionSpy);
 
     const optionsBtn = fixture.nativeElement.querySelector('[data-testid="read-along-options"]') as HTMLButtonElement;
     optionsBtn.click();
     fixture.detectChanges();
 
-    const syncBtn = document.querySelector('[data-testid="read-along-sync-text"]') as HTMLButtonElement;
-    expect(syncBtn).not.toBeNull();
-    expect(syncBtn.textContent).toContain('Sync text');
-    syncBtn.click();
-    expect(prepareSyncSpy).toHaveBeenCalledTimes(1);
+    const menu = document.querySelector('[data-testid="read-along-menu"]') as HTMLElement;
+    expect(menu).not.toBeNull();
+    expect(menu.textContent).toContain('Follow & highlight text');
+    expect(menu.textContent).toContain('Audio source');
+    expect(menu.textContent).toContain('Read aloud (AI voice)');
+    expect(menu.querySelector('[data-testid="read-along-sync-text"]')).toBeNull();
+    expect(menu.querySelector('[data-testid="read-along-match-page"]')).toBeNull();
+    expect(menu.querySelector('[data-testid="read-along-match-audio"]')).toBeNull();
+    expect(menu.querySelector('[data-testid="read-along-open-full"]')).toBeNull();
+
+    (menu.querySelector('[data-testid="read-along-follow-toggle"]') as HTMLButtonElement).click();
+    expect(controller.toggleFollowAndHighlight).toHaveBeenCalledTimes(1);
 
     optionsBtn.click();
     fixture.detectChanges();
-    const matchPageBtn = document.querySelector('[data-testid="read-along-match-page"]') as HTMLButtonElement;
-    expect(matchPageBtn).not.toBeNull();
-    matchPageBtn.click();
-    expect(matchPageSpy).toHaveBeenCalledTimes(1);
+    const editionButtons = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('[data-testid="read-along-menu"] [role="menuitemradio"]'),
+    );
+    expect(editionButtons.map((b) => b.textContent?.trim())).toEqual([
+      'Audiobook · Narrator A',
+      'Audiobook · Narrator B',
+      'Read aloud (AI voice)',
+    ]);
+  });
+
+  it('emits the chosen edition and the switch to AI read-aloud from the audio source group', () => {
+    controller.active.set(true);
+    fixture.componentRef.setInput('editions', [
+      { id: 'audio-1', type: 'audiobook', hasFile: true, progressPercent: 0 },
+      { id: 'audio-2', type: 'audiobook', hasFile: true, progressPercent: 0 },
+    ]);
+    fixture.componentRef.setInput('canSwitchToReadAloud', true);
+    fixture.detectChanges();
+    const switchTtsSpy = vi.fn();
+    const editionSpy = vi.fn();
+    fixture.componentInstance.switchToReadAloud.subscribe(switchTtsSpy);
+    fixture.componentInstance.editionSelected.subscribe(editionSpy);
+
+    const optionsBtn = fixture.nativeElement.querySelector('[data-testid="read-along-options"]') as HTMLButtonElement;
+    optionsBtn.click();
+    fixture.detectChanges();
+    (document.querySelector('[data-testid="read-along-edition-audio-2"]') as HTMLButtonElement).click();
+    expect(editionSpy).toHaveBeenCalledWith('audio-2');
 
     optionsBtn.click();
     fixture.detectChanges();
-    (document.querySelector('[data-testid="read-along-open-full"]') as HTMLButtonElement).click();
-    expect(openFullSpy).toHaveBeenCalledTimes(1);
+    (document.querySelector('[data-testid="read-along-switch-tts"]') as HTMLButtonElement).click();
+    expect(switchTtsSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides the options trigger when there is nothing left in the menu', () => {
+    controller.active.set(true);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="read-along-options"]')).toBeNull();
+
+    fixture.componentRef.setInput('canSwitchToReadAloud', true);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="read-along-options"]')).not.toBeNull();
+  });
+
+  it('renders the subtle resume-ahead pill with one-tap resume and dismiss', () => {
+    controller.active.set(true);
+    controller.resumeAheadOffer.set({ seconds: 800, label: '13:20' });
+    fixture.detectChanges();
+
+    const pill = fixture.nativeElement.querySelector('[data-testid="read-along-resume-ahead-pill"]') as HTMLElement;
+    expect(pill).not.toBeNull();
+    const resume = pill.querySelector('[data-testid="read-along-resume-ahead"]') as HTMLButtonElement;
+    expect(resume.textContent).toContain('Resume at 13:20');
+    resume.click();
+    expect(controller.resumeAhead).toHaveBeenCalledTimes(1);
+
+    (pill.querySelector('[data-testid="read-along-resume-ahead-dismiss"]') as HTMLButtonElement).click();
+    expect(controller.dismissResumeAheadOffer).toHaveBeenCalledTimes(1);
   });
 
   it('shows Return to audio and Play from here pill while detached and emits both actions', () => {

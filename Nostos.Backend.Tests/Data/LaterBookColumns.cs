@@ -26,12 +26,14 @@ internal static class LaterBookColumns
             "ALTER TABLE \"Notes\" ADD COLUMN \"HighlightColour\" TEXT NULL");
         await RestorePassageColumnsAsync(db);
         await RestoreNoteUpdatedAtAsync(db);
+        await RestoreNoteAddedAtAsync(db);
         await RestoreTopicDescriptionAsync(db);
         await RestoreCoverVersionAsync(db);
         await RestoreTopicNormalizedNameAsync(db);
         await RestoreWritingPageSetupAsync(db);
         await RestoreBookValuesAsync(db);
         await RestorePlaybackRateAsync(db);
+        await RestorePreJumpColumnsAsync(db);
         await RestoreTopicKindColumnsAsync(db);
         await DropLegacyFavouriteAsync(db);
     }
@@ -97,6 +99,29 @@ internal static class LaterBookColumns
     }
 
     /// <summary>
+    /// AddProgressPreJumpPlace: the transient pre-jump safety-net columns the
+    /// current model reads and writes on every book. Older migration tests that
+    /// roll back past it still read and write books through the current model.
+    /// </summary>
+    public static async Task RestorePreJumpColumnsAsync(NostosDbContext db)
+    {
+        foreach (var (column, ddl) in new[]
+        {
+            ("Progress_PreJumpLocation", "ALTER TABLE \"Books\" ADD COLUMN \"Progress_PreJumpLocation\" TEXT NULL"),
+            ("Progress_PreJumpPercent", "ALTER TABLE \"Books\" ADD COLUMN \"Progress_PreJumpPercent\" INTEGER NULL"),
+            ("Progress_PreJumpRecordedAt", "ALTER TABLE \"Books\" ADD COLUMN \"Progress_PreJumpRecordedAt\" TEXT NULL"),
+        })
+        {
+            await using var connection = new Microsoft.Data.Sqlite.SqliteConnection(db.Database.GetConnectionString()!);
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"SELECT COUNT(*) FROM pragma_table_info('Books') WHERE name = '{column}'";
+            if (Convert.ToInt32(await command.ExecuteScalarAsync()) == 0)
+                await db.Database.ExecuteSqlRawAsync(ddl);
+        }
+    }
+
+    /// <summary>
     /// AddWritingPageSetup (issue #1164): the export page setup the current
     /// model reads and writes on every writing.
     /// </summary>
@@ -152,6 +177,14 @@ internal static class LaterBookColumns
     public static async Task RestoreNoteUpdatedAtAsync(NostosDbContext db) =>
         await db.Database.ExecuteSqlRawAsync(
             "ALTER TABLE \"Notes\" ADD COLUMN \"UpdatedAt\" TEXT NULL");
+
+    /// <summary>
+    /// AddNoteAddedAt (issue #2001): the server-receive watermark the current
+    /// model writes on every added note.
+    /// </summary>
+    public static async Task RestoreNoteAddedAtAsync(NostosDbContext db) =>
+        await db.Database.ExecuteSqlRawAsync(
+            "ALTER TABLE \"Notes\" ADD COLUMN \"AddedAt\" TEXT NULL");
 
     public static async Task RestorePassageColumnsAsync(NostosDbContext db)
     {

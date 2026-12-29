@@ -5,8 +5,16 @@
   </a>
 
   <header class="reading-list__header">
-    <h1 id="reading-list-title" class="page-title">{{ toReadLabel }}</h1>
-    <p class="reading-list__summary">{{ summary() }}</p>
+    <div class="reading-list__heading">
+      <div class="reading-list__intro">
+        <h1 id="reading-list-title" class="page-title">{{ toReadLabel }}</h1>
+        <p class="reading-list__summary">{{ summary() }}</p>
+      </div>
+      <a appButton variant="ghost" size="sm" class="reading-list__discover" routerLink="/library/discover">
+        <nostos-icon name="compass" [size]="14" aria-hidden="true"></nostos-icon>
+        <span>Discover</span>
+      </a>
+    </div>
   </header>
 
   <form class="quick-add" (submit)="add($event)" aria-label="Add a book">
@@ -44,6 +52,17 @@
       >
         <nostos-icon name="plus" [size]="16"></nostos-icon>
         <span>Add</span>
+      </button>
+      <button
+        appButton
+        variant="secondary"
+        size="lg"
+        type="button"
+        class="quick-add__library"
+        (click)="openAddFromLibrary()"
+      >
+        <nostos-icon name="books" [size]="16" aria-hidden="true"></nostos-icon>
+        <span>From your library</span>
       </button>
     </div>
   </form>
@@ -549,6 +568,17 @@
       [currentBookId]="linkTarget()?.ownedBookId ?? null"
       (closed)="closeLinkPicker()"
       (picked)="onBookPicked($event)"
+    ></app-reading-list-book-picker>
+  }
+
+  <!-- Add a book already in the library to To read without typing its title. -->
+  @defer (when addPickerChunkRequested()) {
+    <app-reading-list-book-picker
+      mode="add"
+      [isOpen]="addFromLibraryOpen()"
+      [listedBookIds]="listedBookIds()"
+      (closed)="closeAddFromLibrary()"
+      (picked)="addFromLibrary($event)"
     ></app-reading-list-book-picker>
   }
 </ng-container>

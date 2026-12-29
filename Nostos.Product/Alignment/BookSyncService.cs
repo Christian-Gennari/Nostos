@@ -35,14 +35,24 @@ public sealed class BookSyncService(
         CancellationToken ct = default)
     {
         var sttAvailable = await generator.IsAvailableAsync(ct);
-        if (!sttAvailable)
-            sttAvailable = await CanGenerateLocallyAsync(textBook, ct);
 
         var row = await db.BookSyncAlignments
             .AsNoTracking()
             .FirstOrDefaultAsync(
                 s => s.TextBookId == textBook.Id && s.AudioBookId == audioBook.Id,
                 ct);
+
+        if (row is null)
+        {
+            // EPUB 3 Media Overlays need no STT/AI calls: build and persist the
+            // Ready map on first status open so SMIL books are immediately ready.
+            var localRow = await TryAutoBuildLocalMapAsync(textBook, audioBook, ct);
+            if (localRow is not null)
+                return ToStatusDto(localRow, stale: false, sttAvailable: true);
+        }
+
+        if (!sttAvailable)
+            sttAvailable = await CanGenerateLocallyAsync(textBook, ct);
 
         if (row is null)
         {
@@ -132,7 +142,7 @@ public sealed class BookSyncService(
 
             if (existing.Status is BookSyncStatus.Queued or BookSyncStatus.Processing or BookSyncStatus.Partial)
             {
-                if (priorityAudio.HasValue && !existing.PriorityAudioSeconds.HasValue)
+                if (priorityAudio.HasValue || prioritySpine.HasValue)
                 {
                     existing.PriorityAudioSeconds = priorityAudio;
                     existing.PrioritySpineIndex = prioritySpine;
@@ -438,7 +448,44 @@ public sealed class BookSyncService(
                 AudioRevision: audioRev,
                 TotalAudioSeconds: duration.Value,
                 PriorityAudioSeconds: job.PriorityAudioSeconds,
-                PrioritySpineIndex: job.PrioritySpineIndex);
+                PrioritySpineIndex: job.PrioritySpineIndex,
+                GetCurrentPriorityAudioSeconds: async token =>
+                {
+                    var latest = await db.BookSyncAlignments
+                        .AsNoTracking()
+                        .Where(s => s.Id == jobId && s.Attempts == expectedAttempt)
+                        .Select(s => new { s.PriorityAudioSeconds, s.PrioritySpineIndex })
+                        .FirstOrDefaultAsync(token);
+
+                    if (latest is null)
+                        return null;
+
+                    if (latest.PriorityAudioSeconds is { } audio &&
+                        double.IsFinite(audio) &&
+                        audio > 0)
+                    {
+                        return audio;
+                    }
+
+                    if (latest.PrioritySpineIndex is { } spine && spine >= 0)
+                    {
+                        var estimated = SttSyncMapGenerator.EstimatePriorityAudioSeconds(
+                            textSnapshot,
+                            spine,
+                            duration.Value);
+                        if (estimated is not null)
+                            return estimated;
+                    }
+
+                    if (latest.PriorityAudioSeconds is { } fallback &&
+                        double.IsFinite(fallback) &&
+                        fallback >= 0)
+                    {
+                        return fallback;
+                    }
+
+                    return null;
+                });
 
             await generator.GenerateAsync(
                 context,
@@ -615,6 +662,103 @@ public sealed class BookSyncService(
 
     private IBookTextExtractor? TryResolveExtractor(BookTextSourceFormat format) =>
         extractors.FirstOrDefault(extractor => extractor.Format == format);
+
+    private async Task<BookSyncAlignmentModel?> TryAutoBuildLocalMapAsync(
+        EBookModel textBook,
+        AudioBookModel audioBook,
+        CancellationToken ct)
+    {
+        if (!textBook.FileDetails.HasFile ||
+            !BookTextFormatResolver.TryResolve(textBook.FileDetails.FileName, out var format) ||
+            format != BookTextSourceFormat.Epub)
+        {
+            return null;
+        }
+
+        var extractor = TryResolveExtractor(format);
+        if (extractor is null)
+            return null;
+
+        try
+        {
+            var snapshot = await documentProvider.GetAsync(textBook.Id, assets, extractor, ct);
+            if (!await generator.CanGenerateLocallyAsync(snapshot, ct))
+                return null;
+
+            var duration = await ResolveDurationSecondsAsync(audioBook, ct);
+            if (duration is null || !double.IsFinite(duration.Value) || duration.Value <= 0)
+                return null;
+
+            var (textRev, audioRev) = await ResolveCurrentRevisionsAsync(textBook, audioBook, ct);
+            if (string.IsNullOrWhiteSpace(textRev) || string.IsNullOrWhiteSpace(audioRev))
+                return null;
+
+            if (!SmilSyncMapBuilder.TryBuild(
+                    textBook.Id,
+                    audioBook.Id,
+                    textRev,
+                    audioRev,
+                    duration.Value,
+                    snapshot,
+                    generator.GeneratorVersion,
+                    out var document) ||
+                document is null)
+            {
+                return null;
+            }
+
+            var etag = await artifactStorage.WriteAsync(textBook.Id, audioBook.Id, document, ct);
+            var now = DateTime.UtcNow;
+            var row = new BookSyncAlignmentModel
+            {
+                TextBookId = textBook.Id,
+                AudioBookId = audioBook.Id,
+                TextRevision = textRev,
+                AudioRevision = audioRev,
+                GeneratorVersion = generator.GeneratorVersion,
+                Status = BookSyncStatus.Ready,
+                TotalChunks = 1,
+                CompletedChunks = 1,
+                CueCount = document.Cues.Count,
+                CoverageRatio = document.CoverageRatio,
+                ArtifactETag = etag,
+                CreatedAtUtc = now,
+                UpdatedAtUtc = now,
+                CompletedAtUtc = now,
+            };
+
+            db.BookSyncAlignments.Add(row);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                return row;
+            }
+            catch (DbUpdateException)
+            {
+                db.Entry(row).State = EntityState.Detached;
+                var raced = await db.BookSyncAlignments
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(
+                        s => s.TextBookId == textBook.Id && s.AudioBookId == audioBook.Id,
+                        ct);
+                if (raced is not null)
+                    return raced;
+                throw;
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug(
+                "Local sync map auto-build skipped for text book {TextBookId}; exception type {ExceptionType}.",
+                textBook.Id,
+                ex.GetType().Name);
+            return null;
+        }
+    }
 
     private async Task<bool> CanGenerateLocallyAsync(
         EBookModel textBook,

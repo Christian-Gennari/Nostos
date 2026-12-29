@@ -50,3 +50,28 @@ internal sealed class AssistantSettingsModelConfiguration : IEntityTypeConfigura
             $"\"Id\" = {AssistantSettingsModel.SingletonId}"));
     }
 }
+
+// --- DISCOVER SETTINGS ---
+// One row of host/browsing discovery preferences, pinned to a single row by
+// the same fixed-primary-key CHECK constraint as the assistant settings.
+// Excluded from portable archives: these describe what this installation
+// suggests, not the reader's library.
+internal sealed class DiscoverSettingsModelConfiguration : IEntityTypeConfiguration<DiscoverSettingsModel>
+{
+    public void Configure(EntityTypeBuilder<DiscoverSettingsModel> builder)
+    {
+        builder.ToTable("DiscoverSettings", t => t.HasCheckConstraint(
+            "CK_DiscoverSettings_SingletonId",
+            $"\"Id\" = {DiscoverSettingsModel.SingletonId}"));
+
+        builder.Property(x => x.ExcludedCollectionIdsJson)
+            .IsRequired()
+            .HasMaxLength(DiscoverSettingsModel.MaxExcludedCollectionIdsJsonLength)
+            .HasDefaultValue("[]");
+
+        builder.Property(x => x.DismissedKeysJson)
+            .IsRequired()
+            .HasMaxLength(DiscoverSettingsModel.MaxDismissedKeysJsonLength)
+            .HasDefaultValue("[]");
+    }
+}

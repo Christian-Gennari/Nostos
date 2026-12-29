@@ -1,6 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 
 import { SidebarCollections } from './sidebar-collections.component';
@@ -451,9 +451,9 @@ describe('SidebarCollections', () => {
     }
 
     function statusButtons(): HTMLButtonElement[] {
-      // The first .nav-group is the status list (All books … Finished).
+      // The first .nav-group holds Home (<a>) followed by the five status filter buttons.
       return Array.from(
-        navGroups()[0].querySelectorAll('.nav-item') as NodeListOf<HTMLButtonElement>,
+        navGroups()[0].querySelectorAll('button.nav-item') as NodeListOf<HTMLButtonElement>,
       );
     }
 
@@ -793,6 +793,52 @@ describe('SidebarCollections', () => {
       component = fixture.componentInstance;
       fixture.detectChanges();
       expect(component.loadFailed()).toBe(true);
+    });
+  });
+
+  describe('Home entry and shared Books navigation', () => {
+    it('places Home at the top of the Books sidebar above All books', () => {
+      fixture.detectChanges();
+      const firstGroupItems = Array.from(
+        (fixture.nativeElement as HTMLElement).querySelectorAll('.nav-group:first-of-type > .nav-item'),
+      ) as HTMLElement[];
+
+      expect(firstGroupItems[0]?.tagName).toBe('A');
+      expect(firstGroupItems[0]?.getAttribute('href')).toBe('/home');
+      expect(firstGroupItems[0]?.textContent?.trim()).toBe('Home');
+      expect(firstGroupItems[1]?.textContent).toContain('All books');
+    });
+
+    it('clears Library active states while on /home and navigates to /library when choosing a shelf', async () => {
+      const router = TestBed.inject(Router);
+      router.resetConfig([
+        { path: 'home', component: SidebarCollections },
+        { path: 'library', component: SidebarCollections },
+      ]);
+      await router.navigateByUrl('/home');
+      fixture.detectChanges();
+
+      expect(component.isHomeRoute()).toBe(true);
+      const navButtons = Array.from(
+        (fixture.nativeElement as HTMLElement).querySelectorAll('button.nav-item.active'),
+      );
+      expect(navButtons.length).toBe(0);
+
+      const navigateSpy = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
+      component.toggleStatus('reading');
+      expect(navigateSpy).toHaveBeenCalledWith('/library');
+      expect(component.filters.status()).toBe('reading');
+
+      navigateSpy.mockClear();
+      component.select('c1');
+      expect(navigateSpy).toHaveBeenCalledWith('/library');
+      expect(component.filters.collectionId()).toBe('c1');
+
+      navigateSpy.mockClear();
+      component.clearFilters();
+      expect(navigateSpy).toHaveBeenCalledWith('/library');
+      expect(component.filters.status()).toBe('all');
+      expect(component.filters.collectionId()).toBeNull();
     });
   });
 });

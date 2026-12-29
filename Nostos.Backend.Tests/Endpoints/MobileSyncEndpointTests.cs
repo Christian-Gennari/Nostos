@@ -11,6 +11,7 @@ using Nostos.Backend.Data;
 using Nostos.Backend.Data.Models;
 using Nostos.Backend.Services;
 using Nostos.Backend.Services.Carrel;
+using Nostos.Backend.Services.Notes;
 using Nostos.Backend.Tests.Support;
 using Nostos.Shared.Dtos;
 using Xunit;
@@ -108,7 +109,11 @@ public sealed class MobileSyncEndpointTests : IClassFixture<LibraryEndpointFacto
         body.GetProperty("features").EnumerateArray().Select(f => f.GetString())
             .Should().Equal(
                 "pairing", "topics", "annotations", "progress", "files", "thumbnails",
-                "library", "collections", "account");
+                "library", "collections", "account", "audiobooks", "capture", "reading_list",
+                "assistant", "book_edit", "book_delete", "cover_write", "collections_write",
+                "editions_write", "topics_write", "topic_kinds_write", "reading_list_link",
+                "assistant_voice", "read_aloud", "read_along", "writings", "isbn_lookup",
+                "discover");
     }
 
     [Fact]
@@ -417,6 +422,63 @@ public sealed class MobileSyncEndpointTests : IClassFixture<LibraryEndpointFacto
         }
     }
 
+    [Fact]
+    public async Task A_note_imported_with_an_old_date_reaches_a_phone_through_its_old_cursor_once()
+    {
+        var authed = AuthedClient(await PairMobileDeviceAsync("Import Cursor Phone"));
+        var book = await CreateBookAsync("Old Imported Phone Note", "Import Author");
+        var oldCreatedAt = new DateTime(2020, 5, 1, 12, 0, 0, DateTimeKind.Utc);
+
+        async Task<JsonElement> SyncAsync(string? since)
+        {
+            var response = await authed.PostAsJsonAsync("/mobile/v1/annotations/sync", new
+            {
+                since,
+                annotations = Array.Empty<object>(),
+            });
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+
+        // Phone syncs before the import and keeps its cursor.
+        var before = await SyncAsync(null);
+        var oldCursor = before.GetProperty("cursor").GetString()!;
+
+        Guid noteId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var notes = scope.ServiceProvider.GetRequiredService<INoteService>();
+            var captured = await notes.CaptureAsync(new CaptureNoteRequest(
+                BookId: book.Id,
+                Content: "Imported with an old date.",
+                SelectedText: "An old phone highlight.",
+                CaptureSource: "import",
+                ProcessingMode: "verbatim",
+                SourceAnchorKind: "unknown",
+                SourceAnchorValue: "old-phone-import-anchor",
+                AnchorVerified: false,
+                HighlightColour: NoteHighlightColours.Default,
+                ClientId: "test-phone-note-import",
+                IdempotencyKey: Guid.NewGuid().ToString("N"),
+                CreatedAt: oldCreatedAt));
+            captured.Success.Should().BeTrue();
+            noteId = captured.Value!.Id;
+        }
+
+        var pull = await SyncAsync(oldCursor);
+        var seen = pull.GetProperty("annotations").EnumerateArray()
+            .Single(a => a.GetProperty("note_id").GetString() == noteId.ToString("D"));
+        seen.GetProperty("created_at").GetString().Should().Be("2020-05-01T12:00:00Z");
+        DateTimeOffset.Parse(seen.GetProperty("updated_at").GetString()!).Should()
+            .BeOnOrAfter(DateTimeOffset.Parse(oldCursor));
+
+        // The next cursor does not deliver the same note again.
+        var nextCursor = pull.GetProperty("cursor").GetString()!;
+        var next = await SyncAsync(nextCursor);
+        next.GetProperty("annotations").EnumerateArray()
+            .Should().NotContain(a => a.GetProperty("note_id").GetString() == noteId.ToString("D"));
+    }
+
     private async Task<NoteModel> StoredNoteAsync(Guid id)
     {
         using var scope = _factory.Services.CreateScope();
@@ -568,6 +630,73 @@ public sealed class MobileSyncEndpointTests : IClassFixture<LibraryEndpointFacto
 
         var anonymous = await Client.GetAsync("/mobile/v1/unknown");
         anonymous.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Progress_sync_without_reopen_preserves_finished_at_on_a_finished_book()
+    {
+        var mobile = AuthedClient(await PairMobileDeviceAsync("Keep Finished Phone"));
+        var book = await CreateBookAsync("Mobile Keep Finished", "Author M");
+        var id = book.Id.ToString("D");
+
+        async Task<JsonElement> PushAsync(string status, double percent, string locator, int minutes, bool? reopen = null)
+        {
+            var entry = new Dictionary<string, object?>
+            {
+                ["book_id"] = id,
+                ["locator"] = locator,
+                ["percent"] = percent,
+                ["reading_status"] = status,
+                ["updated_at"] = DateTime.UtcNow.AddMinutes(minutes).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"),
+            };
+            if (reopen is not null)
+                entry["reopen"] = reopen;
+            var resp = await mobile.PostAsJsonAsync("/mobile/v1/progress/sync", new
+            {
+                since = (string?)null,
+                entries = new[] { entry },
+            });
+            resp.StatusCode.Should().Be(HttpStatusCode.OK);
+            return await resp.Content.ReadFromJsonAsync<JsonElement>();
+        }
+
+        async Task<ReadingProgress> ProgressAsync()
+        {
+            using var scope = _factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+            var row = await db.Books.AsNoTracking().SingleAsync(b => b.Id == book.Id);
+            return row.Progress;
+        }
+
+        await PushAsync("finished", 100, "epubcfi(/6/10!/4/4,/1:0)", 1);
+        var finished = await ProgressAsync();
+        var originalFinishedAt = finished.FinishedAt;
+        originalFinishedAt.Should().NotBeNull();
+
+        var body = await PushAsync("reading", 26, "epubcfi(/6/10!/4/4,/1:26)", 2);
+        var after = await ProgressAsync();
+        after.ProgressPercent.Should().Be(26);
+        after.LastLocation.Should().Be("epubcfi(/6/10!/4/4,/1:26)");
+        after.FinishedAt.Should().Be(originalFinishedAt,
+            "an ordinary progress sync without reopen never clears FinishedAt");
+
+        var returned = body.GetProperty("entries").EnumerateArray()
+            .Single(e => e.GetProperty("book_id").GetString() == id);
+        returned.GetProperty("reading_status").GetString().Should().Be("finished");
+        returned.TryGetProperty("reopen", out _).Should().BeFalse(
+            "reopen is a write-only signal and must not appear on the wire");
+
+        // Only the explicit "Read again" signal clears FinishedAt.
+        var reopenBody = await PushAsync("reading", 26, "epubcfi(/6/10!/4/4,/1:26)", 3, reopen: true);
+        var reopened = await ProgressAsync();
+        reopened.FinishedAt.Should().BeNull("explicit reopen clears the finished state");
+        reopened.ProgressPercent.Should().Be(26);
+        reopened.LastLocation.Should().Be("epubcfi(/6/10!/4/4,/1:26)");
+        var reopenedEntry = reopenBody.GetProperty("entries").EnumerateArray()
+            .Single(e => e.GetProperty("book_id").GetString() == id);
+        reopenedEntry.GetProperty("reading_status").GetString().Should().Be("reading");
+        reopenedEntry.TryGetProperty("reopen", out _).Should().BeFalse(
+            "reopen is a write-only signal and must not appear on the wire");
     }
 
     private HttpClient AuthedClient(string token)

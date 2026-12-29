@@ -117,13 +117,34 @@ export class BooksService {
     return this.http.delete<void>(`/api/books/${id}`);
   }
 
-  updateProgress(id: string, location: string, percentage: number, playbackRate?: number): Observable<any> {
-    const dto: UpdateProgressDto = { location, percentage, ...(playbackRate != null ? { playbackRate } : {}) };
+  updateProgress(
+    id: string,
+    location: string,
+    percentage: number,
+    playbackRate?: number,
+    options?: { reopen?: boolean },
+  ): Observable<any> {
+    const dto: UpdateProgressDto = {
+      location,
+      percentage,
+      ...(playbackRate != null ? { playbackRate } : {}),
+      ...(options?.reopen === true ? { reopen: true } : {}),
+    };
     return this.http.put(`/api/books/${id}/progress`, dto);
   }
 
   resetProgress(id: string, allEditions = false): Observable<any> {
     return this.http.post(`/api/books/${id}/progress/reset`, null, allEditions ? { params: { allEditions: true } } : {});
+  }
+
+  /** Restore the place remembered before a large progress jump; answers the updated book. */
+  restorePreJumpProgress(bookId: string): Observable<Book> {
+    return this.http.post<Book>(`/api/books/${bookId}/progress/restore-pre-jump`, null);
+  }
+
+  /** Dismiss the remembered pre-jump place without moving progress; answers the updated book. */
+  dismissPreJumpProgress(bookId: string): Observable<Book> {
+    return this.http.post<Book>(`/api/books/${bookId}/progress/dismiss-pre-jump`, null);
   }
 
   /**

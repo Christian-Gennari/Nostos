@@ -27,6 +27,25 @@
   margin-top: -1rem;
 }
 
+.reading-list__heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.reading-list__intro {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.reading-list__discover {
+  flex: none;
+}
+
 .reading-list__summary {
   margin: 0;
   font-size: 0.95rem;
@@ -60,7 +79,8 @@
   min-width: 0;
 }
 
-.quick-add__submit {
+.quick-add__submit,
+.quick-add__library {
   flex: 0 0 auto;
   /* As tall as the fields it sits beside. */
   min-height: var(--control-h-field);
@@ -68,7 +88,8 @@
 }
 
 @media (pointer: coarse) {
-  .quick-add__submit {
+  .quick-add__submit,
+  .quick-add__library {
     min-height: var(--control-h-touch);
   }
 }

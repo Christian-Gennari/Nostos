@@ -374,6 +374,42 @@ describe('PairPage with return=app', () => {
     expect(openApp).not.toHaveBeenCalled();
   });
 
+  it('hides the Settings and Library links while opened with return=app', async () => {
+    await open({ code: 'M7Q-4MZ', return: 'app' });
+
+    const footer = fixture.nativeElement.querySelector('.pair-foot') as HTMLElement;
+    expect(footer.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'Paired devices can be revoked at any time in Settings → Companions on the web.',
+    );
+    expect(fixture.nativeElement.querySelector('a[href^="/settings"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('a[href^="/library"]')).toBeNull();
+
+    (el('pair-approve') as HTMLButtonElement).click();
+    await settle();
+
+    expect(el('pair-return-app')).not.toBeNull();
+    expect(el('pair-library')).toBeNull();
+    expect(fixture.nativeElement.querySelector('a[href^="/library"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('a[href^="/settings"]')).toBeNull();
+    expect(text('pair-approved')).toContain('Return to the app');
+  });
+
+  it('keeps the Settings and Library links for a normal browser visit', async () => {
+    await open({ code: 'M7Q-4MZ' });
+
+    const settings = fixture.nativeElement.querySelector('.pair-foot a[href^="/settings"]') as HTMLAnchorElement;
+    expect(settings).not.toBeNull();
+    expect(settings.textContent?.trim()).toBe('Settings → Companions');
+
+    (el('pair-approve') as HTMLButtonElement).click();
+    await settle();
+
+    const library = el('pair-library') as HTMLAnchorElement | null;
+    expect(library).not.toBeNull();
+    expect(library!.getAttribute('href')).toBe('/library');
+    expect(el('pair-return-app')).toBeNull();
+  });
+
   it.each(['carrel', 'ruelle'] as const)(
     'does not offer the return link after approving a %s device even with return=app',
     async (companion) => {

@@ -516,4 +516,43 @@ public sealed class StandardEbooksProviderTests
         var cancelAct = () => cancelProvider.SearchAsync(new ProviderSearchQuery("pride"), cts.Token);
         await cancelAct.Should().ThrowAsync<OperationCanceledException>();
     }
+
+    [Fact]
+    public async Task Search_FallsBackToCleanedHtmlContent_WhenSummaryIsOmitted()
+    {
+        const string contentOnlyFeed = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <feed xmlns="http://www.w3.org/2005/Atom"
+                  xmlns:dc="http://purl.org/dc/elements/1.1/">
+              <title>Search Results</title>
+              <entry>
+                <id>https://standardebooks.org/ebooks/thomas-mann/buddenbrooks/h-t-lowe-porter</id>
+                <dc:identifier>https://standardebooks.org/ebooks/thomas-mann/buddenbrooks/h-t-lowe-porter</dc:identifier>
+                <title>Buddenbrooks</title>
+                <author><name>Thomas Mann</name></author>
+                <dc:language>en-US</dc:language>
+                <dc:publisher>Standard Ebooks</dc:publisher>
+                <content type="html">&lt;p&gt;&lt;i&gt;Buddenbrooks&lt;/i&gt;, published in 1901, chronicles four generations of a merchant family.&lt;/p&gt;&lt;p&gt;It won Mann&amp;rsquo;s Nobel Prize.&lt;/p&gt;</content>
+                <category scheme="https://standardebooks.org/vocab/subjects" term="Fiction"/>
+                <link href="https://standardebooks.org/ebooks/thomas-mann/buddenbrooks/h-t-lowe-porter/downloads/thomas-mann_buddenbrooks_h-t-lowe-porter.epub?source=feed"
+                      rel="http://opds-spec.org/acquisition/open-access"
+                      title="Recommended compatible epub"
+                      type="application/epub+zip"/>
+              </entry>
+            </feed>
+            """;
+
+        var (provider, handler) = CreateProvider();
+        handler.RegisterXml(
+            "/feeds/opds/all?query=thomas%20mann&per-page=10&page=1",
+            contentOnlyFeed);
+
+        var page = await provider.SearchAsync(
+            new ProviderSearchQuery("thomas mann", Limit: 10),
+            CancellationToken.None);
+
+        page.Items.Should().ContainSingle();
+        page.Items[0].Metadata.Description.Should().Be(
+            "Buddenbrooks, published in 1901, chronicles four generations of a merchant family. It won Mann’s Nobel Prize.");
+    }
 }

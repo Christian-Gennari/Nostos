@@ -36,43 +36,56 @@ public static class ReadAloudEndpoints
         string? language,
         IServiceProvider services,
         IAiAccessPolicy access,
+        CancellationToken ct) =>
+        Results.Ok(await GetStatusAsync(language, services, access, ct));
+
+    /// <summary>
+    /// The status decision shared by the web route and the paired-phone route.
+    /// The caller supplies the services for its scope (the phone route passes
+    /// the owner scope's provider) so the same availability and policy rules
+    /// apply to both.
+    /// </summary>
+    public static async Task<ReadAloudStatusResponse> GetStatusAsync(
+        string? language,
+        IServiceProvider services,
+        IAiAccessPolicy access,
         CancellationToken ct)
     {
         var provider = services.GetService<IReadAloudProvider>();
         if (provider is null)
-            return Results.Ok(Unavailable(managed: false, ReadAloudErrorCodes.Disabled));
+            return Unavailable(managed: false, ReadAloudErrorCodes.Disabled);
 
         // The reader shows why the natural voice is off, so the reason is the
         // same stable code the speech route would fail with.
         var availability = await provider.GetAvailabilityAsync(ct);
         if (!availability.Enabled)
-            return Results.Ok(Unavailable(availability.Managed, ReadAloudErrorCodes.Disabled));
+            return Unavailable(availability.Managed, ReadAloudErrorCodes.Disabled);
         if (!availability.Configured)
-            return Results.Ok(Unavailable(availability.Managed, ReadAloudErrorCodes.NotConfigured));
+            return Unavailable(availability.Managed, ReadAloudErrorCodes.NotConfigured);
         if (!await access.IsAllowedAsync(ct))
-            return Results.Ok(Unavailable(availability.Managed, ReadAloudErrorCodes.AccessDenied));
+            return Unavailable(availability.Managed, ReadAloudErrorCodes.AccessDenied);
 
         // A book that does not say its language gets every voice to choose
         // from and no default: picking one for it would be a guess.
         if (string.IsNullOrWhiteSpace(language))
         {
-            return Results.Ok(new ReadAloudStatusResponse(
+            return new ReadAloudStatusResponse(
                 Available: provider.Voices.Count > 0,
                 Managed: availability.Managed,
                 DefaultVoice: null,
                 Voices: provider.Voices,
                 MaxCharacters: availability.MaxCharacters,
-                Reason: ReadAloudErrorCodes.LanguageUnknown));
+                Reason: ReadAloudErrorCodes.LanguageUnknown);
         }
 
         var voices = ReadAloudVoiceSelection.ForLanguage(provider.Voices, language);
-        return Results.Ok(new ReadAloudStatusResponse(
+        return new ReadAloudStatusResponse(
             Available: voices.Count > 0,
             Managed: availability.Managed,
             DefaultVoice: voices.Count > 0 ? voices[0].Id : null,
             Voices: voices,
             MaxCharacters: availability.MaxCharacters,
-            Reason: voices.Count > 0 ? null : ReadAloudErrorCodes.UnsupportedLanguage));
+            Reason: voices.Count > 0 ? null : ReadAloudErrorCodes.UnsupportedLanguage);
     }
 
     private static async Task<IResult> SpeechAsync(
@@ -82,10 +95,28 @@ public static class ReadAloudEndpoints
         IAiUsageAccountingService usage,
         CancellationToken ct)
     {
+        var outcome = await SynthesizeSpeechAsync(body, services, access, usage, ct);
+        return outcome.Succeeded
+            ? Results.Bytes(outcome.Audio!.Audio, outcome.Audio.ContentType)
+            : Failure(outcome.ErrorCode!, outcome.StatusCode, outcome.ErrorMessage!);
+    }
+
+    /// <summary>
+    /// One sentence spoken through the host's speech provider, shared by the
+    /// web route and the paired-phone route. Every failure is a stable code
+    /// with the same status the web route answers.
+    /// </summary>
+    public static async Task<ReadAloudSpeechOutcome> SynthesizeSpeechAsync(
+        ReadAloudSpeechBody? body,
+        IServiceProvider services,
+        IAiAccessPolicy access,
+        IAiUsageAccountingService usage,
+        CancellationToken ct)
+    {
         var provider = services.GetService<IReadAloudProvider>();
         if (provider is null)
         {
-            return Failure(
+            return FailureOutcome(
                 ReadAloudErrorCodes.Disabled,
                 StatusCodes.Status503ServiceUnavailable,
                 "This server has no voice for read aloud.");
@@ -93,7 +124,7 @@ public static class ReadAloudEndpoints
 
         if (!await access.IsAllowedAsync(ct))
         {
-            return Failure(
+            return FailureOutcome(
                 ReadAloudErrorCodes.AccessDenied,
                 StatusCodes.Status403Forbidden,
                 "The host policy does not allow a server voice for this request.");
@@ -102,7 +133,7 @@ public static class ReadAloudEndpoints
         var availability = await provider.GetAvailabilityAsync(ct);
         if (!availability.Enabled)
         {
-            return Failure(
+            return FailureOutcome(
                 ReadAloudErrorCodes.Disabled,
                 StatusCodes.Status503ServiceUnavailable,
                 "The server voice for read aloud is switched off.");
@@ -110,7 +141,7 @@ public static class ReadAloudEndpoints
 
         if (!availability.Configured)
         {
-            return Failure(
+            return FailureOutcome(
                 ReadAloudErrorCodes.NotConfigured,
                 StatusCodes.Status503ServiceUnavailable,
                 "Read aloud is switched on but no speech server is configured.");
@@ -119,7 +150,7 @@ public static class ReadAloudEndpoints
         var text = body?.Text?.Trim() ?? string.Empty;
         if (text.Length == 0)
         {
-            return Failure(
+            return FailureOutcome(
                 ReadAloudErrorCodes.InvalidRequest,
                 StatusCodes.Status400BadRequest,
                 "A non-empty 'text' is required.");
@@ -127,7 +158,7 @@ public static class ReadAloudEndpoints
 
         if (availability.MaxCharacters > 0 && text.Length > availability.MaxCharacters)
         {
-            return Failure(
+            return FailureOutcome(
                 ReadAloudErrorCodes.TooLong,
                 StatusCodes.Status413PayloadTooLarge,
                 $"The text is {text.Length} characters, above the {availability.MaxCharacters} character limit.");
@@ -141,7 +172,7 @@ public static class ReadAloudEndpoints
         voice ??= ReadAloudVoiceSelection.ForLanguage(provider.Voices, body?.Language).FirstOrDefault();
         if (voice is null)
         {
-            return Failure(
+            return FailureOutcome(
                 ReadAloudErrorCodes.UnsupportedLanguage,
                 StatusCodes.Status422UnprocessableEntity,
                 "The server voice has nothing for this book's language.");
@@ -154,7 +185,7 @@ public static class ReadAloudEndpoints
         }
         catch (AiUsageException ex)
         {
-            return Failure(ex.Code, ex.StatusCode, ex.Message);
+            return FailureOutcome(ex.Code, ex.StatusCode, ex.Message);
         }
 
         ReadAloudAudio audio;
@@ -176,7 +207,7 @@ public static class ReadAloudEndpoints
                 lease,
                 new SpeechSynthesisUsage(1, 0, "ProviderError"),
                 CancellationToken.None);
-            return Failure(ex.Code, StatusFor(ex.Code), ex.Message);
+            return FailureOutcome(ex.Code, StatusFor(ex.Code), ex.Message);
         }
         catch
         {
@@ -192,7 +223,11 @@ public static class ReadAloudEndpoints
             new SpeechSynthesisUsage(1, text.Length, "Completed"),
             CancellationToken.None);
 
-        return Results.Bytes(audio.Audio, audio.ContentType);
+        return new ReadAloudSpeechOutcome(
+            StatusCodes.Status200OK,
+            audio,
+            ErrorCode: null,
+            ErrorMessage: null);
     }
 
     private static ReadAloudStatusResponse Unavailable(bool managed, string reason) =>
@@ -217,11 +252,31 @@ public static class ReadAloudEndpoints
         _ => StatusCodes.Status502BadGateway,
     };
 
+    private static ReadAloudSpeechOutcome FailureOutcome(
+        string code,
+        int statusCode,
+        string detail) =>
+        new(statusCode, Audio: null, code, detail);
+
     private static IResult Failure(string code, int statusCode, string detail) =>
         ApiErrors.Problem(statusCode, code, detail);
 
     /// <summary>The JSON body of a speech request.</summary>
     public sealed record ReadAloudSpeechBody(string? Text, string? Voice, string? Language);
+
+    /// <summary>
+    /// The outcome of one speech attempt, independent of the HTTP envelope: the
+    /// phone route turns a failure into its <c>{error, code}</c> body while the
+    /// web route keeps its Problem Details body.
+    /// </summary>
+    public sealed record ReadAloudSpeechOutcome(
+        int StatusCode,
+        ReadAloudAudio? Audio,
+        string? ErrorCode,
+        string? ErrorMessage)
+    {
+        public bool Succeeded => Audio is not null;
+    }
 
     /// <summary>
     /// What the reader needs to decide between the server voice and the

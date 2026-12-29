@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { Component, computed, input, output, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { Observable, Subject, of, throwError } from 'rxjs';
 
@@ -20,8 +21,10 @@ import { ReadingListBookPick, ReadingListBookPicker } from './reading-list-book-
 @Component({ selector: 'app-reading-list-book-picker', standalone: true, template: '' })
 class StubBookPicker {
   isOpen = input.required<boolean>();
+  mode = input<'link' | 'add'>('link');
   entryTitle = input<string>('');
   currentBookId = input<string | null>(null);
+  listedBookIds = input<readonly string[]>([]);
   closed = output<void>();
   picked = output<ReadingListBookPick>();
 }
@@ -194,6 +197,77 @@ describe('ReadingList', () => {
 
     expect(text()).toContain('Nothing here yet. Add the first book you want to read.');
     expect(host().querySelector('.shelf')).toBeNull();
+  });
+
+  it('opens the library picker in add mode and marks library books already on the list', async () => {
+    await create([
+      entry({ id: 'a', title: 'The Magic Mountain', ownedBookId: 'book-1' }),
+      entry({ id: 'b', title: 'Essays' }),
+    ]);
+
+    button(host().querySelector('.quick-add')!, 'From your library').click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(component.addFromLibraryOpen()).toBe(true);
+    const picker = fixture.debugElement
+      .query(By.directive(StubBookPicker))
+      ?.componentInstance as StubBookPicker | undefined;
+    expect(picker).toBeTruthy();
+    expect(picker!.mode()).toBe('add');
+    expect(picker!.isOpen()).toBe(true);
+    expect(picker!.listedBookIds()).toEqual(['book-1']);
+  });
+
+  it('adds a picked library book to the reading list and closes the picker', async () => {
+    await create();
+
+    button(host().querySelector('.quick-add')!, 'From your library').click();
+    fixture.detectChanges();
+    component.addFromLibrary({ id: 'book-7', title: 'Selected Essays' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(list.add).toHaveBeenCalledWith({ title: 'Selected Essays', bookId: 'book-7' });
+    expect(component.addFromLibraryOpen()).toBe(false);
+    expect(toast.success).toHaveBeenCalledWith('Added “Selected Essays” to your reading list');
+  });
+
+  it('shows a toast when adding a library book fails and keeps the picker open', async () => {
+    await create();
+    list.add.mockReturnValueOnce(
+      throwError(() => ({ error: { detail: 'Book book-7 not found.' } })),
+    );
+
+    component.openAddFromLibrary();
+    fixture.detectChanges();
+    component.addFromLibrary({ id: 'book-7', title: 'Selected Essays' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(toast.error).toHaveBeenCalledWith('Book book-7 not found.');
+    expect(component.addFromLibraryOpen()).toBe(true);
+    expect(component.addingFromLibrary()).toBe(false);
+  });
+
+  it('does not add a library book twice or one already on the list', async () => {
+    await create([entry({ id: 'a', title: 'The Magic Mountain', ownedBookId: 'book-1' })]);
+    const answer = new Subject<ReadingListEntry>();
+    list.add.mockReturnValueOnce(answer.asObservable());
+
+    component.addFromLibrary({ id: 'book-1', title: 'The Magic Mountain' });
+    expect(list.add).not.toHaveBeenCalled();
+
+    component.addFromLibrary({ id: 'book-2', title: 'Fictions' });
+    component.addFromLibrary({ id: 'book-2', title: 'Fictions' });
+    expect(list.add).toHaveBeenCalledTimes(1);
+    expect(list.add).toHaveBeenCalledWith({ title: 'Fictions', bookId: 'book-2' });
+
+    answer.next(entry({ id: 'new', title: 'Fictions' }));
+    answer.complete();
+    await fixture.whenStable();
+    expect(component.addingFromLibrary()).toBe(false);
   });
 
   it('adds a book from a title alone and clears the field for the next one', async () => {

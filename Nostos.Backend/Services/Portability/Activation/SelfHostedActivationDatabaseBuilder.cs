@@ -126,7 +126,12 @@ internal sealed class SelfHostedActivationDatabaseBuilder : ISelfHostedActivatio
             await CopyVerifiedDataAsync(prepared, dataPath, cancellationToken);
             AfterBuildStepForTesting?.Invoke("data");
 
-            var restoreResult = await ApplyPortableAsync(candidate, dataPath, prepared.Media, cancellationToken);
+            var restoreResult = await ApplyPortableAsync(
+                candidate,
+                dataPath,
+                prepared.Media,
+                _clock.GetUtcNow().UtcDateTime,
+                cancellationToken);
             File.Delete(dataPath); // the verified payload is now materialized; keep the candidate area clean
             AfterBuildStepForTesting?.Invoke("portable");
             return restoreResult;
@@ -170,7 +175,12 @@ internal sealed class SelfHostedActivationDatabaseBuilder : ISelfHostedActivatio
                     descriptor,
                     new PortableStagedMediaReference($"recovery/{descriptor.BookId:N}/{descriptor.Kind}")))
                 .ToArray();
-            var restoreResult = await ApplyPortableAsync(candidate, dataPath, preparedMedia, cancellationToken);
+            var restoreResult = await ApplyPortableAsync(
+                candidate,
+                dataPath,
+                preparedMedia,
+                _clock.GetUtcNow().UtcDateTime,
+                cancellationToken);
             File.Delete(dataPath);
             AfterBuildStepForTesting?.Invoke("portable");
             return restoreResult;
@@ -303,6 +313,7 @@ internal sealed class SelfHostedActivationDatabaseBuilder : ISelfHostedActivatio
         string candidate,
         string dataPath,
         IReadOnlyList<PortablePreparedMedia> media,
+        DateTime importedAt,
         CancellationToken cancellationToken)
     {
         PortableRelationalRestoreResult restoreResult;
@@ -327,7 +338,8 @@ internal sealed class SelfHostedActivationDatabaseBuilder : ISelfHostedActivatio
                 db,
                 verified,
                 media,
-                cancellationToken);
+                cancellationToken,
+                importedAt);
             await db.SaveChangesAsync(cancellationToken);
         }
 

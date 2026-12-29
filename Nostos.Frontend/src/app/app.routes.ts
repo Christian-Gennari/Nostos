@@ -10,7 +10,7 @@ export const routes: Routes = [
   {
     path: '',
     pathMatch: 'full',
-    redirectTo: 'library',
+    redirectTo: 'home',
   },
 
   // Lightweight in-app reference fixture for Nostos UI v1. Intentionally not
@@ -57,8 +57,21 @@ export const routes: Routes = [
       ),
     children: [
       {
-        path: 'library',
-        loadComponent: () => import('./library/library.component').then((m) => m.Library),
+        path: '',
+        loadComponent: () =>
+          import('./layout/books-shell/books-shell.component').then((m) => m.BooksShell),
+        children: [
+          {
+            path: 'home',
+            pathMatch: 'full',
+            loadComponent: () => import('./home/home.component').then((m) => m.Home),
+          },
+          {
+            path: 'library',
+            pathMatch: 'full',
+            loadComponent: () => import('./library/library.component').then((m) => m.Library),
+          },
+        ],
       },
       // The Brain (docs/brain.md): places, topics and the map.
       {
@@ -78,6 +91,11 @@ export const routes: Routes = [
         path: 'library/to-read',
         loadComponent: () =>
           import('./reading-list/reading-list.component').then((m) => m.ReadingList),
+      },
+      {
+        path: 'library/discover',
+        loadComponent: () =>
+          import('./discover/discover.component').then((m) => m.DiscoverComponent),
       },
       // A book's address as the API spells it (`/api/books/:id`) opens its page.
       { path: 'books/:id', pathMatch: 'full', redirectTo: 'library/:id' },

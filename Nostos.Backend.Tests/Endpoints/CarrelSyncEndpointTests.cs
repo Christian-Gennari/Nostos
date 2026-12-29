@@ -40,6 +40,7 @@ public sealed class CarrelSyncEndpointTests : IClassFixture<LibraryEndpointFacto
         var response = await Client.PostAsJsonAsync(
             "/carrel/v1/pair/start",
             new { device_name = "  X250 ", device_pubkey = new string('a', 64) });
+        var after = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
@@ -47,9 +48,18 @@ public sealed class CarrelSyncEndpointTests : IClassFixture<LibraryEndpointFacto
         root.GetProperty("code").GetString().Should().MatchRegex(
             "^[23456789ABCDEFGHJKMNPQRSTVWXYZ]{3}-[23456789ABCDEFGHJKMNPQRSTVWXYZ]{3}$");
         var expiresAt = root.GetProperty("expires_at").GetInt64();
-        expiresAt.Should().BeInRange(before + 590, before + 610);
+        expiresAt.Should().BeInRange(before + 600, after + 600);
         var pairId = Guid.Parse(root.GetProperty("pair_id").GetString()!);
         pairId.Should().NotBe(Guid.Empty);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+            var pairing = await db.CarrelPairings.AsNoTracking().SingleAsync(p => p.Id == pairId);
+            (pairing.ExpiresAtUtc - pairing.CreatedAtUtc).Should().Be(TimeSpan.FromSeconds(600));
+            new DateTimeOffset(pairing.ExpiresAtUtc, TimeSpan.Zero).ToUnixTimeSeconds()
+                .Should().Be(expiresAt);
+        }
 
         var pending = await Client.GetAsync($"/carrel/v1/pair/{pairId}");
         pending.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -69,21 +79,29 @@ public sealed class CarrelSyncEndpointTests : IClassFixture<LibraryEndpointFacto
     public async Task Approve_issues_a_token_the_device_collects_and_lists_the_device()
     {
         var pair = await StartPairingAsync("Approved Device");
+        var beforeApprove = DateTimeOffset.UtcNow;
         var token = await ApproveAndCollectAsync(pair);
+        var afterApprove = DateTimeOffset.UtcNow;
 
         token.Should().StartWith("crl_").And.HaveLength(47);
 
         var listed = await Client.GetFromJsonAsync<JsonElement>("/api/carrel/devices");
         var listedDevice = listed.GetProperty("devices").EnumerateArray()
             .Single(d => d.GetProperty("name").GetString() == "Approved Device");
-        listedDevice.GetProperty("createdAt").GetDateTime().Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(2));
+        var createdAt = listedDevice.GetProperty("createdAt").GetDateTimeOffset();
+        createdAt.Offset.Should().Be(TimeSpan.Zero);
+        createdAt.Should().BeOnOrAfter(beforeApprove).And.BeOnOrBefore(afterApprove);
 
         // After one sync the list says when it was last used.
+        var beforeSync = DateTimeOffset.UtcNow;
         (await AuthedClient(token).GetAsync("/carrel/v1/files")).EnsureSuccessStatusCode();
+        var afterSync = DateTimeOffset.UtcNow;
         var used = await Client.GetFromJsonAsync<JsonElement>("/api/carrel/devices");
-        used.GetProperty("devices").EnumerateArray()
+        var lastUsedAt = used.GetProperty("devices").EnumerateArray()
             .Single(d => d.GetProperty("name").GetString() == "Approved Device")
-            .GetProperty("lastUsedAt").GetDateTime().Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(2));
+            .GetProperty("lastUsedAt").GetDateTimeOffset();
+        lastUsedAt.Offset.Should().Be(TimeSpan.Zero);
+        lastUsedAt.Should().BeOnOrAfter(beforeSync).And.BeOnOrBefore(afterSync);
 
         // Only a hash is stored; the token itself never appears in the database.
         using var scope = _factory.Services.CreateScope();
@@ -716,6 +734,39 @@ public sealed class CarrelSyncEndpointTests : IClassFixture<LibraryEndpointFacto
         books.Should().ContainSingle();
         books[0].GetProperty("title").GetString().Should().Be("Gilead");
         books[0].GetProperty("author").GetString().Should().Be("Marilynne Robinson");
+    }
+
+    [Theory]
+    [InlineData("physical_page", "98", false, "Page 98 (as noted)", ", p. 98")]
+    [InlineData("pdf_page", "98", true, "Page 98", ", p. 98")]
+    [InlineData("audio_timestamp", "3723", true, "At 1:02:03", ", at 1:02:03")]
+    [InlineData("external_audio_timestamp", "3723", false, "At 1:02:03 (as noted)", "")]
+    [InlineData("epub_cfi", "epubcfi(/6/8!/4/2,/1:0,/1:5)", true, "Section 4 of the book", "")]
+    [InlineData("kindle_location", "120-122", false, "Location 120–122 on Kindle", "")]
+    [InlineData("koreader_page", "12", false, "Page 12 in KOReader", "")]
+    public async Task A_footnote_names_a_place_in_the_book_and_the_quote_list_keeps_the_rest(
+        string anchorKind, string anchorValue, bool verified, string location, string cited)
+    {
+        var token = await PairedTokenAsync();
+        var client = AuthedClient(token);
+        var title = $"Walden from {anchorKind.Replace('_', ' ')}";
+        var book = await CreateBookAsync(title, "Henry David Thoreau");
+        var highlight = await CreateNoteAsync(book.Id, new
+        {
+            content = "",
+            selectedText = $"I went to the woods. {anchorKind}",
+            sourceAnchorKind = anchorKind,
+            sourceAnchorValue = anchorValue,
+            anchorVerified = verified,
+        });
+
+        var page = await client.GetFromJsonAsync<JsonElement>("/carrel/v1/library?since=0");
+        var item = page.GetProperty("items").EnumerateArray()
+            .Single(i => i.GetProperty("id").GetGuid() == highlight.Id);
+
+        item.GetProperty("location").GetString().Should().Be(location);
+        item.GetProperty("citation").GetProperty("markdown").GetString()
+            .Should().Be($"Henry David Thoreau, *{title}*{cited}");
     }
 
     [Fact]

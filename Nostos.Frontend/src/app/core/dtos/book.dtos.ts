@@ -159,6 +159,14 @@ export interface Book {
   editionTitle?: string | null;
   firstPublished?: string | null;
   editionCoverUrl?: string | null;
+
+  /**
+   * Append-only progress-jump safety net: the saved place before a large jump,
+   * while it is unexpired (14 days). Null when there is nothing to offer.
+   */
+  preJumpLocation?: string | null;
+  preJumpPercent?: number | null;
+  preJumpRecordedAt?: string | null;
 }
 
 /**
@@ -320,4 +328,6 @@ export interface UpdateProgressDto {
   percentage: number;
   /** An audiobook's chosen speed; left out, the saved one stays. */
   playbackRate?: number;
+  /** True when a lookup landing asks the server to reopen the book's progress. */
+  reopen?: boolean;
 }

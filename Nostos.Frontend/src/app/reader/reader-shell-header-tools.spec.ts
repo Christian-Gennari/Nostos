@@ -253,15 +253,17 @@ describe('ReaderShell header tools', () => {
     );
   }
 
-  it('holds Contents, Notes, View settings and More for a PDF', async () => {
+  it('holds Contents, Notes, View settings, one-tap Listen and More for a PDF with an audiobook', async () => {
     const fixture = await render(pdfWithAudiobook);
 
     expect(headerTools(fixture)).toEqual([
       'Contents',
       'Notes & highlights',
       'View settings',
+      'Listen',
       'More reading tools',
     ]);
+    expect(fixture.nativeElement.querySelector('[data-testid="reader-header-listen"]')).not.toBeNull();
     // Nothing that used to sit in the header is still there.
     for (const id of ['reader-search-toggle', 'read-aloud-start', 'reader-switch-edition', 'reader-feedback']) {
       expect(fixture.nativeElement.querySelector(`[data-testid="${id}"]`)).toBeNull();
@@ -304,7 +306,7 @@ describe('ReaderShell header tools', () => {
     row.click();
     fixture.detectChanges();
 
-    expect(start).toHaveBeenCalledWith('book-2', { autoPlay: true });
+    expect(start).toHaveBeenCalledWith('book-2', expect.objectContaining({ autoPlay: true }));
     expect(shell.listenOpen()).toBe(false);
     expect(document.querySelector('[data-testid="listen-dialog"]')).toBeNull();
   });
@@ -426,6 +428,58 @@ describe('ReaderShell header tools', () => {
     expect(moreSectionLabels()).toEqual(['Switch edition']);
     expect(document.querySelectorAll('[data-testid="reader-more-menu"] hr').length).toBe(1);
     expect(moreItem('reader-switch-edition')?.textContent).toContain('Stop audio · pick up at this spot');
+  });
+
+  it('starts and stops paired listening from the header Listen button without opening a dialog', async () => {
+    const fixture = await render(pdfWithAudiobook);
+    const shell = fixture.componentInstance;
+    const start = vi.spyOn(shell.readAlong, 'start').mockImplementation(() => undefined);
+    const stop = vi.spyOn(shell.readAlong, 'stop').mockImplementation(() => undefined);
+    const listen = fixture.nativeElement.querySelector('[data-testid="reader-header-listen"]') as HTMLButtonElement;
+    expect(listen.getAttribute('title')).toBe('Listen');
+    expect(listen.classList).not.toContain('active');
+
+    listen.click();
+    fixture.detectChanges();
+
+    expect(start).toHaveBeenCalledWith('book-2', expect.objectContaining({ autoPlay: true }));
+    expect(shell.listenOpen()).toBe(false);
+    expect(document.querySelector('[data-testid="listen-dialog"]')).toBeNull();
+
+    shell.readAlong.active.set(true);
+    fixture.detectChanges();
+    expect(listen.classList).toContain('active');
+    listen.click();
+    fixture.detectChanges();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the paired ebook from the audio header Read button with listenAlong', async () => {
+    const fixture = await render({
+      ...audioBook,
+      otherEditions: [
+        { id: 'ebook-2', type: 'ebook', format: 'EPUB', fileName: 'book.epub', progressPercent: 0, hasFile: true },
+      ],
+    });
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+    expect(headerTools(fixture)).toEqual([
+      'Contents',
+      'Notes & highlights',
+      'Read',
+      'More reading tools',
+    ]);
+    const read = fixture.nativeElement.querySelector('[data-testid="reader-header-read"]') as HTMLButtonElement;
+    expect(read.getAttribute('title')).toBe('Read');
+
+    read.click();
+    await fixture.whenStable();
+
+    expect(navigate).toHaveBeenCalledWith(
+      ['/read', 'ebook-2'],
+      expect.objectContaining({ queryParams: expect.objectContaining({ listenAlong: 'book-1' }) }),
+    );
   });
 
   it('keeps dense read-along text sync off when the host does not advertise supportsBookSync', async () => {

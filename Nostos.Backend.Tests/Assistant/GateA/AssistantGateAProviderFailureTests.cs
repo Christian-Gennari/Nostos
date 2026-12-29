@@ -198,7 +198,7 @@ public sealed class AssistantGateAProviderFailureTests
     [Theory]
     [InlineData(false, "Ask Nostos needs an AI provider configured in Settings.")]
     [InlineData(true, "Ask Nostos is temporarily unavailable.")]
-    public async Task Without_a_key_the_stream_says_what_this_deployment_can_do_about_it(bool managed, string message)
+    public async Task Without_provider_configuration_the_stream_says_what_this_deployment_can_do_about_it(bool managed, string message)
     {
         const string missing = "NOSTOS_GATEA_KEY_THAT_IS_NEVER_SET";
         using var factory = new LibraryEndpointFactory();
@@ -207,7 +207,7 @@ public sealed class AssistantGateAProviderFailureTests
             builder.UseSetting("Assistant:Enabled", "true");
             builder.UseSetting("Assistant:BaseUrl", "http://127.0.0.1:9/v1");
             builder.UseSetting("Assistant:ApiKeyEnvironmentVariable", missing);
-            builder.UseSetting("Assistant:Model", "failure-path-model");
+            builder.UseSetting("Assistant:Model", "");
             if (managed)
                 builder.ConfigureServices(Managed);
         });

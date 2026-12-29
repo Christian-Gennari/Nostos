@@ -1,0 +1,100 @@
+/* Shared Books room frame: left sidebar + active child page (Home or Library). */
+:host {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  --sidebar-width: 248px;
+}
+
+.layout-wrapper.sidebar-collapsed {
+  --sidebar-width: 72px;
+}
+
+.layout-wrapper {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  background-color: var(--bg-body);
+  position: relative;
+}
+
+app-sidebar-collections {
+  width: var(--sidebar-width);
+  flex-basis: var(--sidebar-width);
+  flex-shrink: 0;
+  background-color: var(--bg-pane-nav);
+  overflow: clip;
+  height: 100%;
+  display: block;
+  z-index: 20;
+  border-right: 1px solid var(--border-color);
+}
+
+app-sidebar-collections:not(.no-transition) {
+  transition:
+    width var(--motion-slow) var(--ease-standard),
+    flex-basis var(--motion-slow) var(--ease-standard);
+}
+
+app-sidebar-collections.no-transition {
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  app-sidebar-collections {
+    transition: none !important;
+  }
+}
+
+.books-shell-main {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.mobile-backdrop {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  :host {
+    height: auto;
+    min-height: 100%;
+    overflow: visible;
+  }
+
+  .layout-wrapper {
+    display: block;
+    height: auto;
+    min-height: 100%;
+    overflow: visible;
+  }
+
+  app-sidebar-collections {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 100%;
+    z-index: var(--layer-drawer);
+    overflow: visible;
+    border-right: 0;
+    flex-basis: auto;
+    transition: none;
+  }
+
+  .books-shell-main {
+    width: 100%;
+    height: auto;
+    min-height: 100%;
+    overflow: visible;
+  }
+
+  .mobile-backdrop {
+    display: block;
+  }
+}

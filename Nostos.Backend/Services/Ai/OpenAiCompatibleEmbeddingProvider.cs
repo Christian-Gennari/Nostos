@@ -12,9 +12,10 @@ namespace Nostos.Backend.Services.Ai;
 ///
 /// The endpoint, model and credential are read at call time from the EFFECTIVE
 /// configuration — the override stored in Settings → AI when set, otherwise the
-/// appsettings/environment fallback — and the key is attached only to the
-/// outbound request: it is never logged or returned. A single send, no retry
-/// loop; a failed call is a typed <see cref="EmbeddingException"/>.
+/// appsettings/environment fallback. A key, when present, is attached only to
+/// the outbound request and omits the Authorization header when blank for a
+/// keyless local server: it is never logged or returned. A single send, no
+/// retry loop; a failed call is a typed <see cref="EmbeddingException"/>.
 /// </summary>
 public sealed class OpenAiCompatibleEmbeddingProvider(
     IHttpClientFactory httpClientFactory,
@@ -27,9 +28,7 @@ public sealed class OpenAiCompatibleEmbeddingProvider(
     public async Task<string?> GetActiveModelAsync(CancellationToken ct = default)
     {
         var effective = await config.GetEffectiveEmbeddingAsync(ct);
-        return effective.IsAvailable && !string.IsNullOrWhiteSpace(effective.Model)
-            ? effective.Model
-            : null;
+        return effective.IsAvailable ? effective.Model : null;
     }
 
     public async Task<EmbeddingBatch> EmbedAsync(
@@ -43,7 +42,7 @@ public sealed class OpenAiCompatibleEmbeddingProvider(
         }
 
         var effective = await config.GetEffectiveEmbeddingAsync(ct);
-        if (!effective.IsAvailable || string.IsNullOrWhiteSpace(effective.Model))
+        if (!effective.IsAvailable)
         {
             throw EmbeddingException.NotConfigured();
         }
@@ -58,8 +57,11 @@ public sealed class OpenAiCompatibleEmbeddingProvider(
         {
             Content = new StringContent(body, Encoding.UTF8, "application/json"),
         };
-        request.Headers.Authorization =
-            new AuthenticationHeaderValue("Bearer", effective.ApiKey!.Trim());
+        if (!string.IsNullOrWhiteSpace(effective.ApiKey))
+        {
+            request.Headers.Authorization =
+                new AuthenticationHeaderValue("Bearer", effective.ApiKey.Trim());
+        }
 
         var client = httpClientFactory.CreateClient(HttpClientName);
 

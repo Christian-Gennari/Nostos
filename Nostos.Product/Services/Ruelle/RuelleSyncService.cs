@@ -8,7 +8,9 @@ using Microsoft.Extensions.Logging;
 using Nostos.Backend.Data;
 using Nostos.Backend.Data.Models;
 using Nostos.Backend.Services.Carrel;
+using Nostos.Backend.Services.Library;
 using Nostos.Backend.Services.Notes;
+using Nostos.Product.Alignment;
 using Nostos.Product.BookText;
 using Nostos.Product.Storage;
 using Nostos.Shared.Enums;
@@ -406,7 +408,8 @@ public sealed class RuelleSyncService(
     public async Task<RuelleAnnotationsSyncResponse> SyncAnnotationsAsync(
         string ownerKey,
         RuelleAnnotationsSyncRequest request,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool verifyAudioAnchors = false)
     {
         var sinceUtc = ParseOptionalIsoUtc(request.Since);
         await using var db = await directory.OpenOwnerAsync(ownerKey, ct);
@@ -547,7 +550,9 @@ public sealed class RuelleSyncService(
                         existing.SourceAnchorKind = anchorKind != "unknown" ? anchorKind : existing.SourceAnchorKind;
                         existing.SourceAnchorValue = incoming.SourceAnchorValue ?? existing.SourceAnchorValue;
                         existing.PassageEnd = incoming.PassageEnd ?? existing.PassageEnd;
-                        existing.AnchorVerified = !sameWords && IsExactDevicePage(anchorKind, incoming.SourceAnchorValue);
+                        existing.AnchorVerified = (!sameWords && IsExactDevicePage(anchorKind, incoming.SourceAnchorValue))
+                            || (verifyAudioAnchors && IsVerifiedAudioAnchor(
+                                anchorKind, incoming.SourceAnchorValue, incoming.PassageEnd, normalizedKind));
                         pushedContexts[noteGuid] = new AnchorContext(incoming.ContextBefore, incoming.ContextAfter);
                     }
 
@@ -577,10 +582,14 @@ public sealed class RuelleSyncService(
                         CfiRange = incoming.CfiRange,
                         SourceAnchorKind = anchorKind,
                         SourceAnchorValue = incoming.SourceAnchorValue,
-                        AnchorVerified = IsExactDevicePage(anchorKind, incoming.SourceAnchorValue),
+                        AnchorVerified = IsExactDevicePage(anchorKind, incoming.SourceAnchorValue)
+                            || (verifyAudioAnchors && IsVerifiedAudioAnchor(
+                                anchorKind, incoming.SourceAnchorValue, incoming.PassageEnd, normalizedKind)),
                         PassageTitle = incoming.PassageTitle,
                         PassageEnd = incoming.PassageEnd,
-                        CaptureSource = "import",
+                        CaptureSource = string.IsNullOrWhiteSpace(incoming.CaptureSource)
+                            ? "import"
+                            : incoming.CaptureSource.Trim(),
                         ProcessingMode = "verbatim",
                         CreatedAt = createdAt,
                         UpdatedAt = updatedAt,
@@ -614,12 +623,21 @@ public sealed class RuelleSyncService(
 
         var liveNoteIds = notes.Select(n => n.Id).ToHashSet();
         var responseNotes = new List<RuelleAnnotationDto>(notes.Count);
+        DateTime? newestNote = null;
+        DateTime? newestTombstone = null;
+        void RecordNote(DateTime when)
+        {
+            if (newestNote is null || when > newestNote.Value)
+                newestNote = when;
+        }
+
         foreach (var note in notes)
         {
-            var effectiveUpdated = note.UpdatedAt ?? note.CreatedAt;
+            var effectiveUpdated = NoteDeliveryVersion(note);
             if (sinceUtc is not null && effectiveUpdated < sinceUtc.Value)
                 continue;
 
+            RecordNote(effectiveUpdated);
             var topicIds = note.NoteTopics
                 .Select(nt => nt.TopicId.ToString("D"))
                 .Distinct(StringComparer.Ordinal)
@@ -644,7 +662,8 @@ public sealed class RuelleSyncService(
                 CreatedAt: FormatUtc(note.CreatedAt),
                 UpdatedAt: FormatUtc(effectiveUpdated),
                 BaseUpdatedAt: FormatUtc(effectiveUpdated),
-                DeletedAt: null));
+                DeletedAt: null,
+                AnchorVerified: note.AnchorVerified));
         }
 
         var noteTombstones = await RuelleTombstones.VisibleToOwner(db.RuelleTombstones.AsNoTracking(), ownerKey)
@@ -655,6 +674,9 @@ public sealed class RuelleSyncService(
                 || t.DeletedAtUtc >= sinceUtc.Value
                 || rejectedNoteIds.Contains(t.EntityId)))
         {
+            var deletedAtUtc = tombstone.DeletedAtUtc;
+            if (newestTombstone is null || deletedAtUtc > newestTombstone.Value)
+                newestTombstone = deletedAtUtc;
             var deletedAt = FormatUtc(tombstone.DeletedAtUtc);
             responseNotes.Add(new RuelleAnnotationDto(
                 NoteId: tombstone.EntityId.ToString("D"),
@@ -677,7 +699,19 @@ public sealed class RuelleSyncService(
                 DeletedAt: deletedAt));
         }
 
-        return new RuelleAnnotationsSyncResponse(responseNotes, FormatUtc(now));
+        var cursorUtc = now;
+        if (newestNote is { } noteVersion && noteVersion <= now
+            && noteVersion.AddTicks(1) > cursorUtc)
+        {
+            cursorUtc = noteVersion.AddTicks(1);
+        }
+        if (newestTombstone is { } deletedVersion
+            && deletedVersion <= now
+            && deletedVersion > cursorUtc)
+        {
+            cursorUtc = deletedVersion;
+        }
+        return new RuelleAnnotationsSyncResponse(responseNotes, FormatUtc(cursorUtc));
     }
 
     /// <summary>
@@ -729,6 +763,35 @@ public sealed class RuelleSyncService(
         && int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var page)
         && page > 0;
 
+    private static bool IsVerifiedAudioAnchor(
+        string anchorKind,
+        string? startValue,
+        string? endValue,
+        string? kind)
+    {
+        if (anchorKind != NoteAnchors.AudioTimestamp)
+            return false;
+        if (!TryParseSeconds(startValue, out var start))
+            return false;
+        if (string.Equals(kind, NoteKinds.Passage, StringComparison.Ordinal))
+        {
+            return TryParseSeconds(endValue, out var end) && end > start;
+        }
+        return true;
+    }
+
+    private static bool TryParseSeconds(string? value, out double seconds)
+    {
+        seconds = 0;
+        return double.TryParse(
+                value?.Trim(),
+                NumberStyles.Float,
+                CultureInfo.InvariantCulture,
+                out seconds)
+            && double.IsFinite(seconds)
+            && seconds >= 0;
+    }
+
     public async Task<RuelleProgressSyncResponse> SyncProgressAsync(
         string ownerKey,
         RuelleProgressSyncRequest request,
@@ -770,23 +833,54 @@ public sealed class RuelleSyncService(
                         book.Progress.ProgressPercent = 0;
                         book.Progress.FinishedAt = null;
                         book.Progress.LastReadAt = null;
+                        ProgressSafetyNet.ClearPreJump(book.Progress);
                         continue;
                     }
 
-                    var clampedPercent = Math.Clamp((int)Math.Round(entry.Percent), 0, 100);
-                    book.Progress.LastLocation = entry.Locator;
-                    book.Progress.ProgressPercent = clampedPercent;
+                    double requestedPercent;
+                    if (entry.Percent is { } explicitPercent && double.IsFinite(explicitPercent))
+                    {
+                        requestedPercent = explicitPercent;
+                    }
+                    else if (entry.DeriveAudioPercent
+                        && TryParseSeconds(entry.Locator, out var seconds)
+                        && book is AudioBookModel audioBook
+                        && AlignmentAudioDuration.GetSeconds(audioBook) is { } duration
+                        && duration > 0)
+                    {
+                        requestedPercent = Math.Clamp(seconds / duration * 100d, 0d, 100d);
+                    }
+                    else
+                    {
+                        requestedPercent = 0;
+                    }
+
+                    var clampedPercent = Math.Clamp((int)Math.Round(requestedPercent), 0, 100);
+                    ProgressSafetyNet.ApplyUpdate(
+                        book.Progress,
+                        string.IsNullOrWhiteSpace(entry.Locator) ? null : entry.Locator,
+                        clampedPercent,
+                        now);
                     book.Progress.LastReadAt = incomingUpdatedAt;
+                    if (entry.PlaybackRate is { } rate && double.IsFinite(rate))
+                        book.Progress.PlaybackRate = Math.Round(Math.Clamp(rate, 0.5, 3), 2);
 
                     var isFinished = string.Equals(entry.ReadingStatus, "finished", StringComparison.OrdinalIgnoreCase)
                         || clampedPercent >= 100;
-                    if (isFinished)
-                    {
-                        book.Progress.FinishedAt ??= incomingUpdatedAt;
-                    }
-                    else if (string.Equals(entry.ReadingStatus, "reading", StringComparison.OrdinalIgnoreCase))
+                    // Finished stays finished on ordinary syncs, whichever
+                    // reading_status an older client sends. Only an explicit
+                    // reopen ("Read again") clears FinishedAt.
+                    if (entry.Reopen == true)
                     {
                         book.Progress.FinishedAt = null;
+                    }
+                    else if (isFinished)
+                    {
+                        // Stamp a new finish with server now so it matches
+                        // PreJumpRecordedAt; restoring an accidental sync jump
+                        // to 100% then clears FinishedAt even when the client
+                        // timestamp is earlier than server time.
+                        book.Progress.FinishedAt ??= now;
                     }
                 }
             }
@@ -1104,7 +1198,24 @@ public sealed class RuelleSyncService(
         return null;
     }
 
-    private static string FormatUtc(DateTime dt) =>
-        DateTime.SpecifyKind(dt, DateTimeKind.Utc)
-            .ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+    /// <summary>
+    /// The version a device compares against its cursor. A note imported with
+    /// the source's old CreatedAt still entered the library when AddedAt says,
+    /// so that is when a paired device must receive it (issue #2001). The
+    /// edit-conflict version stays <see cref="NoteModel.UpdatedAt"/> or
+    /// CreatedAt: an old client's base_updated_at keeps matching until edited.
+    /// </summary>
+    private static DateTime NoteDeliveryVersion(NoteModel note)
+    {
+        var version = note.UpdatedAt ?? note.CreatedAt;
+        return note.AddedAt is { } addedAt && addedAt > version ? addedAt : version;
+    }
+
+    internal static string FormatUtc(DateTime dt)
+    {
+        var utc = DateTime.SpecifyKind(dt, DateTimeKind.Utc);
+        return utc.Ticks % TimeSpan.TicksPerSecond == 0
+            ? utc.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture)
+            : utc.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", CultureInfo.InvariantCulture);
+    }
 }

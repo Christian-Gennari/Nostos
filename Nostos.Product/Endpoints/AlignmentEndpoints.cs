@@ -48,6 +48,42 @@ public static class AlignmentEndpoints
         return routes;
     }
 
+    internal sealed record LocateTextOutcome(
+        int StatusCode,
+        AlignmentLocateResult? Result = null,
+        string? ErrorCode = null,
+        string? ErrorMessage = null)
+    {
+        public bool Succeeded => ErrorCode is null;
+
+        public static LocateTextOutcome Success(AlignmentLocateResult result) =>
+            new(StatusCodes.Status200OK, Result: result);
+
+        public static LocateTextOutcome Failure(
+            string code,
+            int status,
+            string detail) =>
+            new(status, ErrorCode: code, ErrorMessage: detail);
+    }
+
+    internal sealed record LocateAudioOutcome(
+        int StatusCode,
+        AlignmentLocateAudioResult? Result = null,
+        string? ErrorCode = null,
+        string? ErrorMessage = null)
+    {
+        public bool Succeeded => ErrorCode is null;
+
+        public static LocateAudioOutcome Success(AlignmentLocateAudioResult result) =>
+            new(StatusCodes.Status200OK, Result: result);
+
+        public static LocateAudioOutcome Failure(
+            string code,
+            int status,
+            string detail) =>
+            new(status, ErrorCode: code, ErrorMessage: detail);
+    }
+
     private static async Task<IResult> LocateTextAsync(
         Guid audioBookId,
         LocateTextRequest request,
@@ -57,87 +93,39 @@ public static class AlignmentEndpoints
         IAiAccessPolicy access,
         CancellationToken ct)
     {
-        if (audioBookId == Guid.Empty ||
-            request.TargetBookId == Guid.Empty ||
-            !double.IsFinite(request.PositionSeconds) ||
-            request.PositionSeconds <= 0)
-        {
-            return Failure(
-                "alignment_invalid_request",
-                400,
-                "A valid source, target and positive position are required.");
-        }
-
-        var pair = await LoadPairAsync(
+        var outcome = await ExecuteLocateTextAsync(
             audioBookId,
             request.TargetBookId,
+            request.PositionSeconds,
             library,
             books,
+            alignment,
+            access,
             ct);
 
-        if (pair.Error is not null)
-            return pair.Error;
+        if (!outcome.Succeeded)
+            return Failure(outcome.ErrorCode!, outcome.StatusCode, outcome.ErrorMessage!);
 
-        if (pair.Source is not AudioBookModel audio)
+        var result = outcome.Result!;
+        if (!result.Located)
         {
-            return Failure(
-                "alignment_source_not_audio",
-                422,
-                "The source edition must be an audiobook.");
-        }
-
-        if (pair.Target is not EBookModel text ||
-            !IsSupportedText(text))
-        {
-            return Failure(
-                "alignment_target_not_epub",
-                422,
-                "The target edition must be an EPUB or PDF with stored media.");
-        }
-
-        if (!SameWork(audio, text))
-        {
-            return Failure(
-                "alignment_work_mismatch",
-                422,
-                "The editions must belong to the same work.");
-        }
-
-        if (!await access.IsAllowedAsync(ct))
-            return AccessDenied();
-
-        try
-        {
-            var result = await alignment.LocateAsync(
-                audio,
-                text,
-                request.PositionSeconds,
-                ct);
-
-            if (!result.Located)
-            {
-                return Results.Ok(new
-                {
-                    located = false,
-                    reason = result.Reason,
-                });
-            }
-
             return Results.Ok(new
             {
-                located = true,
-                score = result.Score,
-                excerpt = result.Excerpt,
-                locator = result.Locator,
-                pdf = result.Pdf,
-                sourceText = result.SourceText,
-                anchorStored = result.AnchorStored,
+                located = false,
+                reason = result.Reason,
             });
         }
-        catch (Exception ex)
+
+        return Results.Ok(new
         {
-            return MapException(ex, ct);
-        }
+            located = true,
+            score = result.Score,
+            excerpt = result.Excerpt,
+            locator = result.Locator,
+            pdf = result.Pdf,
+            sourceText = result.SourceText,
+            anchorStored = result.AnchorStored,
+        });
     }
 
     private static async Task<IResult> LocateAudioAsync(
@@ -149,12 +137,146 @@ public static class AlignmentEndpoints
         IAiAccessPolicy access,
         CancellationToken ct)
     {
-        if (textBookId == Guid.Empty ||
-            request.TargetBookId == Guid.Empty ||
-            string.IsNullOrWhiteSpace(request.Excerpt) ||
-            request.Excerpt.Length > 2000)
+        var outcome = await ExecuteLocateAudioAsync(
+            textBookId,
+            request.TargetBookId,
+            request.Excerpt,
+            library,
+            books,
+            alignment,
+            access,
+            ct);
+
+        if (!outcome.Succeeded)
+            return Failure(outcome.ErrorCode!, outcome.StatusCode, outcome.ErrorMessage!);
+
+        var result = outcome.Result!;
+        if (!result.Located)
         {
-            return Failure(
+            return Results.Ok(new
+            {
+                located = false,
+                reason = result.Reason,
+                approximatePositionSeconds =
+                    result.ApproximatePositionSeconds,
+                probes = result.Probes,
+            });
+        }
+
+        return Results.Ok(new
+        {
+            located = true,
+            positionSeconds = result.PositionSeconds,
+            probes = result.Probes,
+            score = result.Score,
+            anchorStored = result.AnchorStored,
+        });
+    }
+
+    internal static async Task<LocateTextOutcome> ExecuteLocateTextAsync(
+        Guid audioBookId,
+        Guid targetBookId,
+        double positionSeconds,
+        ILibraryService library,
+        IBookRepository books,
+        IAlignmentService alignment,
+        IAiAccessPolicy access,
+        CancellationToken ct)
+    {
+        if (audioBookId == Guid.Empty ||
+            targetBookId == Guid.Empty ||
+            !double.IsFinite(positionSeconds) ||
+            positionSeconds <= 0)
+        {
+            return LocateTextOutcome.Failure(
+                "alignment_invalid_request",
+                400,
+                "A valid source, target and positive position are required.");
+        }
+
+        var pair = await LoadPairAsync(
+            audioBookId,
+            targetBookId,
+            library,
+            books,
+            ct);
+
+        if (pair.ErrorStatusCode != 0)
+        {
+            return LocateTextOutcome.Failure(
+                "alignment_book_not_found",
+                pair.ErrorStatusCode,
+                pair.ErrorMessage!);
+        }
+
+        if (pair.Source is not AudioBookModel audio)
+        {
+            return LocateTextOutcome.Failure(
+                "alignment_source_not_audio",
+                422,
+                "The source edition must be an audiobook.");
+        }
+
+        if (pair.Target is not EBookModel text ||
+            !IsSupportedText(text))
+        {
+            return LocateTextOutcome.Failure(
+                "alignment_target_not_epub",
+                422,
+                "The target edition must be an EPUB or PDF with stored media.");
+        }
+
+        if (!SameWork(audio, text))
+        {
+            return LocateTextOutcome.Failure(
+                "alignment_work_mismatch",
+                422,
+                "The editions must belong to the same work.");
+        }
+
+        if (!await access.IsAllowedAsync(ct))
+        {
+            return LocateTextOutcome.Failure(
+                SttErrorCodes.AccessDenied,
+                403,
+                "The host policy does not permit alignment transcription.");
+        }
+
+        try
+        {
+            var result = await alignment.LocateAsync(
+                audio,
+                text,
+                positionSeconds,
+                ct);
+            return LocateTextOutcome.Success(result);
+        }
+        catch (Exception ex)
+        {
+            var failure = MapException(ex, ct);
+            return LocateTextOutcome.Failure(
+                failure.Code,
+                failure.Status,
+                failure.Detail);
+        }
+    }
+
+    internal static async Task<LocateAudioOutcome> ExecuteLocateAudioAsync(
+        Guid textBookId,
+        Guid targetBookId,
+        string? excerpt,
+        ILibraryService library,
+        IBookRepository books,
+        IAlignmentService alignment,
+        IAiAccessPolicy access,
+        CancellationToken ct)
+    {
+        if (textBookId == Guid.Empty ||
+            targetBookId == Guid.Empty ||
+            string.IsNullOrWhiteSpace(excerpt) ||
+            excerpt.Length > 2000)
+        {
+            return LocateAudioOutcome.Failure(
                 "alignment_invalid_request",
                 400,
                 "A valid text edition, audiobook and excerpt are required.");
@@ -162,18 +284,23 @@ public static class AlignmentEndpoints
 
         var pair = await LoadPairAsync(
             textBookId,
-            request.TargetBookId,
+            targetBookId,
             library,
             books,
             ct);
 
-        if (pair.Error is not null)
-            return pair.Error;
+        if (pair.ErrorStatusCode != 0)
+        {
+            return LocateAudioOutcome.Failure(
+                "alignment_book_not_found",
+                pair.ErrorStatusCode,
+                pair.ErrorMessage!);
+        }
 
         if (pair.Source is not EBookModel text ||
             !IsSupportedText(text))
         {
-            return Failure(
+            return LocateAudioOutcome.Failure(
                 "alignment_source_not_epub",
                 422,
                 "The source edition must be an EPUB or PDF with stored media.");
@@ -181,7 +308,7 @@ public static class AlignmentEndpoints
 
         if (pair.Target is not AudioBookModel audio)
         {
-            return Failure(
+            return LocateAudioOutcome.Failure(
                 "alignment_target_not_audio",
                 422,
                 "The target edition must be an audiobook.");
@@ -189,54 +316,44 @@ public static class AlignmentEndpoints
 
         if (!SameWork(audio, text))
         {
-            return Failure(
+            return LocateAudioOutcome.Failure(
                 "alignment_work_mismatch",
                 422,
                 "The editions must belong to the same work.");
         }
 
         if (!await access.IsAllowedAsync(ct))
-            return AccessDenied();
+        {
+            return LocateAudioOutcome.Failure(
+                SttErrorCodes.AccessDenied,
+                403,
+                "The host policy does not permit alignment transcription.");
+        }
 
         try
         {
             var result = await alignment.LocateAudioAsync(
                 text,
                 audio,
-                request.Excerpt,
+                excerpt,
                 ct);
-
-            if (!result.Located)
-            {
-                return Results.Ok(new
-                {
-                    located = false,
-                    reason = result.Reason,
-                    approximatePositionSeconds =
-                        result.ApproximatePositionSeconds,
-                    probes = result.Probes,
-                });
-            }
-
-            return Results.Ok(new
-            {
-                located = true,
-                positionSeconds = result.PositionSeconds,
-                probes = result.Probes,
-                score = result.Score,
-                anchorStored = result.AnchorStored,
-            });
+            return LocateAudioOutcome.Success(result);
         }
         catch (Exception ex)
         {
-            return MapException(ex, ct);
+            var failure = MapException(ex, ct);
+            return LocateAudioOutcome.Failure(
+                failure.Code,
+                failure.Status,
+                failure.Detail);
         }
     }
 
     private static async Task<(
         BookModel? Source,
         BookModel? Target,
-        IResult? Error)> LoadPairAsync(
+        int ErrorStatusCode,
+        string? ErrorMessage)> LoadPairAsync(
         Guid sourceId,
         Guid targetId,
         ILibraryService library,
@@ -250,10 +367,8 @@ public static class AlignmentEndpoints
             return (
                 null,
                 null,
-                Failure(
-                    "alignment_book_not_found",
-                    StatusCodes.Status404NotFound,
-                    "The source book was not found or is not accessible."));
+                StatusCodes.Status404NotFound,
+                "The source book was not found or is not accessible.");
         }
 
         var targetRead = await library.GetBookAsync(targetId, ct);
@@ -263,10 +378,8 @@ public static class AlignmentEndpoints
             return (
                 null,
                 null,
-                Failure(
-                    "alignment_book_not_found",
-                    StatusCodes.Status404NotFound,
-                    "The target book was not found or is not accessible."));
+                StatusCodes.Status404NotFound,
+                "The target book was not found or is not accessible.");
         }
 
         var source = await books.GetByIdAsync(sourceId, ct);
@@ -277,13 +390,11 @@ public static class AlignmentEndpoints
             return (
                 null,
                 null,
-                Failure(
-                    "alignment_book_not_found",
-                    404,
-                    "One of the requested books was not found."));
+                404,
+                "One of the requested books was not found.");
         }
 
-        return (source, target, null);
+        return (source, target, 0, null);
     }
 
     private static bool IsSupportedText(EBookModel book) =>
@@ -299,19 +410,13 @@ public static class AlignmentEndpoints
         audio.WorkId != Guid.Empty &&
         audio.WorkId == epub.WorkId;
 
-    private static IResult AccessDenied() =>
-        Failure(
-            SttErrorCodes.AccessDenied,
-            403,
-            "The host policy does not permit alignment transcription.");
-
     private static IResult Failure(
         string code,
         int status,
         string detail) =>
         ApiErrors.Problem(status, code, detail);
 
-    private static IResult MapException(
+    private static (string Code, int Status, string Detail) MapException(
         Exception ex,
         CancellationToken ct)
     {
@@ -328,17 +433,14 @@ public static class AlignmentEndpoints
                     _ => 422,
                 };
 
-                return Failure(clip.Code, status, clip.Message);
+                return (clip.Code, status, clip.Message);
             }
 
             case AlignmentException alignment:
-                return Failure(
-                    alignment.Code,
-                    alignment.StatusCode,
-                    alignment.Message);
+                return (alignment.Code, alignment.StatusCode, alignment.Message);
 
             case AiUsageException usage:
-                return Failure(usage.Code, usage.StatusCode, usage.Message);
+                return (usage.Code, usage.StatusCode, usage.Message);
 
             case SttException stt:
             {
@@ -356,7 +458,7 @@ public static class AlignmentEndpoints
                     _ => 502,
                 };
 
-                return Failure(stt.Code, status, stt.Message);
+                return (stt.Code, status, stt.Message);
             }
 
             case OperationCanceledException
@@ -365,13 +467,13 @@ public static class AlignmentEndpoints
                 throw new InvalidOperationException("Unreachable.");
 
             case OperationCanceledException:
-                return Failure(
+                return (
                     "alignment_operation_timeout",
                     StatusCodes.Status504GatewayTimeout,
                     "The alignment operation timed out. It was not retried.");
 
             default:
-                return Failure(
+                return (
                     "alignment_internal_error",
                     StatusCodes.Status500InternalServerError,
                     "Alignment could not be completed. No automatic retry was attempted.");

@@ -181,7 +181,8 @@ public sealed class KnowledgeRetrievalService(
     IEmbeddingProvider? embeddings = null,
     IBookTextEmbeddingIndex? embeddingIndex = null,
     BookTextOptions? bookTextOptions = null,
-    ILogger<KnowledgeRetrievalService>? logger = null) : IKnowledgeRetrievalService
+    ILogger<KnowledgeRetrievalService>? logger = null,
+    BookTextChapters? chapters = null) : IKnowledgeRetrievalService
 {
     /// <summary>Candidates taken from each channel (lexical, vector) before fusion.</summary>
     public const int HybridCandidatesPerChannel = 30;
@@ -497,9 +498,14 @@ public sealed class KnowledgeRetrievalService(
             chunk.Format,
             chunk.Ordinal,
             chunk.Text,
-            chunk.HeadingPath,
+            await HeadingsAsync(chunk, ct),
             chunk.SourceSegments);
     }
+
+    private async Task<IReadOnlyList<string>> HeadingsAsync(BookTextIndexedChunk chunk, CancellationToken ct) =>
+        chapters is null
+            ? chunk.HeadingPath
+            : await chapters.HeadingsAsync(chunk.BookId, chunk.HeadingPath, chunk.SourceSegments.FirstOrDefault()?.Locator, ct);
 
     /// <summary>
     /// Hybrid passage retrieval (issue #683): fuses the lexical FTS ranking with
@@ -627,7 +633,7 @@ public sealed class KnowledgeRetrievalService(
                     chunk.Text.Length <= options.MaxPassageChars
                         ? chunk.Text
                         : chunk.Text[..options.MaxPassageChars],
-                    chunk.HeadingPath,
+                    await HeadingsAsync(chunk, ct),
                     chunk.SourceSegments);
             }
             else if (!lexicalByHandle.TryGetValue(candidate.Key, out item))

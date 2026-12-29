@@ -58,6 +58,12 @@ describe('AssistantContextService', () => {
     expect(resolved.readingTarget).toBe('route-book');
   });
 
+  it('treats /home as the home surface', () => {
+    const service = configure('/home');
+    expect(service.context().surface).toBe('home');
+    expect(service.context().route).toBe('/home');
+  });
+
   it('resolves explicit providers ahead of ambient ones, first non-null per field', () => {
     const service = configure('/read/route-book');
 

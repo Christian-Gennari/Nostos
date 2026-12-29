@@ -229,13 +229,32 @@ public sealed class BookReadShapesTests : IClassFixture<SqliteTestFixture>
         change.ProgressOnly.Should().BeTrue();
         (await BookAsync(store, seed.EBookId)).Progress.FinishedAt.Should().Be(finished.Progress.FinishedAt);
 
-        // Going back unfinishes it.
+        // Going back without reopen does not unfinish it: it only moves the place.
         (_, change) = await SaveAsync(store, seed.EBookId, "   ", -5);
-        change.ProgressOnly.Should().BeFalse();
+        change.ProgressOnly.Should().BeTrue("moving a saved place stays position-only");
+        var pagedBack = await BookAsync(store, seed.EBookId);
+        pagedBack.Progress.FinishedAt.Should().Be(finished.Progress.FinishedAt,
+            "an ordinary save never clears FinishedAt");
+        pagedBack.Progress.ProgressPercent.Should().Be(0);
+        pagedBack.Progress.LastLocation.Should().BeNull("a blank location clears it");
+
+        // An ordinary save at 26% on a finished book is also position-only.
+        (_, change) = await SaveAsync(store, seed.EBookId, "chapter-26", 26);
+        change.ProgressOnly.Should().BeTrue("an ordinary save only moves the position");
+        var partial = await BookAsync(store, seed.EBookId);
+        partial.Progress.FinishedAt.Should().Be(finished.Progress.FinishedAt,
+            "an ordinary save never clears FinishedAt");
+        partial.Progress.ProgressPercent.Should().Be(26);
+        partial.Progress.LastLocation.Should().Be("chapter-26");
+
+        // Only an explicit "Read again" (reopen) clears FinishedAt and notifies
+        // open screens that the book's status changed.
+        (_, change) = await SaveAsync(store, seed.EBookId, "chapter-1", 26, reopen: true);
+        change.ProgressOnly.Should().BeFalse("explicit reopen changes the book's status");
         var reopened = await BookAsync(store, seed.EBookId);
         reopened.Progress.FinishedAt.Should().BeNull();
-        reopened.Progress.ProgressPercent.Should().Be(0);
-        reopened.Progress.LastLocation.Should().BeNull("a blank location clears it");
+        reopened.Progress.ProgressPercent.Should().Be(26);
+        reopened.Progress.LastLocation.Should().Be("chapter-1");
 
         // The work's status is worked out from its editions, so it follows.
         await SaveAsync(store, seed.AudioId, "60", 100);
@@ -321,11 +340,11 @@ public sealed class BookReadShapesTests : IClassFixture<SqliteTestFixture>
     // ------------------------------------------------------------------
 
     private static async Task<(LibraryCommandResultDto Result, LibraryChange Change)> SaveAsync(
-        Store store, Guid bookId, string location, int percentage)
+        Store store, Guid bookId, string location, int percentage, bool reopen = false)
     {
         await using var db = await store.Factory.CreateDbContextAsync();
         var feed = LibraryChangeSignal.NextAsync(LibraryChangeSignal.KeyFor(db));
-        var result = await store.Library.UpdateProgressAsync(bookId, location, percentage);
+        var result = await store.Library.UpdateProgressAsync(bookId, location, percentage, reopen: reopen);
         return (result, await feed.WaitAsync(TimeSpan.FromSeconds(5)));
     }
 

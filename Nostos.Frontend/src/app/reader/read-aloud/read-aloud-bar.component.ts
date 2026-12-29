@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal } from '@angular/core';
 import type { ReadAloudServerVoice } from '../../core/services/read-aloud.service';
+import type { EditionSummaryDto } from '../../core/dtos/book.dtos';
 import { ButtonComponent } from '../../ui/button/button.component';
 import { IconButtonComponent } from '../../ui/icon-button/icon-button.component';
 import { NostosIconComponent } from '../../ui/icon/nostos-icon.component';
@@ -57,7 +58,10 @@ export class ReadAloudBarComponent {
   readonly voiceNote = input<string | null>(null);
   /** True while the reader's chrome is put away: the transport fades out with it. */
   readonly resting = input(false);
+  /** Paired audiobook editions of the same work, offered at the top of the menu. */
+  readonly audiobookEditions = input<readonly EditionSummaryDto[]>([]);
   readonly voiceChange = output<string>();
+  readonly audiobookSelected = output<string>();
 
   readonly rates = READ_ALOUD_RATES;
 
@@ -91,6 +95,13 @@ export class ReadAloudBarComponent {
 
   label(voice: ReadAloudServerVoice): string {
     return readAloudVoiceLabel(voice, this.voices());
+  }
+
+  audiobookLabel(edition: EditionSummaryDto): string {
+    const parts = [edition.narrator, edition.edition, edition.duration].filter(
+      (part): part is string => !!part?.trim(),
+    );
+    return parts.length > 0 ? `Audiobook · ${parts.join(', ')}` : 'Audiobook';
   }
 }
 

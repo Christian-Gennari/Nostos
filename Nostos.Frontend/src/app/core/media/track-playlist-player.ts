@@ -14,6 +14,11 @@ export interface AudioPlayer {
   rate(rate: number): unknown;
   duration(): number;
   unload(): void;
+  /**
+   * Swap the lifecycle callbacks without interrupting playback. Used when a
+   * live player moves between the ebook reader and the full audio player.
+   */
+  setCallbacks?(callbacks: PlaylistCallbacks): void;
 }
 
 export interface PlaylistTrack {
@@ -120,7 +125,7 @@ export class TrackPlaylistPlayer implements AudioPlayer {
 
   constructor(
     private readonly tracks: PlaylistTrack[],
-    private readonly callbacks: PlaylistCallbacks,
+    private callbacks: PlaylistCallbacks,
     private readonly audioFactory: () => HTMLAudioElement = () => new Audio(),
     /**
      * Where in the book (seconds) the player first loads. The track holding
@@ -157,6 +162,10 @@ export class TrackPlaylistPlayer implements AudioPlayer {
 
   duration(): number {
     return this.total;
+  }
+
+  setCallbacks(callbacks: PlaylistCallbacks): void {
+    this.callbacks = callbacks;
   }
 
   playing(): boolean {

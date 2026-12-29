@@ -186,11 +186,13 @@ public interface ILibraryService
 
     /// <summary>
     /// High-frequency progress update. Deliberately NOT receipt-guarded
-    /// (last-write-wins, idempotent by nature); validates 0..100 and keeps
-    /// FinishedAt aligned with the percentage. A <paramref name="playbackRate"/>
+    /// (last-write-wins, idempotent by nature); validates 0..100. An ordinary
+    /// save never clears FinishedAt (reaching 100 sets it when absent); only an
+    /// explicit <paramref name="reopen"/> ("Read again") clears it, in the same
+    /// transaction as the incoming position. A <paramref name="playbackRate"/>
     /// is the audiobook's saved speed (clamped to 0.5..3); null leaves it as it is.
     /// </summary>
-    Task<LibraryCommandResultDto> UpdateProgressAsync(Guid bookId, string location, int percentage, double? playbackRate = null, CancellationToken ct = default);
+    Task<LibraryCommandResultDto> UpdateProgressAsync(Guid bookId, string location, int percentage, double? playbackRate = null, bool reopen = false, CancellationToken ct = default);
 
     /// <summary>
     /// Resets a book's reading progress to the canonical "not started" state
@@ -202,6 +204,27 @@ public interface ILibraryService
     /// succeeds as a no-op with no state-version change.
     /// </summary>
     Task<LibraryCommandResultDto> ResetProgressAsync(Guid bookId, bool allEditions = false, CancellationToken ct = default);
+
+    /// <summary>
+    /// Restores the place remembered before a large progress jump (unexpired
+    /// within 14 days), clears the remembered values and returns the updated
+    /// book DTO. Fails with <c>pre_jump_not_found</c> when none is active.
+    /// </summary>
+    Task<LibraryCommandResultDto> RestorePreJumpProgressAsync(Guid bookId, CancellationToken ct = default) =>
+        Task.FromResult(new LibraryCommandResultDto(
+            LibraryReplyFormatter.PreJumpNotFound,
+            new LibraryErrorDto("pre_jump_not_found"),
+            "0"));
+
+    /// <summary>
+    /// Clears the remembered pre-jump place and returns the updated book DTO.
+    /// Fails with <c>pre_jump_not_found</c> when none is active.
+    /// </summary>
+    Task<LibraryCommandResultDto> DismissPreJumpProgressAsync(Guid bookId, CancellationToken ct = default) =>
+        Task.FromResult(new LibraryCommandResultDto(
+            LibraryReplyFormatter.PreJumpNotFound,
+            new LibraryErrorDto("pre_jump_not_found"),
+            "0"));
 
     /// <summary>
     /// Deletes the library row first (reading/notes FKs reject in-use books

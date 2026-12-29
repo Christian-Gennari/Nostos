@@ -4,6 +4,9 @@
   [class.immersive]="immersiveReader()"
   [class.audio-immersive]="fileType() === 'audio'"
   [class.chrome-visible]="chromeShown()"
+  [class.has-lookup-bar]="lookupBarVisible()"
+  [class.read-along-active]="readAlong.active()"
+  [class.read-along-detached]="readAlong.detached()"
   [class.ask-capsule]="askNostosAvailable()"
   [class.selection-docked]="immersiveReader() && chromeShown() && !headerShown()"
   data-testid="reader-layout"
@@ -100,6 +103,29 @@
         [attr.aria-expanded]="typoOpen()"
         [class.active]="typoOpen()"
         data-testid="typo-toggle"
+      ></button>
+      }
+      @if (canHeaderListen()) {
+      <button
+        appIconButton
+        icon="headphones"
+        [glyphSize]="20"
+        (click)="toggleListen()"
+        title="Listen"
+        aria-label="Listen"
+        [class.active]="readAlong.active() || readAloud.active()"
+        data-testid="reader-header-listen"
+      ></button>
+      }
+      @if (canHeaderRead()) {
+      <button
+        appIconButton
+        icon="book-open"
+        [glyphSize]="20"
+        (click)="switchToPairedEbook()"
+        title="Read"
+        aria-label="Read"
+        data-testid="reader-header-read"
       ></button>
       }
       }
@@ -265,6 +291,9 @@
         (commitFailed)="handleCommitFailed()"
         (surfaceInteracted)="handleSurfaceInteraction()"
         (highlightActivated)="handleHighlightActivated($event)"
+        (progressSaved)="onReaderProgressSaved($event)"
+        (inReaderJumpRequested)="handleInReaderJumpRequested()"
+        (lookupEndedAutomatically)="handleLookupEndedAutomatically()"
       />
       } @placeholder {
       <nostos-loading-indicator class="reader-loading" label="Opening book" />
@@ -273,7 +302,7 @@
       }
       } @case ('epub') {
       @defer (on immediate) {
-      <app-epub-reader #epubReader [bookId]="book()!.id" [book]="book()" [highlightColour]="highlightColour()" [notes]="readerNotes()" (noteCreated)="handleNoteCreated($event)" (noteLocated)="handleNoteLocated($event)" (selectionCaptured)="handleSelectionCaptured($event)" (selectionAnchored)="handleSelectionAnchored($event)" (selectionTouchRect)="handleSelectionTouchRect($event)" [style.transform]="selectionShiftTransform()" (selectionDismissed)="handleSelectionDismissed()" (commitFailed)="handleCommitFailed()" (exitRequested)="goBack()" (searchRequested)="openSearch()" (surfaceInteracted)="handleSurfaceInteraction()" (highlightActivated)="handleHighlightActivated($event)" />
+      <app-epub-reader #epubReader [bookId]="book()!.id" [book]="book()" [highlightColour]="highlightColour()" [notes]="readerNotes()" (noteCreated)="handleNoteCreated($event)" (noteLocated)="handleNoteLocated($event)" (selectionCaptured)="handleSelectionCaptured($event)" (selectionAnchored)="handleSelectionAnchored($event)" (selectionTouchRect)="handleSelectionTouchRect($event)" [style.transform]="selectionShiftTransform()" (selectionDismissed)="handleSelectionDismissed()" (commitFailed)="handleCommitFailed()" (exitRequested)="goBack()" (searchRequested)="openSearch()" (surfaceInteracted)="handleSurfaceInteraction()" (highlightActivated)="handleHighlightActivated($event)" (progressSaved)="onReaderProgressSaved($event)" (inReaderJumpRequested)="handleInReaderJumpRequested()" (lookupEndedAutomatically)="handleLookupEndedAutomatically()" />
       } @placeholder {
       <nostos-loading-indicator class="reader-loading" label="Opening book" />
       } @error {
@@ -281,7 +310,7 @@
       }
       } @case ('audio') {
       @defer (on immediate) {
-      <app-audio-reader #audioReader [bookId]="book()!.id" [book]="book()" (contentsRequested)="openContents()" (noteRequested)="addNoteAtCurrentMoment()" />
+      <app-audio-reader #audioReader [bookId]="book()!.id" [book]="book()" (contentsRequested)="openContents()" (noteRequested)="addNoteAtCurrentMoment()" (progressSaved)="onReaderProgressSaved($event)" />
       } @placeholder {
       <nostos-loading-indicator class="reader-loading" label="Opening book" />
       } @error {
@@ -438,6 +467,88 @@
         (deleteHighlight)="deleteActiveHighlight()"
       />
       }
+
+      @if (!loading() && !loadError() && book() && (immersiveReader() || fileType() === 'audio')) {
+        @if (lookupSession.active()) {
+        <div class="lookup-bar" role="region" aria-label="Reading place" data-testid="reader-lookup-bar">
+          @if (lookupSession.isFinishedLookup()) {
+          <span class="lookup-bar-label">Finished</span>
+          <button
+            appButton
+            variant="secondary"
+            size="sm"
+            type="button"
+            class="lookup-bar-action"
+            data-testid="lookup-read-again"
+            (click)="openReadAgainConfirm()"
+          >Read again</button>
+          } @else {
+          <span class="lookup-bar-label">{{ lookupSession.barLabel() }}</span>
+          @if (lookupSession.hasSavedPlace()) {
+          <button
+            appButton
+            variant="secondary"
+            size="sm"
+            type="button"
+            class="lookup-bar-action"
+            data-testid="lookup-go-back"
+            (click)="lookupGoBack()"
+          >Go back</button>
+          }
+          <button
+            appButton
+            [variant]="lookupSession.emphasizeReadFromHere() ? 'primary' : 'secondary'"
+            size="sm"
+            type="button"
+            class="lookup-bar-action"
+            [class.is-emphasized]="lookupSession.emphasizeReadFromHere()"
+            data-testid="lookup-read-from-here"
+            (click)="lookupReadFromHere()"
+          >Read from here</button>
+          }
+        </div>
+        } @else if (lookupSession.placeMovedUndo()) {
+        <div class="lookup-bar lookup-bar-moved" role="status" data-testid="lookup-place-moved-bar">
+          <span class="lookup-bar-label">Place moved</span>
+          <button
+            appButton
+            variant="secondary"
+            size="sm"
+            type="button"
+            class="lookup-bar-action"
+            data-testid="lookup-undo"
+            (click)="undoPlaceMoved()"
+          >Undo</button>
+        </div>
+        } @else if (lookupSession.resumeOffer(); as offer) {
+        <div
+          class="lookup-bar lookup-bar-resume"
+          role="region"
+          aria-label="Continue where you read on"
+          data-testid="lookup-resume-offer"
+        >
+          <span class="lookup-bar-label">You read on to {{ offer.percent }}% last time. Continue from there?</span>
+          <button
+            appButton
+            variant="primary"
+            size="sm"
+            type="button"
+            class="lookup-bar-action"
+            data-testid="lookup-resume-continue"
+            (click)="continueFromResumeOffer()"
+          >Continue</button>
+          <button
+            appButton
+            variant="secondary"
+            size="sm"
+            type="button"
+            class="lookup-bar-action"
+            data-testid="lookup-resume-dismiss"
+            (click)="lookupSession.dismissResumeOffer()"
+          >Dismiss</button>
+        </div>
+        }
+      }
     </main>
 
     <!-- The drawers are their own components (#1607); the shell owns what is
@@ -493,18 +604,18 @@
     [managed]="!!readAloudServer()?.managed"
     [voiceNote]="readAloudVoiceNote()"
     [resting]="immersiveReader() && !chromeShown()"
+    [audiobookEditions]="companionAudiobooks()"
     (voiceChange)="setReadAloudVoice($event)"
+    (audiobookSelected)="switchFromReadAloudToAudiobook($event)"
   />
 
   <app-read-along-bar
     [editions]="companionAudiobooks()"
     [resting]="immersiveReader() && !chromeShown()"
-    [canMatchPlace]="fileType() === 'epub' || fileType() === 'pdf'"
     [canSyncText]="canSyncReadAlongText()"
+    [canSwitchToReadAloud]="readAloudOffered()"
     (editionSelected)="selectReadAlongEdition($event)"
-    (matchPageToAudio)="matchPageToAudio()"
-    (matchAudioToPage)="matchAudioToPage()"
-    (prepareSync)="prepareReadAlongSync()"
+    (switchToReadAloud)="switchReadAlongToReadAloud()"
     (returnToAudio)="returnToReadAlongAudio()"
     (playFromHere)="playReadAlongFromHere()"
     (openInAudioReader)="openCompanionAudioReader()"
@@ -620,7 +731,20 @@
   [book]="book()"
   [audioPositionSeconds]="switchAudioPosition()"
   [visibleExcerpt]="switchVisibleExcerpt()"
+  [intent]="lookupSession.active() ? 'lookup' : 'continue'"
   (closed)="switchEditionOpen.set(false)"
+/>
+
+<app-confirm-modal
+  [isOpen]="readAgainConfirmOpen()"
+  tone="neutral"
+  heading="Read again?"
+  description="Read from here again? This clears this edition's finish date."
+  confirmLabel="Read again"
+  cancelLabel="Cancel"
+  data-testid="lookup-read-again-confirm"
+  (confirm)="confirmReadAgain()"
+  (cancel)="cancelReadAgain()"
 />
 
 <!-- Save a passage (issue #1014). The sheet is its own component (#1607); the

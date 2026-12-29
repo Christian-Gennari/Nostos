@@ -153,6 +153,24 @@ public sealed class TranscriptionEndpointTests
     }
 
     [Fact]
+    public async Task An_enabled_keyless_local_surface_transcribes_without_a_key()
+    {
+        var provider = new FakeSttProvider
+        {
+            Result = new SttResult("local voice", "en", 1.0),
+        };
+        _factory.Configure(provider, keyless: true);
+        using var client = _factory.CreateClient();
+
+        var response = await PostAsync(client, Audio(128), language: "en");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadFromJsonAsync<TranscriptionEndpoints.TranscriptionResponse>();
+        body!.Text.Should().Be("local voice");
+        provider.CallCount.Should().Be(1);
+    }
+
+    [Fact]
     public async Task A_provider_failure_is_a_typed_error_not_an_unhandled_exception()
     {
         var provider = new FakeSttProvider
@@ -286,6 +304,7 @@ public sealed class TranscriptionEndpointTests
             FakeSttProvider provider,
             bool enabled = true,
             bool configured = true,
+            bool keyless = false,
             long maxUploadBytes = 26_214_400,
             double maxDurationSeconds = 300,
             bool entitled = true)
@@ -294,11 +313,12 @@ public sealed class TranscriptionEndpointTests
             _entitled = entitled;
             _resolver.Stt = new EffectiveAiProviderConfig(
                 Enabled: enabled,
-                BaseUrl: "http://stt.invalid",
-                Model: "groq/whisper-large-v3-turbo",
+                BaseUrl: configured ? "http://stt.invalid" : string.Empty,
+                Model: configured ? "groq/whisper-large-v3-turbo" : string.Empty,
                 ApiKeyEnvironmentVariable: "NOSTOS_STT_ENDPOINT_TEST_TOKEN",
-                ApiKey: configured ? "sentinel-stt-key-value" : null,
-                KeyFromServerEnv: configured);
+                ApiKey: configured && !keyless ? "sentinel-stt-key-value" : null,
+                KeyFromServerEnv: configured && !keyless,
+                KeyRequired: false);
 
             var options = Services.GetRequiredService<Nostos.Backend.Configuration.SpeechOptions>();
             options.Enabled = enabled;

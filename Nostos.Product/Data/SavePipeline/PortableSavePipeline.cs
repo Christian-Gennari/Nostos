@@ -24,6 +24,9 @@ internal sealed class PortableSavePipeline
         nameof(ReadingProgress.ProgressPercent),
         nameof(ReadingProgress.LastReadAt),
         nameof(ReadingProgress.PlaybackRate),
+        nameof(ReadingProgress.PreJumpLocation),
+        nameof(ReadingProgress.PreJumpPercent),
+        nameof(ReadingProgress.PreJumpRecordedAt),
     };
 
     /// <summary>The transaction that already advanced the revision, if any.</summary>
@@ -48,6 +51,7 @@ internal sealed class PortableSavePipeline
     {
         MissingWorkAssigner.Assign(db);
         NoteUpdateStamper.Stamp(db.ChangeTracker);
+        NoteAddedStamper.Stamp(db.ChangeTracker);
         PhysicalBookFileGuard.EnsurePhysicalBooksHaveNoFile(db.ChangeTracker);
         if (!HasPortableChanges(db.ChangeTracker))
             return commitSave(acceptAllChangesOnSuccess);
@@ -85,6 +89,7 @@ internal sealed class PortableSavePipeline
     {
         await MissingWorkAssigner.AssignAsync(db, cancellationToken);
         NoteUpdateStamper.Stamp(db.ChangeTracker);
+        NoteAddedStamper.Stamp(db.ChangeTracker);
         PhysicalBookFileGuard.EnsurePhysicalBooksHaveNoFile(db.ChangeTracker);
         if (!HasPortableChanges(db.ChangeTracker))
             return await commitSave(acceptAllChangesOnSuccess, cancellationToken);
