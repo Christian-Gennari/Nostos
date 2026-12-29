@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 import { Injectable } from '@angular/core';
-import { coverImageUrl, editionCoverImageUrl } from '../core/cover-url';
+import { editionCoverImageUrl, resolveBookCover } from '../core/cover-url';
 import type { Book } from '../core/dtos/book.dtos';
 
 /** How long the pointer rests on a card before its hero art is prefetched. */
@@ -70,7 +70,7 @@ export class LibraryCoverPrefetcher {
   /** The primary edition's hero art plus the first two siblings' (cheap, capped). */
   private prefetchUrls(book: Book): string[] {
     const urls: string[] = [];
-    const primary = coverImageUrl(book, 640);
+    const primary = resolveBookCover(book, 640).src;
     if (primary) urls.push(primary);
     const siblings = (book.otherEditions ?? []).filter((sibling) => !!sibling.coverVersion);
     for (const sibling of siblings.slice(0, SIBLING_PREFETCH_LIMIT)) {

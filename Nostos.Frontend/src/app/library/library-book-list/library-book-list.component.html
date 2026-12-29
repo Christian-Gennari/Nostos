@@ -18,8 +18,9 @@
       class="list-cover-frame"
       size="sm"
       reveal="bloom"
-      [src]="book.coverUrl ? coverUrl(book) : null"
+      [src]="coverUrl(book)"
       [bookTitle]="book.title"
+      [bookAuthor]="book.author"
       [format]="coverFormat(book)"
     />
 

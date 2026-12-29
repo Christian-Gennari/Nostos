@@ -396,6 +396,7 @@ public sealed class ReadingListService(NostosDbContext db, INoteService? notes =
                 {
                     b.Id,
                     b.WorkId,
+                    IsAudio = b is AudioBookModel,
                     b.NormalizedIsbn,
                     b.Title,
                     b.Author,
@@ -420,13 +421,23 @@ public sealed class ReadingListService(NostosDbContext db, INoteService? notes =
                     finishedWorks.Add(work.Key);
             }
 
+            // An edition without a cover shows a sibling's, by the web app's rule
+            // (borrowedCoverUrl in cover-url.ts).
+            var lenders = books
+                .Where(b => b.CoverFileName is not null)
+                .GroupBy(b => b.WorkId)
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.OrderBy(b => b.IsAudio).ThenBy(b => b.Id.ToString(), StringComparer.Ordinal).First());
+
             var index = new OwnedBookIndex();
             foreach (var book in books)
             {
-                var coverUrl = book.CoverFileName is null ? null : $"/api/books/{book.Id}/cover";
+                var cover = book.CoverFileName is null ? lenders.GetValueOrDefault(book.WorkId) : book;
+                var coverUrl = cover is null ? null : $"/api/books/{cover.Id}/cover";
                 var owned = new OwnedBook(
                     book.Id, book.Title, book.Author, coverUrl,
-                    coverUrl is null ? null : book.CoverVersion, book.CreatedAt,
+                    cover?.CoverVersion, book.CreatedAt,
                     finishedWorks.Contains(book.WorkId));
                 index._byId[owned.Id] = owned;
 

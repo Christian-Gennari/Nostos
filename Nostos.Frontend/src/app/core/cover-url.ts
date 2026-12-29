@@ -36,3 +36,55 @@ export function editionCoverImageUrl(
   if (!coverVersion) return null;
   return coverImageUrl({ coverUrl: `/api/books/${editionId}/cover`, coverVersion }, width);
 }
+
+/** What a surface draws for a book: its own image, a sibling's, or none (a generated cover). */
+export interface ResolvedCover {
+  src: string | null;
+  /** The image belongs to another edition of the same book. */
+  borrowed: boolean;
+}
+
+interface CoverEdition {
+  id: string;
+  type?: string | null;
+  coverVersion?: string | null;
+}
+
+/** The fields a cover is resolved from; `Book` satisfies it. */
+interface CoverBook {
+  id: string;
+  coverUrl: string | null;
+  coverVersion?: string | null;
+  otherEditions?: readonly CoverEdition[] | null;
+}
+
+/**
+ * The cover an edition without one borrows from its siblings, or null. A
+ * book-shaped cover is preferred to an audiobook's, which is usually square;
+ * then the id decides, so the choice holds still between reloads.
+ */
+export function borrowedCoverUrl(
+  editions: readonly CoverEdition[] | null | undefined,
+  editionId: string,
+  width?: number,
+): string | null {
+  const isAudio = (edition: CoverEdition) => /^audio/i.test(edition.type ?? '');
+  const lender = (editions ?? [])
+    .filter((edition) => edition.id !== editionId && !!edition.coverVersion)
+    .sort((a, b) => Number(isAudio(a)) - Number(isAudio(b)) || (a.id < b.id ? -1 : 1))[0];
+  return lender ? editionCoverImageUrl(lender.id, lender.coverVersion, width) : null;
+}
+
+/**
+ * A book's cover for display: its own, else a sibling edition's. Neither means
+ * `BookCoverComponent` draws a generated cover. Resolved when shown and never
+ * stored, so an upload or a removal is right at once on every edition. Where
+ * the question is whether THIS edition has a cover (change, remove), read
+ * `book.coverUrl` instead.
+ */
+export function resolveBookCover(book: CoverBook | null | undefined, width?: number): ResolvedCover {
+  const own = coverImageUrl(book, width);
+  if (own || !book) return { src: own, borrowed: false };
+  const src = borrowedCoverUrl(book.otherEditions, book.id, width);
+  return { src, borrowed: !!src };
+}

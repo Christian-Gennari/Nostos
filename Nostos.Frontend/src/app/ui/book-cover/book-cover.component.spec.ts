@@ -25,8 +25,39 @@ describe('BookCoverComponent', () => {
     expect(host.classList.contains('is-placeholder')).toBe(false);
   });
 
-  it('shows one quiet placeholder with the format glyph when there is no cover', () => {
+  it('generates a cover from the title and author when there is no image', () => {
     fixture.componentRef.setInput('bookTitle', 'Dune');
+    fixture.componentRef.setInput('bookAuthor', 'Frank Herbert');
+    fixture.componentRef.setInput('format', 'audiobook');
+    fixture.detectChanges();
+
+    expect(host.querySelector('img')).toBeNull();
+    const cover = host.querySelector('.nostos-book-cover__generated') as HTMLElement;
+    expect(cover.getAttribute('role')).toBe('img');
+    expect(cover.getAttribute('aria-label')).toBe('Dune cover');
+    expect(cover.querySelector('.nostos-book-cover__title')!.textContent).toBe('Dune');
+    expect(cover.querySelector('.nostos-book-cover__author')!.textContent).toBe('Frank Herbert');
+    expect(cover.querySelector('.nostos-book-cover__monogram')!.textContent).toBe('D');
+    expect(cover.querySelector('.nostos-book-cover__format')).toBeNull();
+
+    fixture.componentRef.setInput('showFormat', true);
+    fixture.detectChanges();
+    expect(cover.querySelector('.nostos-book-cover__format')!.textContent).toBe('Audiobook');
+  });
+
+  it('tags an image with its format only when asked', () => {
+    fixture.componentRef.setInput('src', '/api/books/b1/cover');
+    fixture.componentRef.setInput('bookTitle', 'Dune');
+    fixture.componentRef.setInput('format', 'physical');
+    fixture.detectChanges();
+    expect(host.querySelector('.nostos-book-cover__tag')).toBeNull();
+
+    fixture.componentRef.setInput('showFormat', true);
+    fixture.detectChanges();
+    expect(host.querySelector('.nostos-book-cover__tag')!.textContent).toBe('Physical');
+  });
+
+  it('shows the format glyph when there is neither a cover nor a title', () => {
     fixture.componentRef.setInput('format', 'audiobook');
     fixture.detectChanges();
 
@@ -34,7 +65,7 @@ describe('BookCoverComponent', () => {
     expect(host.classList.contains('is-placeholder')).toBe(true);
     const placeholder = host.querySelector('.nostos-book-cover__placeholder') as HTMLElement;
     expect(placeholder.getAttribute('role')).toBe('img');
-    expect(placeholder.getAttribute('aria-label')).toBe('Dune cover');
+    expect(placeholder.getAttribute('aria-label')).toBe('Book cover');
     const icon = fixture.debugElement.query(By.directive(NostosIconComponent)).componentInstance as NostosIconComponent;
     expect(icon.name()).toBe('headphones');
   });

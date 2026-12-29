@@ -96,7 +96,9 @@
                   loading="eager"
                   [src]="layer.src"
                   [bookTitle]="layer.title"
+                  [bookAuthor]="layer.author"
                   [format]="layer.format"
+                  [showFormat]="!layer.src"
                   [decorative]="true"
                 />
               </button>
@@ -108,9 +110,11 @@
                   size="fill"
                   reveal="fade"
                   loading="eager"
-                  [src]="coverSrc()"
+                  [src]="cover().src"
                   [bookTitle]="store.book()?.title"
+                  [bookAuthor]="store.book()?.author"
                   [format]="coverFormat()"
+                  [showFormat]="cover().borrowed || !cover().src"
                 />
               </div>
             </div>

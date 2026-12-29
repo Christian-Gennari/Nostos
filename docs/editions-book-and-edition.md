@@ -260,6 +260,15 @@ editions you have had in front sit nearest, most recent first, and the rest
 keep their format order. Clicking a cover behind the front one switches to that
 edition, the same as the pill.
 
+**An edition without a cover (#2056).** It is still a card in the stack, so it
+can be flipped to. What it shows is resolved when the page is drawn and never
+stored: its own cover, else a sibling's (a book-shaped one before an
+audiobook's), else a generated cover with the title and author on a cloth
+whose colour follows the title. In front, a borrowed or generated cover names
+its format. "Remove cover" is offered only for an image the edition itself has.
+The rule is `resolveBookCover` in `core/cover-url.ts`; the Android app follows
+the same one.
+
 | Switching edition, desktop (light and dark) |
 | --- |
 | ![](../Nostos.Frontend/e2e/visual-evidence/book-detail-edition-switch-desktop.png) |

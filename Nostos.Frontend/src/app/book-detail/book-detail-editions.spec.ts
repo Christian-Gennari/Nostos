@@ -191,7 +191,49 @@ describe('BookDetail across editions', () => {
       expect(el().querySelector('.cover-card')!.classList.contains('has-stack')).toBe(true);
     });
 
-    it('draws no stack for a single-edition book or one with no sibling cover', async () => {
+    it('keeps editions without a cover in the stack, with a borrowed cover', async () => {
+      await setup(
+        stackedBook({
+          otherEditions: [
+            { ...audioSummary, id: 'b2', type: 'audiobook', coverVersion: null },
+            { ...audioSummary, id: 'b3', type: 'physical', fileName: null, coverVersion: null },
+          ],
+        }),
+      );
+
+      const backs = Array.from(el().querySelectorAll('button.cover-back')) as HTMLButtonElement[];
+      expect(backs.map((b) => b.getAttribute('aria-label'))).toEqual(['Switch to Audiobook', 'Switch to Physical']);
+      expect(backs.map((b) => b.querySelector('img')?.getAttribute('src'))).toEqual([
+        '/api/books/b1/cover?v=v1',
+        '/api/books/b1/cover?v=v1',
+      ]);
+      // Only the front cover is tagged; behind it a tag would peek out cut in half.
+      expect(el().querySelector('.nostos-book-cover__tag')).toBeNull();
+    });
+
+    it('borrows a cover in front without offering to remove it', async () => {
+      await setup(stackedBook({ coverUrl: null, coverVersion: null }));
+
+      const front = el().querySelector('.cover-frame img') as HTMLImageElement;
+      expect(front.getAttribute('src')).toBe('/api/books/b3/cover?v=v3');
+      expect(el().querySelector('.cover-frame .nostos-book-cover__tag')).toBeTruthy();
+      expect(el().querySelector('#removeCover')).toBeNull();
+    });
+
+    it('stacks generated covers when no edition has an image', async () => {
+      await setup(
+        stackedBook({
+          coverUrl: null,
+          coverVersion: null,
+          otherEditions: [{ ...audioSummary, id: 'b2', type: 'audiobook', coverVersion: null }],
+        }),
+      );
+
+      expect(el().querySelectorAll('.cover-stack-art .nostos-book-cover__generated').length).toBe(2);
+      expect(el().querySelector('button.cover-back .nostos-book-cover__format')?.textContent).toBe('Audiobook');
+    });
+
+    it('draws no stack for a single-edition book', async () => {
       await setup({ ...epub, otherEditions: [], editionCount: 1 });
 
       expect(el().querySelector('button.cover-back')).toBeNull();

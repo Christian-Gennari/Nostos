@@ -135,7 +135,7 @@
                     [attr.aria-pressed]="isSelectedSourceItem(item)"
                     (click)="selectItem(item)"
                   >
-                    <nostos-book-cover class="source-cover" size="md" [src]="item.coverUrl" decorative />
+                    <nostos-book-cover class="source-cover" size="md" [src]="item.coverUrl" [bookTitle]="item.title" decorative />
                     <span class="source-result-text">
                       <span class="source-result-title">{{ item.title }}</span>
                       @if (item.author) {

@@ -2,7 +2,7 @@ import type { Book } from '../core/dtos/book.dtos';
 import { UNKNOWN_BOOK, formatOf, type BookFormat } from '../core/book-format';
 import { canOpenReader } from '../core/book-readability';
 import { READING_STATUS_LABEL } from '../core/reading-status';
-import { coverImageUrl, editionCoverImageUrl } from '../core/cover-url';
+import { borrowedCoverUrl, editionCoverImageUrl, resolveBookCover } from '../core/cover-url';
 
 /** The API page Home asks for: the current book plus up to four others. */
 export const HOME_BOOK_PAGE_SIZE = 5;
@@ -142,8 +142,9 @@ function resolveHomeBook(item: Book): HomeBook | null {
     fileName: chosen.fileName,
   });
   const coverSrc = chosen.isRepresentative
-    ? coverImageUrl(item, 320)
-    : editionCoverImageUrl(chosen.id, chosen.coverVersion, 320) ?? coverImageUrl(item, 320);
+    ? resolveBookCover(item, 320).src
+    : editionCoverImageUrl(chosen.id, chosen.coverVersion, 320) ??
+      borrowedCoverUrl([item, ...(item.otherEditions ?? [])], chosen.id, 320);
   const title = item.title?.trim() || chosen.title?.trim() || UNKNOWN_BOOK;
   const author = item.author?.trim() || chosen.author?.trim() || null;
 

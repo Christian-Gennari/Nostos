@@ -46,10 +46,13 @@ const rawSource = css;
  * the themed `--color-highlight` is a pale sage on dark). Three per-theme copies
  * would be three ways to state one value.
  *
+ * `--cover-cloth-*` and `--cover-tag-surface` colour a generated book cover and
+ * the tag on a cover: objects that look the same in every theme, like cover art.
+ *
  * `--danger-deepen-to` is the fixed near-black that danger fills mix toward,
  * so the fill deepens in every theme; it is one value on purpose.
  */
-const INVARIANT = /^--(radius|motion|ease|font-(ui|reading)|note-reading-size|text-(xs|sm|md|base|lg|xl|2xl)|space|container-width|fw|transition|glass-blur|modal-scrim-blur|sidebar-width|settings-popover-width|brand-|highlight-|control-h|focus-ring-width|page-title-size|dock-rail-h|dock-float-bottom|dock-bar-h|selection-bar-lift|danger-deepen-to$)/;
+const INVARIANT = /^--(radius|motion|ease|font-(ui|reading)|note-reading-size|text-(xs|sm|md|base|lg|xl|2xl)|space|container-width|fw|transition|glass-blur|modal-scrim-blur|sidebar-width|settings-popover-width|brand-|cover-cloth-|cover-tag-surface$|highlight-|control-h|focus-ring-width|page-title-size|dock-rail-h|dock-float-bottom|dock-bar-h|selection-bar-lift|danger-deepen-to$)/;
 
 /**
  * Tokens whose value is a `color-mix()` of another token. They re-derive

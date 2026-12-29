@@ -592,13 +592,13 @@ describe('ReadingList', () => {
     expect(nextSection.querySelector('.tier__count')?.textContent?.trim()).toBe('1');
   });
 
-  it('shows a wish with the shared cover placeholder, beside its own title', async () => {
+  it('shows a wish with a generated cover, beside its own title', async () => {
     await create([entry({ id: 'a', title: 'Stoner', nextPosition: 0 })]);
 
     const cover = host().querySelector('.shelf-card nostos-book-cover.cover') as HTMLElement;
     expect(cover).toBeTruthy();
     expect(cover.classList.contains('nostos-book-cover--lg')).toBe(true);
-    expect(cover.querySelector('.nostos-book-cover__placeholder')!.getAttribute('aria-hidden')).toBe('true');
+    expect(cover.querySelector('.nostos-book-cover__generated')!.getAttribute('aria-hidden')).toBe('true');
   });
 
   it('shows the owned library book cover on Next up and Someday, and falls back when the owned book has no cover', async () => {
@@ -641,7 +641,7 @@ describe('ReadingList', () => {
     expect(somedayImg?.getAttribute('src')).toBe('/api/books/book-2/cover/thumbnail?width=120&v=v2');
 
     expect(somedayRows[1].querySelector('img.nostos-book-cover__img')).toBeNull();
-    expect(somedayRows[1].querySelector('.nostos-book-cover__placeholder')).toBeTruthy();
+    expect(somedayRows[1].querySelector('.nostos-book-cover__generated')).toBeTruthy();
   });
 
   it('asks before removing, and removes only on confirm', async () => {

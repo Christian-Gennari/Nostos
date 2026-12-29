@@ -378,6 +378,30 @@ public sealed class ReadingListEndpointTests : IClassFixture<LibraryEndpointFact
     }
 
     [Fact]
+    public async Task An_owned_entry_without_a_cover_borrows_a_sibling_editions()
+    {
+        await ResetAsync();
+        var marker = Guid.NewGuid().ToString("N")[..8];
+        var plainId = await SeedBookAsync($"Walden {marker}", "Henry David Thoreau");
+        var lenderId = await SeedBookAsync(
+            $"Walden Annotated {marker}", "Henry David Thoreau", coverFileName: "cover.jpg");
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+            var plain = await db.Books.SingleAsync(b => b.Id == plainId);
+            var lender = await db.Books.SingleAsync(b => b.Id == lenderId);
+            lender.WorkId = plain.WorkId;
+            await db.SaveChangesAsync();
+        }
+
+        var entry = await AddAsync($"Walden {marker}", "Henry David Thoreau");
+
+        entry.OwnedBookId.Should().Be(plainId);
+        entry.OwnedCoverUrl.Should().Be($"/api/books/{lenderId}/cover");
+        entry.OwnedCoverVersion.Should().NotBeNullOrEmpty();
+    }
+
+    [Fact]
     public async Task An_explicit_link_names_any_library_book_and_survives_title_changes()
     {
         await ResetAsync();

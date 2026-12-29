@@ -89,7 +89,7 @@ import { NOSTOS_MENU } from '../ui/menu/menu.component';
 import { DropdownComponent, type DropdownOption } from '../ui/dropdown/dropdown.component';
 import { EditionSwitcherComponent, type EditionRatingAction } from '../ui/edition-switcher/edition-switcher.component';
 import { buildEditionSwitchOptions, editionRatingNoun } from './edition-switch-options';
-import { coverImageUrl, editionCoverImageUrl } from '../core/cover-url';
+import { borrowedCoverUrl, editionCoverImageUrl, resolveBookCover } from '../core/cover-url';
 import { parsePaperPage, readPaperPage } from './paper-page-progress';
 import { preJumpOfferOf } from './pre-jump-offer';
 import { UNKNOWN_AUTHOR, UNKNOWN_BOOK, formatOf, formatOfConcept, type BookFormat } from '../core/book-format';
@@ -122,10 +122,12 @@ const COMPACT_LAYOUT_QUERY = '(max-width: 900px)';
 /** A cover behind the front cover, and where it sits in the stack. */
 export interface CoverBackLayer {
   id: string;
-  src: string;
+  /** Null for a generated cover. */
+  src: string | null;
   /** "Audiobook" / "Ebook · 2nd edition" — names the edition for assistive tech. */
   name: string;
   title: string | null;
+  author: string | null;
   format: ReturnType<typeof bookCoverFormat>;
   /** 1 = nearest behind the front, 2 = furthest. */
   depth: number;
@@ -457,12 +459,11 @@ export class BookDetail implements OnInit, OnDestroy {
   private readonly recentFronts = signal<readonly string[]>([]);
 
   /**
-   * The covers behind the active edition on the book page: up to two siblings
-   * that have a cover, offset 14px per step up and to the right. Editions that
+   * The covers behind the active edition on the book page: up to two siblings,
+   * with their own, a borrowed or a generated cover, offset 14px per step up and to the right. Editions that
    * were on the front earlier on this page come first (most recent nearest);
-   * the rest keep a stable order (format, then id). The active edition is
-   * always the front cover, so a single-edition book (or one without sibling
-   * covers) draws no stack.
+   * the rest keep a stable order (own cover first, format, then id). The active edition is
+   * always the front cover, so a single-edition book draws no stack.
    */
   readonly coverBackLayers = computed<CoverBackLayer[]>(() => {
     const book = this.store.book();
@@ -476,22 +477,24 @@ export class BookDetail implements OnInit, OnDestroy {
       return index === -1 ? recent.length : index;
     };
     const siblings = (book.otherEditions ?? [])
-      .filter((edition) => edition.id !== book.id && !!edition.coverVersion)
+      .filter((edition) => edition.id !== book.id)
       .map((edition) => ({ edition, ...formatOf(edition) }))
       .sort((a, b) => {
         const ra = recency(a.edition.id);
         const rb = recency(b.edition.id);
-        return ra - rb || a.format.localeCompare(b.format) || a.edition.id.localeCompare(b.edition.id);
+        return ra - rb || Number(!a.edition.coverVersion) - Number(!b.edition.coverVersion) || a.format.localeCompare(b.format) || a.edition.id.localeCompare(b.edition.id);
       })
       .slice(0, COVER_STACK_MAX_BACK);
     const count = siblings.length;
+    const editions = [book, ...(book.otherEditions ?? [])];
     return siblings.map(({ edition, format }, index) => {
       const depth = index + 1;
       return {
         id: edition.id,
-        src: editionCoverImageUrl(edition.id, edition.coverVersion)!,
+        src: editionCoverImageUrl(edition.id, edition.coverVersion) ?? borrowedCoverUrl(editions, edition.id),
         name: names.get(edition.id) ?? format,
         title: edition.title ?? book.title,
+        author: edition.author ?? book.author,
         format: bookCoverFormat(edition),
         depth,
         leftPx: depth * COVER_STACK_STEP_PX,
@@ -593,10 +596,10 @@ export class BookDetail implements OnInit, OnDestroy {
   /**
    * URL for the hero band's art layers. Prefers the 640px thumbnail: the art is
    * defocused to the point where detail is irrelevant, and this keeps two
-   * full-bleed layers cheap. Null when the book has no cover, which drops the
+   * full-bleed layers cheap. Null when no edition has a cover, which drops the
    * band back to a gradient.
    */
-  readonly heroArtUrl = computed<string | null>(() => coverImageUrl(this.store.book(), 640));
+  readonly heroArtUrl = computed<string | null>(() => resolveBookCover(this.store.book(), 640).src);
 
   /**
    * The hero art's state is keyed to the URL that reported it: switching to
@@ -637,8 +640,8 @@ export class BookDetail implements OnInit, OnDestroy {
   }
 
 
-  /** The full-size cover, under its version so the browser can keep it. */
-  readonly coverSrc = computed<string | null>(() => coverImageUrl(this.store.book()));
+  /** The full-size cover, this edition's or a sibling's, under its version so the browser can keep it. */
+  readonly cover = computed(() => resolveBookCover(this.store.book()));
 
   newNote = model<string>('');
   /** The new note's pill topics (issue #1448). */
@@ -1319,8 +1322,13 @@ export class BookDetail implements OnInit, OnDestroy {
    * already on top when the transition begins and never pops over the stack.
    */
   private async moveCoverToFront(id: string): Promise<void> {
-    const edition = this.store.book()?.otherEditions?.find((sibling) => sibling.id === id);
-    const art = decodeImage(editionCoverImageUrl(id, edition?.coverVersion));
+    const book = this.store.book();
+    const siblings = book?.otherEditions ?? [];
+    const edition = siblings.find((sibling) => sibling.id === id);
+    const art = decodeImage(
+      editionCoverImageUrl(id, edition?.coverVersion) ??
+        borrowedCoverUrl(book ? [book, ...siblings] : siblings, id),
+    );
     if (this.coverBackLayers().some((back) => back.id === id)) {
       // An edition chosen from the switcher may have no card in the stack;
       // it simply arrives at the front.
