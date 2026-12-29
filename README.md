@@ -224,7 +224,7 @@ docker run -d \
 
 Or run `docker compose up -d` with the included Compose file, then open **http://localhost:5099**. No account or subscription needed.
 
-App-store packages are also available for **Unraid**, **CasaOS**, **Umbrel**, **Runtipi** and **selfh.st**.
+App-store packages are also available for **Unraid** and **Runtipi**.
 
 Everything Nostos stores lives in `/data`: the database, books, local backups and the key ring in `/data/keys` that encrypts AI keys saved in Settings. Back up the whole volume and keep it when recreating the container.
 
