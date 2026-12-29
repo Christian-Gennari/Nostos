@@ -42,7 +42,16 @@
   min-width: 0;
 }
 
-.reading-list__discover {
+.reading-list__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  flex: none;
+}
+
+.reading-list__discover,
+.reading-list__add {
   flex: none;
 }
 
@@ -50,48 +59,6 @@
   margin: 0;
   font-size: 0.95rem;
   line-height: 1.5;
-}
-
-/* ------------------------------------------------------------ quick add */
-
-/* One quiet input row under the header: no card, heading or hint. A single
-   hairline below separates it from the list without boxing it in. */
-.quick-add {
-  margin-top: -0.75rem;
-  padding-bottom: 1.25rem;
-  border-bottom: 1px solid var(--border-color);
-}
-
-.quick-add__row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.6rem;
-}
-
-.quick-add__title {
-  flex: 2 1 16rem;
-  min-width: 0;
-}
-
-.quick-add__author {
-  flex: 1 1 11rem;
-  min-width: 0;
-}
-
-.quick-add__submit,
-.quick-add__library {
-  flex: 0 0 auto;
-  /* As tall as the fields it sits beside. */
-  min-height: var(--control-h-field);
-  gap: 0.4rem;
-}
-
-@media (pointer: coarse) {
-  .quick-add__submit,
-  .quick-add__library {
-    min-height: var(--control-h-touch);
-  }
 }
 
 /* ------------------------------------------------------------ tiers */
@@ -519,6 +486,93 @@
   }
 }
 
+/* ------------------------------------------------------------ add chooser & form */
+
+.add-chooser__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.add-chooser__heading {
+  min-width: 0;
+}
+
+.add-chooser__title {
+  margin: 0;
+  font-family: var(--font-reading);
+  font-size: var(--text-lg);
+  font-weight: var(--fw-medium);
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--color-text-main);
+}
+
+.add-chooser__subtitle {
+  margin: 0.15rem 0 0;
+  font-family: var(--font-ui);
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--color-text-muted);
+}
+
+.add-chooser__body {
+  padding: 0.95rem 1.25rem 1.25rem;
+}
+
+.add-chooser__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.add-chooser__trail {
+  display: flex;
+  align-items: center;
+  color: var(--color-text-muted);
+  flex-shrink: 0;
+}
+
+.add-next-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-surface);
+  background: var(--bg-surface);
+  cursor: pointer;
+}
+
+.add-next-option input[type='checkbox'] {
+  flex-shrink: 0;
+  margin-top: 0.15rem;
+}
+
+.add-next-option__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.add-next-option__title {
+  font-size: 0.85rem;
+  font-weight: var(--fw-semibold);
+  line-height: 1.3;
+  color: var(--color-text-main);
+}
+
+.add-next-option__hint {
+  font-size: 0.76rem;
+  line-height: 1.4;
+  color: var(--color-text-muted);
+}
+
 /* ------------------------------------------------------------ edit dialog */
 
 .edit-head h2 {
@@ -539,7 +593,7 @@
   padding: 1.35rem 1.5rem 1.5rem;
 }
 
-.edit-form input,
+.edit-form input:not([type='checkbox']),
 .edit-form textarea {
   width: 100%;
 }
@@ -548,6 +602,10 @@
   .reading-list {
     padding: 1.25rem 1rem 7.5rem;
     gap: 1.5rem;
+  }
+
+  .add-chooser__body {
+    padding: 0.85rem 1rem 1rem;
   }
 
   .entry-suggestion__line {
