@@ -179,4 +179,37 @@ describe('EpubReadAlongSync', () => {
     ];
     expect(sync.cueAtVisiblePage(cues)?.startMs).toBe(1000);
   });
+
+  it('reports presented-visible when detached cue is on screen and does not cache failed highlights', async () => {
+    const ch1 = makeSection(0, '<p>Call me Ishmael. Some years ago I sailed the quiet sea.</p>');
+    let cfiFail = true;
+    const content = {
+      ...ch1,
+      cfiFromRange: (range: Range) => (cfiFail ? '' : ch1.cfiFromRange(range)),
+    };
+    const host: EpubReadAlongSyncHost = {
+      renderedContents: () => [content],
+      readingViewRect: () => null,
+      spineItems: () => [{ index: 0, href: 'ch1.xhtml' }],
+      displaySection: vi.fn(async () => true),
+      displayHref: vi.fn(async () => true),
+      displayCfi: vi.fn(async () => undefined),
+      isRangeVisible: vi.fn(() => true),
+      showMark: vi.fn(),
+      clearMark: vi.fn(),
+    };
+
+    const sync = new EpubReadAlongSync(host);
+    sync.setActive(true);
+    const cue = makeCue({ startMs: 1000, endMs: 3000, spineIndex: 0, startOffset: 0, endOffset: 16 });
+
+    // First attempt fails (empty CFI) and must NOT be cached as presented.
+    expect(await sync.presentCue(cue, false)).toBe('failed');
+    expect(host.showMark).not.toHaveBeenCalled();
+
+    // Retry with same cue succeeds and reports presented-visible for auto-reattach.
+    cfiFail = false;
+    expect(await sync.presentCue(cue, false)).toBe('presented-visible');
+    expect(host.showMark).toHaveBeenCalledTimes(1);
+  });
 });

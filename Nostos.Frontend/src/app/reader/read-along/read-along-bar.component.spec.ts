@@ -104,7 +104,9 @@ describe('ReadAlongBarComponent', () => {
     const scrubber = fixture.nativeElement.querySelector('[data-testid="read-along-scrubber"]') as HTMLInputElement;
     scrubber.value = '300';
     scrubber.dispatchEvent(new Event('input'));
-    expect(controller.seekTo).toHaveBeenCalledWith(300);
+    expect(controller.seekTo).toHaveBeenCalledWith(300, { persist: false });
+    scrubber.dispatchEvent(new Event('change'));
+    expect(controller.seekTo).toHaveBeenCalledWith(300, { persist: true });
 
     (fixture.nativeElement.querySelector('[data-testid="read-along-stop"]') as HTMLButtonElement).click();
     expect(controller.stop).toHaveBeenCalledTimes(1);

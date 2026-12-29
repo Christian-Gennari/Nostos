@@ -209,7 +209,7 @@ export function firstVisibleEpubText(
     );
 
   for (const { content } of ordered) {
-    const first = visibleCandidates([content], viewport)[0];
+    const first = visibleCandidates([content], viewport, 1)[0];
     if (first) return { content: first.content, node: first.node, offset: first.offset };
   }
   return null;
@@ -240,6 +240,7 @@ function firstVisibleCandidate(
 function visibleCandidates(
   contents: VisibleEpubContent[],
   viewport: DOMRect | null,
+  limit = Infinity,
 ): TextCandidate[] {
   if (!viewport || viewport.width <= 0 || viewport.height <= 0) {
     return [];
@@ -273,7 +274,12 @@ function visibleCandidates(
           frameRect,
         );
 
-        if (candidate) candidates.push(candidate);
+        if (candidate) {
+          candidates.push(candidate);
+          if (candidates.length >= limit) {
+            return candidates;
+          }
+        }
       }
 
       node = walker.nextNode() as Text | null;

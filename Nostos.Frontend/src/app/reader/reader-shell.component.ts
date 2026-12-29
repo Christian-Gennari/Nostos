@@ -361,7 +361,10 @@ export class ReaderShell implements OnInit, OnDestroy {
       const type = this.fileType();
       const companions = this.companionAudiobooks();
       if ((type === 'epub' || type === 'pdf') && companions.length > 0) {
-        untracked(() => this.readAlong.prefetch(companions[0].id));
+        untracked(() => {
+          this.readAlong.prefetch(companions[0].id);
+          this.readAlong.prefetchSyncMap(companions[0].id);
+        });
       }
     });
 
@@ -394,8 +397,23 @@ export class ReaderShell implements OnInit, OnDestroy {
         }
         const force = returnTrigger !== this.lastReadAlongReturnTrigger;
         this.lastReadAlongReturnTrigger = returnTrigger;
+        const targetCue = cue ?? (force ? this.readAlong.nearestCueAtCurrentTime() : null);
         sync.setActive(true);
-        void sync.presentCue(cue, followState === 'following', { force });
+        void sync.presentCue(targetCue, followState === 'following', { force }).then((result) => {
+          if (
+            result === 'presented-visible' &&
+            followState === 'detached' &&
+            this.readAlong.followState() === 'detached'
+          ) {
+            // The spoken sentence is already on screen; re-attach so the detached
+            // pill never lingers over an active highlight.
+            if (this.lookupSession.active() && this.lookupSession.reason() === 'lookup') {
+              this.lookupSession.endViaGoBack();
+              this.clearSourceQueryParams();
+            }
+            this.readAlong.reattachFromVisibleCue();
+          }
+        });
       });
     });
 

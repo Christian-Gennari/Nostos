@@ -70,6 +70,52 @@ export function lookupSyncCueAtMs(
   return null;
 }
 
+/**
+ * Outcome of presenting a sync cue in the text reader.
+ */
+export type ReadAlongPresentResult =
+  | 'presented-visible'
+  | 'presented-off-screen'
+  | 'cleared'
+  | 'failed';
+
+/**
+ * Nearest cue to `audioMs`, even inside a long silence or unaligned gap.
+ * Used when the reader explicitly returns to the audio position.
+ */
+export function lookupNearestSyncCueAtMs(
+  cues: readonly SyncMapCueDto[],
+  audioMs: number,
+): SyncMapCueDto | null {
+  if (cues.length === 0 || !Number.isFinite(audioMs)) {
+    return null;
+  }
+  if (audioMs <= 0) {
+    return cues[0];
+  }
+
+  let lo = 0;
+  let hi = cues.length - 1;
+  let candidateIdx = -1;
+
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (cues[mid].startMs <= audioMs) {
+      candidateIdx = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+
+  const before = candidateIdx >= 0 ? cues[candidateIdx] : null;
+  const after = candidateIdx + 1 < cues.length ? cues[candidateIdx + 1] : null;
+  if (!before) return after;
+  if (!after) return before;
+  if (audioMs <= before.endMs) return before;
+  return Math.abs(audioMs - before.endMs) <= Math.abs(after.startMs - audioMs) ? before : after;
+}
+
 /** Stable identity string for deduplicating cue highlights. */
 export function syncCueKey(cue: SyncMapCueDto): string {
   return `${cue.spineIndex}:${cue.startOffset}:${cue.endOffset}:${cue.startMs}`;
@@ -84,6 +130,6 @@ export interface ReadAlongSyncAdapter {
     cue: SyncMapCueDto | null,
     followPage: boolean,
     options?: { force?: boolean },
-  ): Promise<void>;
+  ): Promise<ReadAlongPresentResult | void>;
   cueAtVisiblePage(cues: readonly SyncMapCueDto[]): SyncMapCueDto | null;
 }

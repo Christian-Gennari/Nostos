@@ -9,7 +9,7 @@ import {
 } from './epub-grounded-source';
 import { ReadAloudEpubContent } from './epub-read-aloud';
 import { firstVisibleEpubText } from './epub-visible-excerpt';
-import { syncCueKey } from '../read-along/read-along-sync.types';
+import { ReadAlongPresentResult, syncCueKey } from '../read-along/read-along-sync.types';
 
 /**
  * Host contract between {@link EpubReadAlongSync} and {@link EpubReaderComponent}.
@@ -49,6 +49,7 @@ export class EpubReadAlongSync {
   private running = false;
   private lastPresentedKey: string | null = null;
   private lastFollowPage = true;
+  private lastResult: ReadAlongPresentResult = 'cleared';
   private presenting = false;
   private pending: { cue: SyncMapCueDto | null; followPage: boolean; force: boolean } | null = null;
 
@@ -64,6 +65,7 @@ export class EpubReadAlongSync {
     this.running = active;
     if (!active) {
       this.lastPresentedKey = null;
+      this.lastResult = 'cleared';
       this.pending = null;
       this.host.clearMark();
     }
@@ -73,6 +75,7 @@ export class EpubReadAlongSync {
   end(): void {
     this.running = false;
     this.lastPresentedKey = null;
+    this.lastResult = 'cleared';
     this.pending = null;
     this.host.clearMark();
   }
@@ -93,28 +96,29 @@ export class EpubReadAlongSync {
     cue: SyncMapCueDto | null,
     followPage: boolean,
     options: PresentCueOptions = {},
-  ): Promise<void> {
-    if (!this.running) return;
+  ): Promise<ReadAlongPresentResult> {
+    if (!this.running) return 'cleared';
 
     const force = !!options.force;
     const key = cue ? syncCueKey(cue) : null;
     if (!force && !this.presenting && key === this.lastPresentedKey && followPage === this.lastFollowPage) {
-      return;
+      return this.lastResult;
     }
 
     if (this.presenting) {
       this.pending = { cue, followPage, force: force || (this.pending?.force ?? false) };
-      return;
+      return this.lastResult;
     }
 
     this.presenting = true;
     try {
-      await this.applyCue(cue, followPage);
+      let outcome = await this.applyCue(cue, followPage);
       while (this.pending && this.running) {
         const next = this.pending;
         this.pending = null;
-        await this.applyCue(next.cue, next.followPage);
+        outcome = await this.applyCue(next.cue, next.followPage);
       }
+      return outcome;
     } finally {
       this.presenting = false;
     }
@@ -163,15 +167,16 @@ export class EpubReadAlongSync {
     return sectionCues[Math.min(lo, sectionCues.length - 1)] ?? null;
   }
 
-  private async applyCue(cue: SyncMapCueDto | null, followPage: boolean): Promise<void> {
-    if (!this.running) return;
+  private async applyCue(cue: SyncMapCueDto | null, followPage: boolean): Promise<ReadAlongPresentResult> {
+    if (!this.running) return 'cleared';
 
     this.lastFollowPage = followPage;
 
     if (!cue) {
       this.lastPresentedKey = null;
+      this.lastResult = 'cleared';
       this.host.clearMark();
-      return;
+      return 'cleared';
     }
 
     const key = syncCueKey(cue);
@@ -187,24 +192,27 @@ export class EpubReadAlongSync {
     if (!content) {
       if (!followPage) {
         this.lastPresentedKey = key;
+        this.lastResult = 'cleared';
         this.host.clearMark();
-        return;
+        return 'cleared';
       }
 
       const turned = resolvedHref
         ? await this.host.displayHref(resolvedHref)
         : await this.host.displaySection(cue.spineIndex);
 
-      if (!this.running) return;
+      if (!this.running) return 'cleared';
       if (!turned) {
         this.lastPresentedKey = null;
-        return;
+        this.lastResult = 'failed';
+        return 'failed';
       }
 
       content = this.findRenderedSection(cue.spineIndex, resolvedHref ?? cue.resourceHref);
       if (!content) {
         this.lastPresentedKey = null;
-        return;
+        this.lastResult = 'failed';
+        return 'failed';
       }
     }
 
@@ -214,24 +222,35 @@ export class EpubReadAlongSync {
       const cfi = range ? content.cfiFromRange(range) : null;
 
       if (!range || typeof cfi !== 'string' || cfi.length === 0) {
-        this.lastPresentedKey = key;
+        this.lastPresentedKey = null;
+        this.lastResult = 'failed';
         this.host.clearMark();
-        return;
+        return 'failed';
       }
 
-      if (
-        followPage &&
-        !isOutOfFlow(range) &&
-        this.host.isRangeVisible(startOf(range), content) === false
-      ) {
+      let visible = isOutOfFlow(range) ? true : this.host.isRangeVisible(startOf(range), content);
+      if (followPage && visible === false) {
         await this.host.displayCfi(cfi);
-        if (!this.running) return;
+        if (!this.running) return 'cleared';
+        visible = this.host.isRangeVisible(startOf(range), content) ?? true;
+      }
+
+      if (this.pending) {
+        // Newer cue queued while turning page; skip painting stale mark.
+        return this.lastResult;
       }
 
       this.host.showMark(cfi);
       this.lastPresentedKey = key;
+      const outcome: ReadAlongPresentResult =
+        visible === true ? 'presented-visible' : 'presented-off-screen';
+      this.lastResult = outcome;
+      return outcome;
     } catch (error) {
       console.warn('Could not highlight read-along sentence:', error);
+      this.lastPresentedKey = null;
+      this.lastResult = 'failed';
+      return 'failed';
     }
   }
 

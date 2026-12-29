@@ -250,6 +250,39 @@ export function rangeAtNormalizedElementOffset(
   return null;
 }
 
+interface NormalizedBlockEntry {
+  block: Element;
+  start: number;
+  end: number;
+  length: number;
+}
+
+const normalizedBlockCache = new WeakMap<
+  Document,
+  { bodyLen: number; entries: NormalizedBlockEntry[] }
+>();
+
+function getNormalizedBlockEntries(document: Document): NormalizedBlockEntry[] {
+  const bodyLen = document.body?.textContent?.length ?? 0;
+  const cached = normalizedBlockCache.get(document);
+  if (cached && cached.bodyLen === bodyLen) {
+    return cached.entries;
+  }
+
+  const entries: NormalizedBlockEntry[] = [];
+  let resourceOffset = 0;
+  for (const block of epubTextBlocks(document)) {
+    const normalized = normalizeEpubSourceText(block.textContent ?? '');
+    if (!normalized) continue;
+
+    const end = resourceOffset + normalized.length;
+    entries.push({ block, start: resourceOffset, end, length: normalized.length });
+    resourceOffset = end + 1;
+  }
+  normalizedBlockCache.set(document, { bodyLen, entries });
+  return entries;
+}
+
 /**
  * Resolve a normalized resource-wide text offset to a collapsed DOM Range.
  *
@@ -261,17 +294,20 @@ export function rangeAtNormalizedResourceOffset(
   document: Document,
   targetOffset: number,
 ): Range | null {
-  let resourceOffset = 0;
-  for (const block of epubTextBlocks(document)) {
-    const normalized = normalizeEpubSourceText(block.textContent ?? '');
-    if (!normalized) continue;
-
-    const end = resourceOffset + normalized.length;
-    if (targetOffset <= end) {
-      const local = Math.max(0, Math.min(normalized.length - 1, targetOffset - resourceOffset));
-      return rangeAtNormalizedElementOffset(document, block, local);
+  const entries = getNormalizedBlockEntries(document);
+  let lo = 0;
+  let hi = entries.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const entry = entries[mid];
+    if (targetOffset < entry.start) {
+      hi = mid - 1;
+    } else if (targetOffset > entry.end) {
+      lo = mid + 1;
+    } else {
+      const local = Math.max(0, Math.min(entry.length - 1, targetOffset - entry.start));
+      return rangeAtNormalizedElementOffset(document, entry.block, local);
     }
-    resourceOffset = end + 1;
   }
   return null;
 }
