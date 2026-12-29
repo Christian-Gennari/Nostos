@@ -25,6 +25,8 @@ export interface ReadingListEntry {
   linkedBookId?: string | null;
   /** Close library matches for an unowned entry; an offer, never a silent link. */
   suggestedBooks?: ReadingListSuggestedBook[] | null;
+  /** True when the owned library book's work is marked finished. */
+  ownedBookFinished?: boolean;
 }
 
 /** A close library match offered on an unowned reading-list entry. */

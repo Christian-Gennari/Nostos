@@ -341,7 +341,8 @@ public sealed class ReadingListService(NostosDbContext db, INoteService? notes =
                 : suggestions
                     .Select(s => new ReadingListSuggestedBookDto(
                         s.Id, s.Title, s.Author, s.CoverUrl, s.CoverVersion))
-                    .ToList());
+                    .ToList(),
+            match is { } m && m.IsFinished);
     }
 
     private readonly record struct EntryFields(
@@ -364,7 +365,8 @@ public sealed class ReadingListService(NostosDbContext db, INoteService? notes =
         string? Author,
         string? CoverUrl,
         string? CoverVersion,
-        DateTime CreatedAt);
+        DateTime CreatedAt,
+        bool IsFinished);
 
     /// <summary>
     /// Which library books an entry might already be. An explicit link wins;
@@ -393,14 +395,30 @@ public sealed class ReadingListService(NostosDbContext db, INoteService? notes =
                 .Select(b => new
                 {
                     b.Id,
+                    b.WorkId,
                     b.NormalizedIsbn,
                     b.Title,
                     b.Author,
                     b.FileDetails.CoverFileName,
                     b.FileDetails.CoverVersion,
                     b.CreatedAt,
+                    b.Progress.FinishedAt,
+                    b.Progress.ProgressPercent,
+                    b.Progress.LastLocation,
+                    b.Progress.LastReadAt,
                 })
                 .ToListAsync(ct);
+
+            var finishedWorks = new HashSet<Guid>();
+            foreach (var work in books.GroupBy(b => b.WorkId))
+            {
+                var editions = work
+                    .Select(b => new WorkReadingStatus.EditionProgress(
+                        b.FinishedAt, b.ProgressPercent, b.LastLocation, b.LastReadAt))
+                    .ToList();
+                if (WorkReadingStatus.Of(editions).Finished)
+                    finishedWorks.Add(work.Key);
+            }
 
             var index = new OwnedBookIndex();
             foreach (var book in books)
@@ -408,7 +426,8 @@ public sealed class ReadingListService(NostosDbContext db, INoteService? notes =
                 var coverUrl = book.CoverFileName is null ? null : $"/api/books/{book.Id}/cover";
                 var owned = new OwnedBook(
                     book.Id, book.Title, book.Author, coverUrl,
-                    coverUrl is null ? null : book.CoverVersion, book.CreatedAt);
+                    coverUrl is null ? null : book.CoverVersion, book.CreatedAt,
+                    finishedWorks.Contains(book.WorkId));
                 index._byId[owned.Id] = owned;
 
                 if (book.NormalizedIsbn is { } isbn)

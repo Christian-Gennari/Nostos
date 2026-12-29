@@ -801,4 +801,150 @@ describe('ReadingList', () => {
 
     expect(text()).toContain('Back again');
   });
+
+  it('does not show Finished or Check off for unowned or unfinished owned entries', async () => {
+    await create([
+      entry({ id: 'next-unowned', title: 'Unowned Next', nextPosition: 0 }),
+      entry({
+        id: 'next-owned',
+        title: 'Owned Unfinished Next',
+        nextPosition: 1,
+        ownedBookId: 'book-1',
+        ownedBookFinished: false,
+      }),
+      entry({ id: 'someday-unowned', title: 'Unowned Someday' }),
+      entry({
+        id: 'someday-owned',
+        title: 'Owned Unfinished Someday',
+        ownedBookId: 'book-2',
+      }),
+    ]);
+
+    expect(host().querySelectorAll('.entry-owned--finished').length).toBe(0);
+    expect(button(host(), 'Check off')).toBeUndefined();
+    expect(text()).not.toContain('Finished');
+  });
+
+  it('shows Finished and Check off beside ghost Open on finished Next up and Someday entries', async () => {
+    await create([
+      entry({
+        id: 'next-first',
+        title: 'The Brothers Karamazov',
+        nextPosition: 0,
+        ownedBookId: 'book-1',
+        ownedBookFinished: true,
+      }),
+      entry({
+        id: 'next-second',
+        title: 'The Glass Bead Game',
+        nextPosition: 1,
+        ownedBookId: 'book-2',
+        ownedBookFinished: true,
+      }),
+      entry({
+        id: 'someday-finished',
+        title: 'The Picture of Dorian Gray',
+        ownedBookId: 'book-3',
+        ownedBookFinished: true,
+      }),
+    ]);
+
+    const cards = Array.from(host().querySelectorAll('.shelf-card'));
+    expect(cards.length).toBe(2);
+
+    // First Next up card: primary Check off + ghost Open + Finished link.
+    const firstStatus = cards[0].querySelector('.entry-owned.entry-owned--finished a') as HTMLAnchorElement;
+    expect(firstStatus?.textContent?.trim()).toBe('Finished');
+    expect(firstStatus?.getAttribute('href')).toBe('/library/book-1');
+    const firstCheckOff = button(cards[0], 'Check off');
+    expect(firstCheckOff).toBeTruthy();
+    expect(firstCheckOff.classList.contains('nostos-button--primary')).toBe(true);
+    expect(firstCheckOff.getAttribute('aria-label')).toBe(
+      'Check off “The Brothers Karamazov” from your reading list',
+    );
+    const firstOpen = cards[0].querySelector('.shelf-card__foot a[appButton]') as HTMLAnchorElement;
+    expect(firstOpen?.textContent?.trim()).toBe('Open');
+    expect(firstOpen?.classList.contains('nostos-button--ghost')).toBe(true);
+    expect(firstOpen?.getAttribute('href')).toBe('/library/book-1');
+
+    // Second Next up card: secondary Check off + ghost Open.
+    const secondCheckOff = button(cards[1], 'Check off');
+    expect(secondCheckOff).toBeTruthy();
+    expect(secondCheckOff.classList.contains('nostos-button--secondary')).toBe(true);
+    const secondOpen = cards[1].querySelector('.shelf-card__foot a[appButton]') as HTMLAnchorElement;
+    expect(secondOpen?.classList.contains('nostos-button--ghost')).toBe(true);
+
+    // Someday row: secondary Check off + ghost Open + Finished link.
+    const row = host().querySelector('.someday-row')!;
+    const rowStatus = row.querySelector('.entry-owned.entry-owned--finished a') as HTMLAnchorElement;
+    expect(rowStatus?.textContent?.trim()).toBe('Finished');
+    expect(rowStatus?.getAttribute('href')).toBe('/library/book-3');
+    const rowCheckOff = button(row, 'Check off');
+    expect(rowCheckOff).toBeTruthy();
+    expect(rowCheckOff.classList.contains('nostos-button--secondary')).toBe(true);
+    expect(rowCheckOff.getAttribute('aria-label')).toBe(
+      'Check off “The Picture of Dorian Gray” from your reading list',
+    );
+    const rowOpen = row.querySelector('.entry-actions a[appButton]') as HTMLAnchorElement;
+    expect(rowOpen?.textContent?.trim()).toBe('Open');
+    expect(rowOpen?.classList.contains('nostos-button--ghost')).toBe(true);
+    expect(rowOpen?.getAttribute('href')).toBe('/library/book-3');
+  });
+
+  it('checks off a finished entry immediately without opening the confirm modal', async () => {
+    await create([
+      entry({
+        id: 'fin-1',
+        title: 'The Brothers Karamazov',
+        nextPosition: 0,
+        ownedBookId: 'book-1',
+        ownedBookFinished: true,
+      }),
+    ]);
+
+    const answer = new Subject<void>();
+    list.remove.mockReturnValueOnce(answer.asObservable());
+
+    const checkOffBtn = button(host().querySelector('.shelf-card')!, 'Check off');
+    checkOffBtn.click();
+    fixture.detectChanges();
+
+    expect(component.removeTarget()).toBeNull();
+    expect(list.remove).toHaveBeenCalledTimes(1);
+    expect(list.remove).toHaveBeenCalledWith('fin-1');
+    expect(checkOffBtn.disabled).toBe(true);
+
+    // A second click while in flight is ignored.
+    component.checkOff(list.entries()[0]);
+    expect(list.remove).toHaveBeenCalledTimes(1);
+
+    answer.next();
+    answer.complete();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(toast.success).toHaveBeenCalledWith('Checked off “The Brothers Karamazov”');
+    expect(component.isBusy(entry({ id: 'fin-1' }))).toBe(false);
+  });
+
+  it('shows an error toast when checking off a finished entry fails', async () => {
+    await create([
+      entry({
+        id: 'fin-err',
+        title: 'The Picture of Dorian Gray',
+        ownedBookId: 'book-3',
+        ownedBookFinished: true,
+      }),
+    ]);
+    list.remove.mockReturnValueOnce(throwError(() => new Error('network')));
+
+    button(host().querySelector('.someday-row')!, 'Check off').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(list.remove).toHaveBeenCalledWith('fin-err');
+    expect(component.removeTarget()).toBeNull();
+    expect(toast.error).toHaveBeenCalledWith('Could not remove the book');
+    expect(component.isBusy(list.entries()[0])).toBe(false);
+  });
 });

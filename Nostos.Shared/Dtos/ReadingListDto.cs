@@ -12,7 +12,8 @@ namespace Nostos.Shared.Dtos;
 /// <paramref name="OwnedCoverVersion"/>). <paramref name="LinkedBookId"/> is set
 /// only for an explicit link the user chose. <paramref name="SuggestedBooks"/>
 /// carries close library matches for an unowned entry; they are an offer, never
-/// a silent link.
+/// a silent link. <paramref name="OwnedBookFinished"/> is true when the owned
+/// library book's work is marked finished.
 /// </summary>
 public sealed record ReadingListEntryDto(
     Guid Id,
@@ -28,7 +29,8 @@ public sealed record ReadingListEntryDto(
     string? OwnedCoverUrl = null,
     string? OwnedCoverVersion = null,
     Guid? LinkedBookId = null,
-    IReadOnlyList<ReadingListSuggestedBookDto>? SuggestedBooks = null
+    IReadOnlyList<ReadingListSuggestedBookDto>? SuggestedBooks = null,
+    bool OwnedBookFinished = false
 );
 
 /// <summary>A close library match offered on an unowned entry.</summary>

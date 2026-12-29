@@ -63,23 +63,38 @@ internal static class WorkReadingStatus
     public static IQueryable<BookModel> WhereNotStarted(IQueryable<BookModel> books, NostosDbContext db) =>
         books.Where(IsNotStarted(db));
 
+    /// <summary>Minimal per-edition progress fields needed to derive a work's reading status.</summary>
+    public readonly record struct EditionProgress(
+        DateTime? FinishedAt,
+        int ProgressPercent,
+        string? LastLocation,
+        DateTime? LastReadAt);
+
     /// <summary>The same rule in memory, for the editions of one work.</summary>
-    public static (bool Finished, bool Reading, bool NotStarted) Of(IReadOnlyCollection<BookModel> editions)
+    public static (bool Finished, bool Reading, bool NotStarted) Of(IReadOnlyCollection<BookModel> editions) =>
+        Of(editions.Select(e => new EditionProgress(
+            e.Progress.FinishedAt,
+            e.Progress.ProgressPercent,
+            e.Progress.LastLocation,
+            e.Progress.LastReadAt)).ToList());
+
+    /// <summary>The same rule in memory, from projected edition progress values.</summary>
+    public static (bool Finished, bool Reading, bool NotStarted) Of(IReadOnlyCollection<EditionProgress> editions)
     {
-        var anyFinished = editions.Any(e => e.Progress.FinishedAt != null);
+        var anyFinished = editions.Any(e => e.FinishedAt != null);
         var latestFinish = editions
-            .Where(e => e.Progress.FinishedAt != null)
-            .Select(e => e.Progress.FinishedAt!.Value)
+            .Where(e => e.FinishedAt != null)
+            .Select(e => e.FinishedAt!.Value)
             .DefaultIfEmpty()
             .Max();
 
         var reading = editions.Any(e =>
-            e.Progress.FinishedAt == null
-            && (e.Progress.ProgressPercent > 0 || e.Progress.LastLocation != null)
+            e.FinishedAt == null
+            && (e.ProgressPercent > 0 || e.LastLocation != null)
             && (!anyFinished
-                || (e.Progress.LastReadAt is { } read && read > latestFinish)));
+                || (e.LastReadAt is { } read && read > latestFinish)));
         var notStarted = !editions.Any(e =>
-            e.Progress.ProgressPercent > 0 || e.Progress.LastLocation != null || e.Progress.FinishedAt != null);
+            e.ProgressPercent > 0 || e.LastLocation != null || e.FinishedAt != null);
         return (anyFinished && !reading, reading, notStarted);
     }
 }

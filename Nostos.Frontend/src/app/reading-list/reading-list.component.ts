@@ -454,6 +454,15 @@ export class ReadingList implements OnInit {
 
   // ---------------------------------------------------------------- remove
 
+  checkOff(entry: ReadingListEntry): void {
+    if (this.isBusy(entry)) return;
+
+    this.track(entry.id, this.list.remove(entry.id)).subscribe({
+      next: () => this.toast.success(`Checked off “${entry.title}”`),
+      error: () => this.toast.error('Could not remove the book'),
+    });
+  }
+
   confirmRemove(): void {
     const entry = this.removeTarget();
     if (!entry || this.removing()) return;
