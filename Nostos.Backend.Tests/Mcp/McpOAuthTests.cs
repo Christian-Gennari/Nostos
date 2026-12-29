@@ -516,6 +516,10 @@ public sealed class McpOAuthTests : IAsyncLifetime
     [InlineData("GET", "/openapi/v1.json")]
     [InlineData("GET", "/mcp/../api/books")]
     [InlineData("GET", "/mcpx")]
+    [InlineData("GET", "/mcp/files")]
+    [InlineData("GET", "/mcp/files/")]
+    [InlineData("GET", "/mcp/files/abc/more")]
+    [InlineData("GET", "/mcp/other")]
     [InlineData("GET", "/oauth/other")]
     [InlineData("GET", "/.well-known/openid-configuration")]
     public async Task Everything_outside_the_allowlist_is_404_on_the_public_host(string method, string path)
@@ -551,6 +555,11 @@ public sealed class McpOAuthTests : IAsyncLifetime
         (await _public.GetAsync("/oauth/authorize/status?request=nope")).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await TokenAsync(new() { ["grant_type"] = "refresh_token", ["refresh_token"] = "x" })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await ListToolsRawAsync(_public, null)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        // An announced book file: the endpoint itself answers, not the allowlist.
+        var file = await _public.PutAsync("/mcp/files/unknown", new ByteArrayContent([1]));
+        file.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await file.Content.ReadAsStringAsync()).Should().Contain("send_book_file");
     }
 
     [Fact]

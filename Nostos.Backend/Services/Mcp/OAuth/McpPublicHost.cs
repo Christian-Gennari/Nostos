@@ -6,7 +6,8 @@ namespace Nostos.Backend.Services.Mcp.OAuth;
 /// <summary>
 /// The public-host allowlist (issue #1470), the backstop behind the tunnel's
 /// own path rules: a request that came in through the public address answers
-/// only on <c>/mcp</c>, the OAuth endpoints and their <c>/.well-known</c>
+/// only on <c>/mcp</c>, <c>/mcp/files/{id}</c> (an announced book file, which
+/// carries its own key), the OAuth endpoints and their <c>/.well-known</c>
 /// metadata. The app, <c>/api</c>, <c>/opds</c>, the health checks and the
 /// owner's approve routes answer 404 there, whatever the tunnel forwards.
 ///
@@ -49,7 +50,7 @@ public static class McpPublicHost
     public static bool IsAllowedPublicPath(PathString path)
     {
         if (path.StartsWithSegments(NostosMcp.Path, StringComparison.Ordinal, out var rest)
-            && (!rest.HasValue || rest.Value == "/"))
+            && (!rest.HasValue || rest.Value == "/" || IsFileTransfer(rest.Value!)))
             return true;
         var value = path.Value ?? string.Empty;
         foreach (var allowed in AllowedExact)
@@ -60,6 +61,12 @@ public static class McpPublicHost
 
         return false;
     }
+
+    /// <summary><c>/files/{id}</c> below <c>/mcp</c>, and nothing deeper.</summary>
+    private static bool IsFileTransfer(string rest) =>
+        rest.StartsWith("/files/", StringComparison.Ordinal)
+        && rest.Length > "/files/".Length
+        && rest.IndexOf('/', "/files/".Length) < 0;
 
     /// <summary>Answers 404 for everything outside the allowlist on the public host.</summary>
     public static IApplicationBuilder UseMcpPublicHostAllowlist(this IApplicationBuilder app)

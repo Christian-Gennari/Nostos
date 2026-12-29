@@ -17,7 +17,7 @@ namespace Nostos.Backend.Integrations.Mcp;
 /// tools that change something (<c>save_note</c>, <c>save_passage</c>,
 /// <c>update_note</c>, <c>update_passage</c>, <c>delete_note</c>,
 /// <c>delete_passage</c>, <c>create_draft</c>, <c>add_to_reading_list</c>,
-/// <c>add_book</c>, <c>update_book</c>, <c>upload_book_file</c>,
+/// <c>add_book</c>, <c>update_book</c>, <c>send_book_file</c>, <c>upload_book_file</c>,
 /// <c>set_topic_kinds</c>, <c>create_topic_kind</c>).
 /// Scopes match ordinally. A caller with no scope
 /// claim at all counts as read-only.
