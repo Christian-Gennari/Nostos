@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Nostos.Backend.Data.Models;
 using Nostos.Product.BookText;
 
@@ -69,7 +70,23 @@ public sealed record SyncMapDocument(
     double TotalAudioSeconds,
     double CoverageRatio,
     IReadOnlyList<SyncMapCue> Cues,
-    IReadOnlyList<SyncMapGap> Gaps);
+    IReadOnlyList<SyncMapGap> Gaps,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    SyncMapResumeState? Resume = null);
+
+/// <summary>
+/// The transcript behind a partial map, stored with it so an interrupted run
+/// (provider rate limit, deploy, restart) continues where it stopped instead of
+/// paying for the whole audiobook again. Host-internal: it is dropped from the
+/// finished map and never served to a client.
+/// </summary>
+/// <param name="ChunkSeconds">Chunk length the indexes refer to.</param>
+/// <param name="CompletedChunks">Indexes of the chunks already transcribed.</param>
+/// <param name="Tokens">Space-separated <c>value startMs endMs</c> triples.</param>
+public sealed record SyncMapResumeState(
+    double ChunkSeconds,
+    IReadOnlyList<int> CompletedChunks,
+    string Tokens);
 
 /// <summary>
 /// Incremental progress emitted by an <see cref="ISyncMapGenerator"/>.
@@ -91,7 +108,8 @@ public sealed record SyncMapGenerationContext(
     double TotalAudioSeconds,
     double? PriorityAudioSeconds,
     int? PrioritySpineIndex,
-    Func<CancellationToken, Task<double?>>? GetCurrentPriorityAudioSeconds = null);
+    Func<CancellationToken, Task<double?>>? GetCurrentPriorityAudioSeconds = null,
+    SyncMapResumeState? Resume = null);
 
 /// <summary>
 /// Pluggable dense sync-map generator boundary.

@@ -915,6 +915,90 @@ public sealed class BookSyncServiceTests
             Task.FromResult(snapshot);
     }
 
+    [Fact]
+    public async Task BookSyncService_failed_run_keeps_serving_its_partial_map_and_the_next_run_resumes_it()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new NostosDbContext(
+            new DbContextOptionsBuilder<NostosDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+
+        var work = new WorkModel { Title = "Emma", NormalizedTitle = "emma", NormalizedAuthor = "austen" };
+        var epub = new EBookModel { WorkId = work.Id, Title = "Emma", Author = "Jane Austen" };
+        epub.FileDetails.FileName = "emma.epub";
+        epub.FileDetails.HasFile = true;
+        var audio = new AudioBookModel { WorkId = work.Id, Title = "Emma", Author = "Jane Austen", Duration = "0:20:00" };
+        audio.FileDetails.FileName = "emma.m4b";
+        audio.FileDetails.HasFile = true;
+        db.Works.Add(work);
+        db.Books.AddRange(epub, audio);
+        await db.SaveChangesAsync();
+
+        var textInfo = new StoredAssetInfo("emma.epub", "application/epub+zip", 1024, "etag-emma", DateTimeOffset.UtcNow);
+        var doc = new BookTextExtractedDocument(BookTextSourceFormat.Epub, []);
+        var resume = new SyncMapResumeState(300, [0], "emma 0 500");
+        var generator = new InterruptedSyncMapGenerator(resume);
+        var service = new BookSyncService(
+            db,
+            new FakeAssetStorage(textInfo),
+            [new EpubBookTextExtractor()],
+            new FakeDocProvider(new AlignmentDocumentSnapshot(doc, AlignmentRevisions.Text(epub.Id, textInfo)!)),
+            new FakeAudioRevisionProvider("audio-rev"),
+            generator,
+            new InMemorySyncArtifactStorage(),
+            new BookSyncWorkSignal(),
+            NullLogger<BookSyncService>.Instance);
+
+        generator.AfterHeartbeat = async () =>
+        {
+            (await service.GetStatusAsync(epub, audio)).Status
+                .Should().Be("Partial", "progress without a new map must not hide the published one");
+        };
+
+        await service.PrepareAsync(epub, audio, new PrepareBookSyncRequest());
+        await service.ProcessNextQueuedAsync(TimeSpan.FromMinutes(15));
+
+        var failed = await service.GetStatusAsync(epub, audio);
+        failed.Status.Should().Be("Failed");
+        failed.ErrorCode.Should().Be(SttErrorCodes.RateLimited);
+        var map = await service.GetMapAsync(epub, audio);
+        map!.Document.Cues.Should().HaveCount(1);
+        map.Document.Resume.Should().BeNull("the transcript stays on the server");
+
+        await service.PrepareAsync(epub, audio, new PrepareBookSyncRequest(Force: true));
+        await service.ProcessNextQueuedAsync(TimeSpan.FromMinutes(15));
+        generator.Resumes.Should().HaveCount(2);
+        generator.Resumes[0].Should().BeNull();
+        generator.Resumes[1].Should().BeEquivalentTo(resume);
+    }
+
+    /// <summary>Publishes one partial map, reports without a map, then hits the rate limit.</summary>
+    private sealed class InterruptedSyncMapGenerator(SyncMapResumeState resume) : ISyncMapGenerator
+    {
+        public List<SyncMapResumeState?> Resumes { get; } = [];
+        public Func<Task>? AfterHeartbeat { get; set; }
+        public string GeneratorVersion => SyncMapSchema.CurrentGeneratorVersion;
+        public Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(true);
+
+        public async Task GenerateAsync(
+            SyncMapGenerationContext context,
+            Func<SyncMapProgressUpdate, CancellationToken, Task> onProgress,
+            CancellationToken ct = default)
+        {
+            Resumes.Add(context.Resume);
+            await onProgress(new SyncMapProgressUpdate(1, 4, new SyncMapDocument(
+                SyncMapSchema.CurrentVersion, context.TextBook.Id, context.AudioBook.Id,
+                context.TextRevision, context.AudioRevision, GeneratorVersion,
+                IsPartial: true, context.TotalAudioSeconds, 0.9,
+                Cues: [new SyncMapCue(1000, 4000, 0, "ch1.xhtml", 0, 16, 0, 16, 0.95)],
+                Gaps: [], Resume: resume)), ct);
+            await onProgress(new SyncMapProgressUpdate(1, 4, null), ct);
+            if (AfterHeartbeat is not null) await AfterHeartbeat();
+            throw SttException.RateLimited();
+        }
+    }
+
     private sealed class InMemorySyncArtifactStorage : IBookSyncArtifactStorage
     {
         private readonly Dictionary<(Guid, Guid), SyncMapDocument> _store = [];

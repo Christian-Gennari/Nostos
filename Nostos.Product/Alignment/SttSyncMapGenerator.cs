@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using Microsoft.Extensions.Logging;
 using Nostos.Backend.Services.Ai;
 using Nostos.Product.BookText;
@@ -16,12 +18,45 @@ public sealed class SttSyncMapGenerator(
     ISyncAudioChunkCutter chunkCutter,
     IAlignmentTranscriber transcriber,
     IAiUsageAccountingService usage,
-    ILogger<SttSyncMapGenerator> logger) : ISyncMapGenerator
+    ILogger<SttSyncMapGenerator> logger,
+    TimeProvider? clock = null) : ISyncMapGenerator
 {
     public const double DefaultChunkSeconds = 300;
     public const double DefaultOverlapSeconds = 5;
     public const int MaxConcurrentChunks = 3;
     private const int PartialPublishInterval = 4;
+
+    /// <summary>
+    /// Waits between tries while the transcriber is rate limiting. Hourly audio
+    /// quotas are the usual cause, so the run waits for the window to move
+    /// instead of failing a multi-hour job over one refused chunk.
+    /// </summary>
+    internal static readonly TimeSpan[] RateLimitWaits =
+    [
+        TimeSpan.FromSeconds(30),
+        TimeSpan.FromMinutes(1),
+        TimeSpan.FromMinutes(2),
+        TimeSpan.FromMinutes(5),
+    ];
+
+    /// <summary>Longest wait without one transcribed chunk before the run gives up.</summary>
+    internal static readonly TimeSpan MaxWaitWithoutProgress = TimeSpan.FromMinutes(70);
+
+    /// <summary>
+    /// A waiting run reports progress this often. It must stay well below the
+    /// hosts' stale-job age, or another worker would claim the job.
+    /// </summary>
+    internal static readonly TimeSpan HeartbeatInterval = TimeSpan.FromMinutes(1);
+
+    /// <summary>Waits before another try after a provider timeout or outage.</summary>
+    internal static readonly TimeSpan[] OutageWaits =
+    [
+        TimeSpan.FromSeconds(5),
+        TimeSpan.FromSeconds(20),
+        TimeSpan.FromSeconds(60),
+    ];
+
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
     public string GeneratorVersion => SyncMapSchema.CurrentGeneratorVersion;
 
@@ -90,16 +125,50 @@ public sealed class SttSyncMapGenerator(
         var allChunks = BuildChunkPlan(context.TotalAudioSeconds, priorityAudioSeconds: null);
         var totalChunks = allChunks.Count;
 
-        // Publish initial chunk count right away.
-        await onProgress(new SyncMapProgressUpdate(0, totalChunks, null), ct);
+        var tokens = new List<TimedTranscriptToken>();
+        var completedChunks = new SortedSet<int>();
+        if (TryRestore(context.Resume, totalChunks, out var restoredChunks, out var restoredTokens))
+        {
+            completedChunks.UnionWith(restoredChunks);
+            tokens.AddRange(restoredTokens);
+        }
 
-        if (totalChunks == 0)
+        var transcribedSeconds = completedChunks.Sum(
+            index => allChunks[index].OwnedEnd - allChunks[index].OwnedStart);
+        var scheduled = new HashSet<int>(completedChunks);
+        var lastProgressAt = _clock.GetTimestamp();
+        var cooldownUntil = DateTimeOffset.MinValue;
+        var rateLimitStreak = 0;
+
+        SyncMapDocument BuildSnapshot(bool isFinal) =>
+            SyncMapAligner.Align(
+                textBookId: context.TextBook.Id,
+                audioBookId: context.AudioBook.Id,
+                textRevision: context.TextRevision,
+                audioRevision: context.AudioRevision,
+                generatorVersion: GeneratorVersion,
+                totalAudioSeconds: context.TotalAudioSeconds,
+                isPartial: !isFinal,
+                sentences: sentences,
+                transcriptTokens: tokens,
+                transcribedAudioSeconds: isFinal ? context.TotalAudioSeconds : transcribedSeconds)
+            with
+            {
+                Resume = isFinal ? null : Capture(completedChunks, tokens),
+            };
+
+        // Publish the chunk count right away, together with the map an earlier
+        // interrupted run already earned.
+        await onProgress(
+            new SyncMapProgressUpdate(
+                completedChunks.Count,
+                totalChunks,
+                completedChunks.Count > 0 ? BuildSnapshot(completedChunks.Count == totalChunks) : null),
+            ct);
+
+        if (completedChunks.Count == totalChunks)
             return;
 
-        var transcribed = new List<SyncTranscriptChunk>(totalChunks);
-        var transcribedSeconds = 0d;
-        var completedCount = 0;
-        var scheduled = new HashSet<int>();
         using var publishGate = new SemaphoreSlim(1, 1);
         var stateGate = new object();
 
@@ -144,18 +213,25 @@ public sealed class SttSyncMapGenerator(
 
                 lock (stateGate)
                 {
-                    transcribed.Add(new SyncTranscriptChunk(
-                        ChunkStartSeconds: chunk.ExtractStart,
-                        ChunkDurationSeconds: clipDurationSeconds > 0
-                            ? clipDurationSeconds
-                            : chunk.ExtractDuration,
-                        OwnedStartSeconds: chunk.OwnedStart,
-                        OwnedEndSeconds: chunk.OwnedEnd,
-                        Transcript: transcript));
+                    var chunkTokens = SyncMapAligner.ExtractTimedTokens(
+                    [
+                        new SyncTranscriptChunk(
+                            ChunkStartSeconds: chunk.ExtractStart,
+                            ChunkDurationSeconds: clipDurationSeconds > 0
+                                ? clipDurationSeconds
+                                : chunk.ExtractDuration,
+                            OwnedStartSeconds: chunk.OwnedStart,
+                            OwnedEndSeconds: chunk.OwnedEnd,
+                            Transcript: transcript),
+                    ]);
+                    InsertInOrder(tokens, chunkTokens);
 
                     transcribedSeconds += Math.Max(0, chunk.OwnedEnd - chunk.OwnedStart);
+                    completedChunks.Add(chunk.Index);
+                    lastProgressAt = _clock.GetTimestamp();
+                    rateLimitStreak = 0;
 
-                    completed = ++completedCount;
+                    completed = completedChunks.Count;
                     var isFinal = completed == totalChunks;
 
                     // Publish an early partial map right after the first priority
@@ -167,20 +243,7 @@ public sealed class SttSyncMapGenerator(
                         || (completed % PartialPublishInterval == 0);
 
                     if (shouldPublishSnapshot)
-                    {
-                        var tokens = SyncMapAligner.ExtractTimedTokens(transcribed);
-                        snapshot = SyncMapAligner.Align(
-                            textBookId: context.TextBook.Id,
-                            audioBookId: context.AudioBook.Id,
-                            textRevision: context.TextRevision,
-                            audioRevision: context.AudioRevision,
-                            generatorVersion: GeneratorVersion,
-                            totalAudioSeconds: context.TotalAudioSeconds,
-                            isPartial: !isFinal,
-                            sentences: sentences,
-                            transcriptTokens: tokens,
-                            transcribedAudioSeconds: isFinal ? context.TotalAudioSeconds : transcribedSeconds);
-                    }
+                        snapshot = BuildSnapshot(isFinal);
                 }
 
                 await onProgress(new SyncMapProgressUpdate(completed, totalChunks, snapshot), token);
@@ -188,6 +251,97 @@ public sealed class SttSyncMapGenerator(
             finally
             {
                 publishGate.Release();
+            }
+        }
+
+        // Keeps the job alive while it waits, and saves the chunks finished since
+        // the last published map, so an interruption during the wait loses nothing.
+        async Task HeartbeatAsync(bool publish, CancellationToken token)
+        {
+            await publishGate.WaitAsync(token);
+            try
+            {
+                SyncMapDocument? snapshot;
+                int completed;
+                lock (stateGate)
+                {
+                    completed = completedChunks.Count;
+                    snapshot = publish && completed > 0 ? BuildSnapshot(isFinal: false) : null;
+                }
+
+                await onProgress(new SyncMapProgressUpdate(completed, totalChunks, snapshot), token);
+            }
+            finally
+            {
+                publishGate.Release();
+            }
+        }
+
+        async Task WaitForCooldownAsync(CancellationToken token)
+        {
+            while (true)
+            {
+                TimeSpan left;
+                lock (stateGate)
+                    left = cooldownUntil - _clock.GetUtcNow();
+                if (left <= TimeSpan.Zero)
+                    return;
+
+                await Task.Delay(left < HeartbeatInterval ? left : HeartbeatInterval, _clock, token);
+                await HeartbeatAsync(publish: false, token);
+            }
+        }
+
+        // One refused chunk pauses every chunk: they all draw on the same quota.
+        bool TryStartCooldown(TimeSpan? retryAfter)
+        {
+            lock (stateGate)
+            {
+                if (_clock.GetElapsedTime(lastProgressAt) >= MaxWaitWithoutProgress)
+                    return false;
+
+                var now = _clock.GetUtcNow();
+                if (cooldownUntil > now)
+                    return true;
+
+                var wait = RateLimitWaits[Math.Min(rateLimitStreak, RateLimitWaits.Length - 1)];
+                rateLimitStreak++;
+                if (retryAfter is { } asked && asked > wait)
+                    wait = asked < MaxWaitWithoutProgress ? asked : MaxWaitWithoutProgress;
+                cooldownUntil = now + wait;
+                return true;
+            }
+        }
+
+        async Task<SttResult> TranscribePatientlyAsync(AudioClip clip, CancellationToken token)
+        {
+            var bytes = await ReadAllAsync(clip.Audio, token);
+            var outages = 0;
+            while (true)
+            {
+                await WaitForCooldownAsync(token);
+                try
+                {
+                    using var attempt = new MemoryStream(bytes, writable: false);
+                    return await TranscribeChunkWithUsageAsync(
+                        attempt, clip.DurationSeconds, languageHint, publishGate, token);
+                }
+                catch (SttException ex) when (
+                    ex.Code == SttErrorCodes.RateLimited && TryStartCooldown(ex.RetryAfter))
+                {
+                    logger.LogInformation("Sync map transcription is rate limited; the run waits and continues.");
+                    await HeartbeatAsync(publish: true, token);
+                }
+                catch (SttException ex) when (
+                    ex.Code is SttErrorCodes.Timeout or SttErrorCodes.Provider
+                    && outages < OutageWaits.Length)
+                {
+                    logger.LogInformation(
+                        "Sync map transcription failed with {ErrorCode}; trying again.",
+                        ex.Code);
+                    await Task.Delay(OutageWaits[outages++], _clock, token);
+                    await HeartbeatAsync(publish: false, token);
+                }
             }
         }
 
@@ -201,7 +355,7 @@ public sealed class SttSyncMapGenerator(
                 chunk.ExtractDuration,
                 token);
 
-            var transcript = await TranscribeChunkWithUsageAsync(clip, languageHint, publishGate, token);
+            var transcript = await TranscribePatientlyAsync(clip, token);
             await RecordCompletedAsync(
                 chunk,
                 clip.DurationSeconds > 0 ? clip.DurationSeconds : chunk.ExtractDuration,
@@ -420,8 +574,87 @@ public sealed class SttSyncMapGenerator(
         }
     }
 
+    private static async Task<byte[]> ReadAllAsync(Stream audio, CancellationToken ct)
+    {
+        using var copy = new MemoryStream(audio.CanSeek ? (int)(audio.Length - audio.Position) : 0);
+        await audio.CopyToAsync(copy, ct);
+        return copy.Length == copy.Capacity ? copy.GetBuffer() : copy.ToArray();
+    }
+
+    private static void InsertInOrder(
+        List<TimedTranscriptToken> tokens,
+        IReadOnlyList<TimedTranscriptToken> added)
+    {
+        if (added.Count == 0)
+            return;
+
+        // Chunks own disjoint spans, but a word may start just before its span.
+        tokens.AddRange(added);
+        tokens.Sort((a, b) =>
+        {
+            var cmp = a.StartMs.CompareTo(b.StartMs);
+            return cmp != 0 ? cmp : a.EndMs.CompareTo(b.EndMs);
+        });
+    }
+
+    internal static SyncMapResumeState Capture(
+        IReadOnlyCollection<int> completedChunks,
+        IReadOnlyList<TimedTranscriptToken> tokens)
+    {
+        var encoded = new StringBuilder(tokens.Count * 20);
+        foreach (var token in tokens)
+        {
+            if (encoded.Length > 0)
+                encoded.Append(' ');
+            encoded.Append(token.Value).Append(' ')
+                .Append(token.StartMs.ToString(CultureInfo.InvariantCulture)).Append(' ')
+                .Append(token.EndMs.ToString(CultureInfo.InvariantCulture));
+        }
+
+        return new SyncMapResumeState(DefaultChunkSeconds, completedChunks.ToArray(), encoded.ToString());
+    }
+
+    /// <summary>Reads a stored resume state; anything unexpected starts over.</summary>
+    internal static bool TryRestore(
+        SyncMapResumeState? state,
+        int totalChunks,
+        out IReadOnlyList<int> completedChunks,
+        out IReadOnlyList<TimedTranscriptToken> tokens)
+    {
+        completedChunks = [];
+        tokens = [];
+        if (state is null ||
+            state.ChunkSeconds != DefaultChunkSeconds ||
+            state.CompletedChunks is not { Count: > 0 } ||
+            state.CompletedChunks.Any(index => index < 0 || index >= totalChunks))
+        {
+            return false;
+        }
+
+        var parts = (state.Tokens ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length % 3 != 0)
+            return false;
+
+        var restored = new List<TimedTranscriptToken>(parts.Length / 3);
+        for (var i = 0; i < parts.Length; i += 3)
+        {
+            if (!long.TryParse(parts[i + 1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var start) ||
+                !long.TryParse(parts[i + 2], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var end))
+            {
+                return false;
+            }
+
+            restored.Add(new TimedTranscriptToken(parts[i], start, end));
+        }
+
+        completedChunks = state.CompletedChunks.Distinct().ToArray();
+        tokens = restored;
+        return true;
+    }
+
     private async Task<SttResult> TranscribeChunkWithUsageAsync(
-        AudioClip clip,
+        Stream audio,
+        double clipSeconds,
         string? languageHint,
         SemaphoreSlim usageGate,
         CancellationToken ct)
@@ -444,7 +677,7 @@ public sealed class SttSyncMapGenerator(
         {
             ct.ThrowIfCancellationRequested();
             result = await transcriber.TranscribeWithTimestampsAsync(
-                clip.Audio,
+                audio,
                 "sync-chunk.wav",
                 "audio/wav",
                 languageHint,
@@ -467,7 +700,7 @@ public sealed class SttSyncMapGenerator(
                     new TranscriptionUsage(
                         1,
                         resultCategory == "Completed"
-                            ? (result?.DurationSeconds ?? clip.DurationSeconds)
+                            ? (result?.DurationSeconds ?? clipSeconds)
                             : null,
                         resultCategory),
                     CancellationToken.None);

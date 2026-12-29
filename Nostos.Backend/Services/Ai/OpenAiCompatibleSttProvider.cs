@@ -201,7 +201,7 @@ public sealed class OpenAiCompatibleSttProvider(
 
             if (response.StatusCode == HttpStatusCode.TooManyRequests)
             {
-                throw SttException.RateLimited();
+                throw SttException.RateLimited(SttException.ReadRetryAfter(response));
             }
 
             if (response.StatusCode == HttpStatusCode.RequestEntityTooLarge)

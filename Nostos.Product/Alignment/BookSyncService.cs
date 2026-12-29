@@ -220,8 +220,9 @@ public sealed class BookSyncService(
                 s => s.TextBookId == textBook.Id && s.AudioBookId == audioBook.Id,
                 ct);
 
+        // A failed run keeps the part it finished: that text still follows the audio.
         if (row is null ||
-            row.Status is not (BookSyncStatus.Partial or BookSyncStatus.Ready) ||
+            row.Status is not (BookSyncStatus.Partial or BookSyncStatus.Ready or BookSyncStatus.Failed) ||
             string.IsNullOrWhiteSpace(row.ArtifactETag))
         {
             return null;
@@ -241,7 +242,7 @@ public sealed class BookSyncService(
             return null;
         }
 
-        return new BookSyncMapResult(document, row.ArtifactETag);
+        return new BookSyncMapResult(document with { Resume = null }, row.ArtifactETag);
     }
 
     public async Task DeleteAsync(
@@ -319,7 +320,8 @@ public sealed class BookSyncService(
                 ct);
 
         if (row is null ||
-            row.Status is not (BookSyncStatus.Partial or BookSyncStatus.Ready) ||
+            row.Status is not (BookSyncStatus.Partial or BookSyncStatus.Ready or BookSyncStatus.Failed) ||
+            string.IsNullOrWhiteSpace(row.ArtifactETag) ||
             !string.Equals(row.TextRevision, textRevision, StringComparison.Ordinal) ||
             !string.Equals(row.AudioRevision, audioRevision, StringComparison.Ordinal))
         {
@@ -440,6 +442,15 @@ public sealed class BookSyncService(
                 return;
             }
 
+            // Continue an interrupted run of the same two files.
+            var previous = await artifactStorage.ReadAsync(textBook.Id, audioBook.Id, ct);
+            var resume = previous is { IsPartial: true } &&
+                string.Equals(previous.TextRevision, textRev, StringComparison.Ordinal) &&
+                string.Equals(previous.AudioRevision, audioRev, StringComparison.Ordinal) &&
+                string.Equals(previous.GeneratorVersion, generator.GeneratorVersion, StringComparison.Ordinal)
+                    ? previous.Resume
+                    : null;
+
             var context = new SyncMapGenerationContext(
                 TextBook: textBook,
                 AudioBook: audioBook,
@@ -485,7 +496,8 @@ public sealed class BookSyncService(
                     }
 
                     return null;
-                });
+                },
+                Resume: resume);
 
             await generator.GenerateAsync(
                 context,
@@ -539,6 +551,9 @@ public sealed class BookSyncService(
                 completedAt = DateTime.UtcNow;
         }
 
+        // Progress without a new map must not hide the partial map already
+        // published: readers only load a map while the row is Partial or Ready.
+        var hasSnapshot = update.Snapshot is not null;
         var now = DateTime.UtcNow;
         var updated = await db.BookSyncAlignments
             .Where(s => s.Id == jobId && s.Attempts == expectedAttempt)
@@ -549,7 +564,11 @@ public sealed class BookSyncService(
                     .SetProperty(s => s.GeneratorVersion, generator.GeneratorVersion)
                     .SetProperty(s => s.TotalChunks, update.TotalChunks)
                     .SetProperty(s => s.CompletedChunks, update.CompletedChunks)
-                    .SetProperty(s => s.Status, nextStatus)
+                    .SetProperty(
+                        s => s.Status,
+                        s => !hasSnapshot && s.Status == BookSyncStatus.Partial
+                            ? BookSyncStatus.Partial
+                            : nextStatus)
                     .SetProperty(s => s.CueCount, s => cueCount ?? s.CueCount)
                     .SetProperty(s => s.CoverageRatio, s => coverage ?? s.CoverageRatio)
                     .SetProperty(s => s.ArtifactETag, s => etag ?? s.ArtifactETag)
