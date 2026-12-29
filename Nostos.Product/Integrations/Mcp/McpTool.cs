@@ -26,9 +26,11 @@ public abstract class NostosMcpTool(IHttpContextAccessor http)
     /// <summary>A book's notes answer at most this many per page.</summary>
     internal const int MaxNotesPage = 100;
 
-    protected IServiceProvider Services =>
-        http.HttpContext?.RequestServices
+    protected HttpRequest Request =>
+        http.HttpContext?.Request
         ?? throw new McpException("Nostos can only answer over HTTP.");
+
+    protected IServiceProvider Services => Request.HttpContext.RequestServices;
 
     /// <summary>Citation and app-link helpers for this request.</summary>
     private protected McpCitations Citations => Services.GetRequiredService<McpCitations>();

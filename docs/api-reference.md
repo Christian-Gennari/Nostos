@@ -1387,7 +1387,7 @@ read across every `scope` claim (and the type ASP.NET's JWT handler maps it to).
 `nostos:write` (`NostosMcp.WriteScope`) also for `save_note`, `save_passage`,
 `update_note`, `update_passage`, `delete_note`, `delete_passage`,
 `create_draft`, `add_to_reading_list`, `add_book`, `update_book`,
-`upload_book_file`, `set_topic_kinds` and `create_topic_kind`. A caller with no scope
+`send_book_file`, `upload_book_file`, `set_topic_kinds` and `create_topic_kind`. A caller with no scope
 claim at all counts as read-only. A tool the scopes do not cover answers with a tool error
 (`isError: true`, e.g. "This connection to Nostos is read-only, so nothing was
 saved…") and never runs; a tool without a `readOnlyHint` counts as a write.
@@ -1578,7 +1578,8 @@ so validation and limits are the same; only the result shape differs.
 | `add_to_reading_list` | creates a To read entry | `reading_list_add` |
 | `add_book` | creates a book (paper, or an ebook/audiobook without its file) | `library_create_or_match_book` |
 | `update_book` | edits a book's details | `library_edit_book_details` (MCP only) |
-| `upload_book_file` | uploads a book's file (EPUB, PDF or audiobook) in base64 pieces and attaches it | `BookUploadService` (the app's resumable upload path) |
+| `send_book_file` | attaches a book's file (EPUB, PDF or audiobook) that the app sends to `PUT /mcp/files/{id}` | `BookUploadService` (the app's resumable upload path) |
+| `upload_book_file` | uploads a book's file in base64 pieces and attaches it, for programs | `BookUploadService` (the app's resumable upload path) |
 | `set_topic_kinds` | sets or clears the kind on up to 100 topics in one transaction | `ITopicRepository.SetTopicKindsAsync` (MCP only) |
 | `create_topic_kind` | creates one of at most 12 kinds | `ITopicRepository.CreateKindAsync` (MCP only) |
 
@@ -1656,7 +1657,32 @@ and `to`), `kept` (details it left because they had a value) and `undo` (the
 destructive because `replace` overwrites. `add_book` and `update_book` also take
 an https `coverUrl`, which Nostos downloads; an existing cover is replaced only
 by `update_book` with `replace: true`, and the old one cannot be put back.
-`upload_book_file` attaches an EPUB, PDF or audiobook file to an existing ebook
+`send_book_file` (#2043) attaches a file without its bytes passing through the
+model. The app calls it with the file's name, size and SHA-256 and gets
+`send_file` with a ready `curl` command; it runs the command, then calls again
+with the same arguments and gets `attached`. The command sends the file to
+`PUT /mcp/files/{id}` with a one-time key in the `Nostos-File-Key` header:
+
+- An agent never sees its connection's token, so the key stands in for it. It
+  is good for this one file and book, a transfer may start for 30 minutes, a new
+  call replaces it, and it can only fill the server's temp folder. Attaching
+  takes the second call, with `nostos:write`.
+- The size is checked while the file arrives and the SHA-256 before anything is
+  attached. A file that does not match is dropped, and the book is unchanged.
+- A dropped transfer keeps what arrived. The next call returns a command that
+  sends the rest (`curl -C`, a `Content-Range` that runs to the end of the file).
+- `404` means the address is unknown or expired, `409` that the file is already
+  being received or the range does not start where Nostos stopped, `400` a wrong
+  size or a transfer that ended early, `507` no storage left.
+- The agent needs a command line and network access to the address it uses for
+  `/mcp`. A chat app without them (claude.ai, ChatGPT) cannot use it.
+
+It shares its limits, rules and staging with `upload_book_file`: 512 MiB,
+2 unfinished files per account, no paper books, `replace: true` to replace.
+
+`upload_book_file` is for programs that encode the file themselves; its
+description tells chat models not to write out base64.
+It attaches an EPUB, PDF or audiobook file to an existing ebook
 or audiobook book (a paper book is refused). The client sends the bytes as
 base64 pieces in order: `data` is one piece, with `offset` and `totalBytes`
 (omitted `totalBytes` at offset 0 means `data` is the whole file). A small file

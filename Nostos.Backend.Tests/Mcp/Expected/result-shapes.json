@@ -658,5 +658,29 @@
     "totalBytes": "number",
     "replacedFile": "boolean",
     "message": "string"
+  },
+  "send_book_file(send_file)": {
+    "status": "string",
+    "bookId": "string",
+    "title": "string",
+    "url": "string",
+    "fileName": "string",
+    "receivedBytes": "number",
+    "totalBytes": "number",
+    "replacedFile": "boolean",
+    "message": "string",
+    "command": "string",
+    "expiresAt": "string"
+  },
+  "send_book_file(attached)": {
+    "status": "string",
+    "bookId": "string",
+    "title": "string",
+    "url": "string",
+    "fileName": "string",
+    "receivedBytes": "number",
+    "totalBytes": "number",
+    "replacedFile": "boolean",
+    "message": "string"
   }
 }

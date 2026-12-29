@@ -155,7 +155,7 @@ public static class SelfHostedHttpPipeline
         // --- PUBLIC HOST ALLOWLIST (issue #1470) ---
         // Right after the forwarded headers, before anything can answer: a request
         // that came through the public address (Mcp:PublicBaseUrl, or Tailscale
-        // Funnel) reaches only /mcp, the OAuth endpoints and their metadata. The
+        // Funnel) reaches only /mcp (and its file transfers), the OAuth endpoints and their metadata. The
         // tunnel should restrict paths too; this is the backstop if it does not.
         app.UseMcpPublicHostAllowlist();
         var mcpOAuth = app.Services.GetRequiredService<McpOAuthSettings>();
@@ -163,7 +163,7 @@ public static class SelfHostedHttpPipeline
             app.Logger.LogWarning("{Problem}", mcpOAuth.Problem);
         else if (mcpOAuth.Enabled)
             app.Logger.LogInformation(
-                "MCP OAuth enabled for hosted AI apps at {Resource}. Requests on {Host} reach only /mcp, /oauth/* and /.well-known/oauth-*.",
+                "MCP OAuth enabled for hosted AI apps at {Resource}. Requests on {Host} reach only /mcp, /mcp/files/*, /oauth/* and /.well-known/oauth-*.",
                 mcpOAuth.Resource, mcpOAuth.Host);
 
         // Forwarded headers first: behind a TLS proxy it needs the real scheme. Ahead of

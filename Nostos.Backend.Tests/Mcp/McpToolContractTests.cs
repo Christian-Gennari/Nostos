@@ -368,6 +368,20 @@ public sealed class McpToolContractTests : IAsyncLifetime
             ["totalBytes"] = (long)epub.Length,
         }));
 
+        // send_book_file: announced, sent over HTTP, then attached.
+        var sendBookId = await CreateBookAsync("Send contract", "Test Author", "2026", null, "ebook");
+        var send = new Dictionary<string, object?>
+        {
+            ["bookId"] = sendBookId,
+            ["fileName"] = "contract.epub",
+            ["totalBytes"] = (long)epub.Length,
+            ["sha256"] = Convert.ToHexStringLower(SHA256.HashData(epub)),
+        };
+        var announced = await CallAsync("send_book_file", send);
+        Add("send_book_file(send_file)", announced);
+        (await _http.SendAsync(McpBookFileSendTests.Transfer(announced, epub))).EnsureSuccessStatusCode();
+        Add("send_book_file(attached)", await CallAsync("send_book_file", send));
+
         return shapes;
     }
 

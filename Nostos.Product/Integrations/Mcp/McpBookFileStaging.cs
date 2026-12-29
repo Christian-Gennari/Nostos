@@ -5,8 +5,8 @@ using System.Text.Json;
 namespace Nostos.Backend.Integrations.Mcp;
 
 /// <summary>
-/// Local scratch space for a book file sent over MCP in base64 pieces
-/// (issue #1973). One directory per (owner, book) holds the bytes received so
+/// Local scratch space for a book file sent over MCP, in base64 pieces
+/// (issue #1973) or as one HTTP transfer (issue #2043). One directory per (owner, book) holds the bytes received so
 /// far and the file's name and total size. Opening <c>file.part</c> with
 /// <see cref="FileShare.None"/> for the whole call is the lock, so two pieces
 /// can never write the same staging at once.
@@ -270,7 +270,11 @@ internal sealed class McpBookFileStaging
         }
     }
 
-    public sealed record StagedMeta(string FileName, long TotalBytes);
+    /// <summary>
+    /// What the staged bytes are to become. <see cref="Sha256"/> is set when the
+    /// app announced the whole file (<c>send_book_file</c>) and null for base64 pieces.
+    /// </summary>
+    public sealed record StagedMeta(string FileName, long TotalBytes, string? Sha256 = null);
 
     /// <summary>An open staging directory; disposing releases the lock on <c>file.part</c>.</summary>
     public sealed class StagedUpload : IDisposable
@@ -315,9 +319,9 @@ internal sealed class McpBookFileStaging
             }
         }
 
-        public async Task WriteMetaAsync(string fileName, long totalBytes, CancellationToken ct)
+        public async Task WriteMetaAsync(StagedMeta meta, CancellationToken ct)
         {
-            var json = JsonSerializer.Serialize(new StagedMeta(fileName, totalBytes), NostosMcp.Json);
+            var json = JsonSerializer.Serialize(meta, NostosMcp.Json);
             await File.WriteAllTextAsync(_metaPath, json, ct);
         }
 

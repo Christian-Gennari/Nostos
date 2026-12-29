@@ -19,6 +19,7 @@ Only these paths:
 | Path | What it is |
 | --- | --- |
 | `/mcp` | The MCP endpoint. Every request needs a token. |
+| `/mcp/files/…` | Where an app with a command line sends a book file it announced over `/mcp`. Every request needs the one-time key for that file. |
 | `/oauth/authorize`, `/oauth/authorize/status` | The page that asks you to approve the app, and the status it polls |
 | `/oauth/token`, `/oauth/revoke` | Where the app gets, refreshes and gives back its tokens |
 | `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-authorization-server` | OAuth metadata |
@@ -115,7 +116,7 @@ tunnel: <tunnel-id>
 credentials-file: /home/<you>/.cloudflared/<tunnel-id>.json
 ingress:
   - hostname: nostos.example.com
-    path: ^/mcp$
+    path: ^/mcp(/files/[0-9a-f]+)?$
     service: http://127.0.0.1:5099
   - hostname: nostos.example.com
     path: ^/oauth/(authorize|authorize/status|token|revoke)$
@@ -141,7 +142,7 @@ and forwards only the allowed paths:
 
 ```caddyfile
 nostos.example.com {
-	@nostos path /mcp /oauth/authorize /oauth/authorize/status /oauth/token /oauth/revoke /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/mcp /.well-known/oauth-authorization-server
+	@nostos path /mcp /mcp/files/* /oauth/authorize /oauth/authorize/status /oauth/token /oauth/revoke /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/mcp /.well-known/oauth-authorization-server
 	handle @nostos {
 		reverse_proxy 127.0.0.1:5099
 	}

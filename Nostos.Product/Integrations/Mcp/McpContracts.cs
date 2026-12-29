@@ -216,6 +216,23 @@ public sealed record McpBookFileUpload(
     string Message);
 
 /// <summary>
+/// What <c>send_book_file</c> did: <c>send_file</c> (run <see cref="Command"/>
+/// before <see cref="ExpiresAt"/>, then call again) or <c>attached</c>.
+/// </summary>
+public sealed record McpBookFileSend(
+    string Status,
+    Guid BookId,
+    string Title,
+    string Url,
+    string FileName,
+    long ReceivedBytes,
+    long TotalBytes,
+    bool ReplacedFile,
+    string Message,
+    string? Command = null,
+    DateTimeOffset? ExpiresAt = null);
+
+/// <summary>
 /// <c>find_quote</c>'s answer. <see cref="Citation"/> is present only for a
 /// passage the book resolves to: an unresolvable book has nothing to cite.
 /// </summary>

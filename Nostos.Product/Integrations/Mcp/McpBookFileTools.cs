@@ -21,12 +21,15 @@ namespace Nostos.Backend.Integrations.Mcp;
 /// enrichment, storage, indexing and quota are unchanged.
 /// </summary>
 [McpServerToolType]
-public sealed class McpBookFileTools(IHttpContextAccessor http) : NostosMcpTool(http)
+public sealed partial class McpBookFileTools(IHttpContextAccessor http) : NostosMcpTool(http)
 {
+    private const string ExistingFileKept =
+        "This book already has a file, so the existing file was kept. Pass `replace: true` only when the user asks to replace it; the previous file cannot be restored.";
+
     private const int MaxBase64Chars = ((McpBookFileStaging.MaxPieceBytes + 2) / 3) * 4;
 
     [McpServerTool(Name = "upload_book_file", Title = "Upload a book's file", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
-    [Description("Uploads a book's file and attaches it to an existing ebook or audiobook in the library. Use it only when the user asks. The book must exist (its id comes from `add_book` or `list_books`) and be an ebook or audiobook entry. The file is an EPUB, PDF, plain text, MOBI, AZW3 or an audiobook file. A small file goes in one call with `data` holding the whole base64 file; a larger file goes in pieces: pass `offset` and `totalBytes`, and continue each time at the `nextOffset` from the previous result. An existing file is kept unless `replace: true` is passed, which only the user's request to replace it allows; the previous file cannot be restored.")]
+    [Description("Uploads a book's file as base64 and attaches it to an existing ebook or audiobook in the library. It is for programs that encode the file themselves: do not write out a file's base64 yourself, because it is slow and one wrong character damages the book. Use `send_book_file` instead, or tell the user to add the file in Nostos. Use it only when the user asks. The book must exist (its id comes from `add_book` or `list_books`) and be an ebook or audiobook entry. The file is an EPUB, PDF, plain text, MOBI, AZW3 or an audiobook file. A small file goes in one call with `data` holding the whole base64 file; a larger file goes in pieces: pass `offset` and `totalBytes`, and continue each time at the `nextOffset` from the previous result. An existing file is kept unless `replace: true` is passed, which only the user's request to replace it allows; the previous file cannot be restored.")]
     public async Task<McpBookFileUpload> UploadBookFileAsync(
         [Description("The book's id (from `add_book` or `list_books`). It must be an ebook or audiobook entry.")] Guid bookId,
         [Description("The file's name, including its extension (.epub, .pdf, .txt, .mobi, .azw3, .mp3, .m4a or .m4b). Keep the same name for every piece.")] string fileName,
@@ -36,27 +39,7 @@ public sealed class McpBookFileTools(IHttpContextAccessor http) : NostosMcpTool(
         [Description("True to replace a file the book already has. Pass it only when the user asks to replace the file; the previous file cannot be restored.")] bool replace = false,
         CancellationToken cancellationToken = default)
     {
-        if (Services.GetService<BookUploadService>() is null
-            || Services.GetService<IBookUploadOwnerProvider>() is null)
-        {
-            throw new McpException("This Nostos server cannot accept book file uploads.");
-        }
-
-        var repo = Services.GetRequiredService<IBookRepository>();
-        var book = await repo.GetByIdAsync(bookId, cancellationToken)
-            ?? throw new McpException("No book in the library has that id.");
-        if (book is PhysicalBookModel)
-            throw new McpException("This is a paper book, so it cannot hold a file. Add an ebook or audiobook entry for it.");
-        if (book.Status is BookStatus.Downloading or BookStatus.Transcoding)
-            throw new McpException("This book is still importing. Wait until it finishes before uploading a file.");
-
-        var name = fileName?.Trim() ?? string.Empty;
-        if (name.Length == 0)
-            throw new McpException("'fileName' is required.");
-        if (name.Length > 255 || name.IndexOfAny(['/', '\\', '\0']) >= 0)
-            throw new McpException("The file name is not valid: it must be one name of at most 255 characters, with no path separators.");
-        if (!BookAssetFormats.IsAllowedUpload("application/octet-stream", name))
-            throw new McpException("This file type cannot be uploaded as a book. Use EPUB, PDF, TXT, MOBI, AZW3, MP3, M4A or M4B.");
+        var (book, name) = await RequireTargetAsync(bookId, fileName, cancellationToken);
 
         if (offset < 0)
             throw new McpException("'offset' must be 0 or more.");
@@ -81,7 +64,9 @@ public sealed class McpBookFileTools(IHttpContextAccessor http) : NostosMcpTool(
             if (book.FileDetails.HasFile
                 && offset == 0
                 && (totalBytes is null || totalBytes == pieceBytes)
-                && await StoredFileMatchesAsync(storage, bookId, name, piece, pieceLength, cancellationToken))
+                && await StoredFileMatchesAsync(
+                    storage, bookId, name, pieceBytes,
+                    Convert.ToHexStringLower(SHA256.HashData(piece.AsSpan(0, pieceLength))), cancellationToken))
             {
                 return new McpBookFileUpload(
                     "attached",
@@ -97,17 +82,16 @@ public sealed class McpBookFileTools(IHttpContextAccessor http) : NostosMcpTool(
             }
 
             if (book.FileDetails.HasFile && !replace)
-            {
-                throw new McpException(
-                    "This book already has a file, so the existing file was kept. Pass `replace: true` only when the user asks to replace it; the previous file cannot be restored.");
-            }
+                throw new McpException(ExistingFileKept);
 
             var staging = Services.GetRequiredService<McpBookFileStaging>();
             var owner = Services.GetRequiredService<IBookUploadOwnerProvider>().GetOwnerKey();
             if (offset == 0)
                 staging.SweepIdle();
 
-            var staged = AcquireStaging(staging, owner, bookId, offset, effectiveTotal);
+            var staged = AcquireStaging(
+                staging, owner, bookId, offset, effectiveTotal,
+                "Another piece of this file is being received. Send this piece again in a moment.");
             using var lease = staged;
 
             var hadFile = book.FileDetails.HasFile;
@@ -130,12 +114,41 @@ public sealed class McpBookFileTools(IHttpContextAccessor http) : NostosMcpTool(
         }
     }
 
+    /// <summary>The book and the clean file name, once both may take an upload.</summary>
+    private async Task<(BookModel Book, string FileName)> RequireTargetAsync(Guid bookId, string? fileName, CancellationToken cancellationToken)
+    {
+        if (Services.GetService<BookUploadService>() is null
+            || Services.GetService<IBookUploadOwnerProvider>() is null)
+        {
+            throw new McpException("This Nostos server cannot accept book file uploads.");
+        }
+
+        var repo = Services.GetRequiredService<IBookRepository>();
+        var book = await repo.GetByIdAsync(bookId, cancellationToken)
+            ?? throw new McpException("No book in the library has that id.");
+        if (book is PhysicalBookModel)
+            throw new McpException("This is a paper book, so it cannot hold a file. Add an ebook or audiobook entry for it.");
+        if (book.Status is BookStatus.Downloading or BookStatus.Transcoding)
+            throw new McpException("This book is still importing. Wait until it finishes before uploading a file.");
+
+        var name = fileName?.Trim() ?? string.Empty;
+        if (name.Length == 0)
+            throw new McpException("'fileName' is required.");
+        if (name.Length > 255 || name.IndexOfAny(['/', '\\', '\0']) >= 0)
+            throw new McpException("The file name is not valid: it must be one name of at most 255 characters, with no path separators.");
+        if (!BookAssetFormats.IsAllowedUpload("application/octet-stream", name))
+            throw new McpException("This file type cannot be uploaded as a book. Use EPUB, PDF, TXT, MOBI, AZW3, MP3, M4A or M4B.");
+
+        return (book, name);
+    }
+
     private McpBookFileStaging.StagedUpload AcquireStaging(
         McpBookFileStaging staging,
         string owner,
         Guid bookId,
         long offset,
-        long totalBytes)
+        long totalBytes,
+        string busy)
     {
         if (offset == 0)
         {
@@ -150,7 +163,7 @@ public sealed class McpBookFileTools(IHttpContextAccessor http) : NostosMcpTool(
         }
         catch (IOException)
         {
-            throw new McpException("Another piece of this file is being received. Send this piece again in a moment.");
+            throw new McpException(busy);
         }
 
         if (existing is not null)
@@ -172,7 +185,7 @@ public sealed class McpBookFileTools(IHttpContextAccessor http) : NostosMcpTool(
         }
         catch (IOException)
         {
-            throw new McpException("Another piece of this file is being received. Send this piece again in a moment.");
+            throw new McpException(busy);
         }
     }
 
@@ -189,41 +202,40 @@ public sealed class McpBookFileTools(IHttpContextAccessor http) : NostosMcpTool(
         bool hadFile,
         CancellationToken ct)
     {
+        var file = new McpBookFileStaging.StagedMeta(fileName, totalBytes);
         var received = staged.Received;
         var meta = staged.ReadMeta();
 
         if (offset == 0 && received > 0)
         {
-            if (meta is not null
-                && string.Equals(meta.FileName, fileName, StringComparison.Ordinal)
-                && meta.TotalBytes == totalBytes
+            if (meta == file
                 && pieceLength <= received
                 && await RangeEqualsAsync(staged.Stream, 0, piece, pieceLength, ct))
             {
                 if (received == totalBytes)
-                    return await PublishAsync(staged, bookId, title, fileName, totalBytes, replace, hadFile, ct);
+                    return await PublishPiecesAsync();
                 return Receiving(bookId, title, fileName, received, totalBytes);
             }
 
-            await staged.WriteMetaAsync(fileName, totalBytes, ct);
+            await staged.WriteMetaAsync(file, ct);
             await WritePieceAsync(staged.Stream, 0, startOver: true, piece, pieceLength, ct);
             if (pieceLength == totalBytes)
-                return await PublishAsync(staged, bookId, title, fileName, totalBytes, replace, hadFile, ct);
+                return await PublishPiecesAsync();
             return Receiving(bookId, title, fileName, pieceLength, totalBytes);
         }
 
         if (offset == 0)
         {
-            await staged.WriteMetaAsync(fileName, totalBytes, ct);
+            await staged.WriteMetaAsync(file, ct);
             await WritePieceAsync(staged.Stream, 0, startOver: received > 0, piece, pieceLength, ct);
             if (pieceLength == totalBytes)
-                return await PublishAsync(staged, bookId, title, fileName, totalBytes, replace, hadFile, ct);
+                return await PublishPiecesAsync();
             return Receiving(bookId, title, fileName, pieceLength, totalBytes);
         }
 
         if (meta is null || received == 0)
             throw new McpException("Nostos has 0 bytes of this file. Send from offset 0.");
-        if (!string.Equals(meta.FileName, fileName, StringComparison.Ordinal) || meta.TotalBytes != totalBytes)
+        if (meta != file)
         {
             throw new McpException(
                 "The fileName or totalBytes differs from the upload already in progress. Start again from offset 0.");
@@ -249,26 +261,43 @@ public sealed class McpBookFileTools(IHttpContextAccessor http) : NostosMcpTool(
         }
 
         if (received == totalBytes)
-            return await PublishAsync(staged, bookId, title, fileName, totalBytes, replace, hadFile, ct);
+            return await PublishPiecesAsync();
         return Receiving(bookId, title, fileName, received, totalBytes);
+
+        async Task<McpBookFileUpload> PublishPiecesAsync()
+        {
+            var currentTitle = await PublishAsync(
+                staged, bookId, title, file, replace, "Send the last piece again.", "Start again from offset 0.", ct);
+            return new McpBookFileUpload(
+                "attached", bookId, currentTitle, Citations.BookUrl(bookId), fileName, totalBytes, totalBytes, null, hadFile,
+                AttachedMessage(hadFile));
+        }
     }
 
-    private async Task<McpBookFileUpload> PublishAsync(
+    private static string AttachedMessage(bool hadFile) => hadFile
+        ? "The file is attached to the book and replaced the previous file, which cannot be restored."
+        : "The file is attached to the book.";
+
+    /// <summary>
+    /// Publishes the complete staged file through the app's own upload and
+    /// removes the staging; returns the book's title. <paramref name="retry"/>
+    /// and <paramref name="restart"/> are how this caller tries again.
+    /// </summary>
+    private async Task<string> PublishAsync(
         McpBookFileStaging.StagedUpload staged,
         Guid bookId,
         string title,
-        string fileName,
-        long totalBytes,
+        McpBookFileStaging.StagedMeta file,
         bool replace,
-        bool hadFile,
+        string retry,
+        string restart,
         CancellationToken ct)
     {
         var uploads = Services.GetRequiredService<BookUploadService>();
         var logger = Services.GetRequiredService<ILogger<McpBookFileTools>>();
         try
         {
-            staged.Stream.Position = 0;
-            var sha256 = Convert.ToHexStringLower(await SHA256.HashDataAsync(staged.Stream, ct));
+            var sha256 = file.Sha256 ?? await HashAsync(staged.Stream, ct);
 
             // Another file already being published by the app must not be
             // discarded by CreateOrResumeAsync: ask the user to finish it there.
@@ -283,8 +312,8 @@ public sealed class McpBookFileTools(IHttpContextAccessor http) : NostosMcpTool(
             var (status, _) = await uploads.CreateOrResumeAsync(
                 bookId,
                 new BookUploadCreateRequest(
-                    totalBytes,
-                    fileName,
+                    file.TotalBytes,
+                    file.FileName,
                     "application/octet-stream",
                     sha256,
                     "nostos-mcp"),
@@ -338,7 +367,7 @@ public sealed class McpBookFileTools(IHttpContextAccessor http) : NostosMcpTool(
                 staged.Delete();
             }
 
-            throw new McpException(MessageFor(exception));
+            throw new McpException(MessageFor(exception, retry, restart));
         }
         catch (McpException)
         {
@@ -354,26 +383,12 @@ public sealed class McpBookFileTools(IHttpContextAccessor http) : NostosMcpTool(
                 "Saving the MCP book file upload for book {BookId} failed. Exception type {ExceptionType}; details suppressed.",
                 bookId,
                 exception.GetType().Name);
-            throw new McpException("Nostos could not save the file, and there may be no storage left. Nothing was attached. Send the last piece again to retry.");
+            throw new McpException("Nostos could not save the file, and there may be no storage left. Nothing was attached. " + retry);
         }
 
         staged.Delete();
         var repo = Services.GetRequiredService<IBookRepository>();
-        var currentTitle = (await repo.GetByIdAsync(bookId, ct))?.Title ?? title;
-        var message = hadFile
-            ? "The file is attached to the book and replaced the previous file, which cannot be restored."
-            : "The file is attached to the book.";
-        return new McpBookFileUpload(
-            "attached",
-            bookId,
-            currentTitle,
-            Citations.BookUrl(bookId),
-            fileName,
-            totalBytes,
-            totalBytes,
-            null,
-            hadFile,
-            message);
+        return (await repo.GetByIdAsync(bookId, ct))?.Title ?? title;
     }
 
     private McpBookFileUpload Receiving(Guid bookId, string title, string fileName, long received, long totalBytes) =>
@@ -389,23 +404,23 @@ public sealed class McpBookFileTools(IHttpContextAccessor http) : NostosMcpTool(
             false,
             $"Received {received} of {totalBytes} bytes. Send the next piece with offset {received}, the same fileName and totalBytes.");
 
-    private static string MessageFor(BookUploadException exception) => exception.Code switch
+    private static string MessageFor(BookUploadException exception, string retry, string restart) => exception.Code switch
     {
         BookUploadException.InvalidFile => exception.Message,
         BookUploadException.UnsupportedType => "This file type cannot be uploaded as a book.",
-        BookUploadException.FileHashMismatch => "The finished file did not match its checksum. Start again from offset 0.",
+        BookUploadException.FileHashMismatch => "The finished file did not match its checksum. " + restart,
         BookUploadException.BookNotFound => "No book in the library has that id.",
-        BookUploadException.BookHasFile => "This book already has a file, so the existing file was kept. Pass `replace: true` only when the user asks to replace it; the previous file cannot be restored.",
+        BookUploadException.BookHasFile => ExistingFileKept,
         BookUploadException.StorageExhausted => "There is not enough free storage on the Nostos server for this file.",
-        BookUploadException.InProgress => "This book is still importing or another upload is in progress. Wait until it finishes, then send the last piece again.",
-        BookUploadException.Expired => "The upload session expired. Start again from offset 0.",
-        BookUploadException.PartConflict => "A different part of this file was already received. Start again from offset 0.",
-        BookUploadException.PartHashMismatch => "A piece of the file did not match its checksum. Send the last piece again.",
-        BookUploadException.PartRangeInvalid => "A piece did not match the file's range. Send the last piece again.",
+        BookUploadException.InProgress => "This book is still importing or another upload is in progress. Wait until it finishes. " + retry,
+        BookUploadException.Expired => "The upload session expired. " + restart,
+        BookUploadException.PartConflict => "A different part of this file was already received. " + restart,
+        BookUploadException.PartHashMismatch => "A piece of the file did not match its checksum. " + retry,
+        BookUploadException.PartRangeInvalid => "A piece did not match the file's range. " + retry,
         BookUploadException.InvalidRequest => "The upload request was not valid.",
-        BookUploadException.InvalidState => "The upload could not continue in its current state. Send the last piece again.",
-        BookUploadException.NotFound => "The upload session was not found. Send the last piece again.",
-        _ => "Nostos could not save the file. Send the last piece again.",
+        BookUploadException.InvalidState => "The upload could not continue in its current state. " + retry,
+        BookUploadException.NotFound => "The upload session was not found. " + retry,
+        _ => "Nostos could not save the file. " + retry,
     };
 
     private static byte[] DecodePiece(string? data, out int length)
@@ -449,8 +464,8 @@ public sealed class McpBookFileTools(IHttpContextAccessor http) : NostosMcpTool(
         IBookAssetStorage storage,
         Guid bookId,
         string fileName,
-        byte[] piece,
-        int length,
+        long length,
+        string sha256,
         CancellationToken ct)
     {
         var info = await storage.GetBookFileInfoAsync(bookId, ct);
@@ -465,9 +480,8 @@ public sealed class McpBookFileTools(IHttpContextAccessor http) : NostosMcpTool(
         if (stored is null)
             return false;
 
-        var pieceHash = Convert.ToHexStringLower(SHA256.HashData(piece.AsSpan(0, length)));
         var storedHash = Convert.ToHexStringLower(await SHA256.HashDataAsync(stored.Content, ct));
-        return string.Equals(pieceHash, storedHash, StringComparison.Ordinal);
+        return string.Equals(sha256, storedHash, StringComparison.Ordinal);
     }
 
     private static async Task<bool> RangeEqualsAsync(
