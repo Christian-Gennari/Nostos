@@ -196,12 +196,14 @@ test.describe('Read-Along companion player & live EPUB text sync (#1841, #1843)'
       // Before activating Read-Along (standard reader view).
       await targetPage.screenshot({ path: path.join(EVIDENCE_DIR, `before-${cfg.id}.png`) });
 
-      // One-tap Listen in the reader header starts the paired audiobook from
-      // the current page, with no modal dialog.
+      // Listen in the reader header opens the Listen chooser when a paired
+      // audiobook exists; choosing Read along starts the companion player.
       const listenBtn = targetPage.getByTestId('reader-header-listen');
       await expect(listenBtn).toBeVisible();
       await expect(listenBtn).toHaveAttribute('title', 'Listen');
       await listenBtn.click();
+      await expect(targetPage.getByTestId('listen-dialog')).toBeVisible();
+      await targetPage.getByTestId('listen-dialog-audiobook').click();
       await expect(targetPage.getByTestId('listen-dialog')).toHaveCount(0);
 
       // Wait for companion bar to appear and audio metadata to load.
@@ -228,8 +230,8 @@ test.describe('Read-Along companion player & live EPUB text sync (#1841, #1843)'
       // Capture active Read-Along (companion bar + live sentence highlight).
       await targetPage.screenshot({ path: path.join(EVIDENCE_DIR, `active-${cfg.id}.png`) });
 
-      // The expand button lives on the bar itself.
-      await expect(targetPage.getByTestId('read-along-open-full')).toBeVisible();
+      // Full audio player lives inside the companion options menu, keeping the bar uncluttered.
+      await expect(bar.getByTestId('read-along-open-full')).toHaveCount(0);
 
       // On desktop light, also capture the companion options menu.
       if (cfg.captureMenu) {
@@ -237,6 +239,7 @@ test.describe('Read-Along companion player & live EPUB text sync (#1841, #1843)'
         const menu = targetPage.getByTestId('read-along-menu');
         await expect(menu).toBeVisible();
         await expect(menu.getByTestId('read-along-follow-toggle')).toBeVisible();
+        await expect(menu.getByTestId('read-along-open-full')).toBeVisible();
         await expect(menu.getByTestId('read-along-sync-text')).toHaveCount(0);
         await expect(menu.getByTestId('read-along-match-page')).toHaveCount(0);
         await expect(menu.getByTestId('read-along-match-audio')).toHaveCount(0);
@@ -245,11 +248,12 @@ test.describe('Read-Along companion player & live EPUB text sync (#1841, #1843)'
         await expect(menu).toBeHidden();
       }
 
-      // Turn the page manually to enter detached free-browse mode -> pill appears.
+      // Turn the page manually to enter detached free-browse mode -> single detached pill, no stacked lookup bar.
       await revealChrome(targetPage);
       await targetPage.getByRole('button', { name: 'Next page' }).click();
       const detachedPill = targetPage.getByTestId('read-along-detached');
       await expect(detachedPill).toBeVisible({ timeout: 10_000 });
+      await expect(targetPage.getByTestId('reader-lookup-bar')).toHaveCount(0);
       await expect(targetPage.getByTestId('read-along-return-to-audio')).toBeVisible();
       await expect(targetPage.getByTestId('read-along-play-from-here')).toBeVisible();
       await expectNoHorizontalOverflow(targetPage);

@@ -113,6 +113,7 @@
         (click)="toggleListen()"
         title="Listen"
         aria-label="Listen"
+        [attr.aria-haspopup]="!readAlong.active() && !readAloud.active() && canListenAlong() ? 'dialog' : null"
         [class.active]="readAlong.active() || readAloud.active()"
         data-testid="reader-header-listen"
       ></button>
@@ -122,17 +123,18 @@
         appIconButton
         icon="book-open"
         [glyphSize]="20"
-        (click)="switchToPairedEbook()"
+        (click)="openRead()"
         title="Read"
         aria-label="Read"
+        aria-haspopup="dialog"
         data-testid="reader-header-read"
       ></button>
       }
       }
 
       @if (hasMoreTools()) {
-      <!-- Lit while something it started is still running (read aloud, the
-           search bar), so the header says where to turn it off. -->
+      <!-- Lit while something it started is still running (the search bar),
+           so the header says where to turn it off. -->
       <button
         #moreTrigger
         appIconButton
@@ -140,7 +142,7 @@
         [glyphSize]="20"
         title="More"
         aria-label="More reading tools"
-        [class.active]="moreOpen() || searchPanelOpen() || readAloud.active() || readAlong.active()"
+        [class.active]="moreOpen() || searchPanelOpen()"
         [nostosMenuTriggerFor]="moreMenu"
         (menuOpened)="moreOpen.set(true)"
         (menuClosed)="moreOpen.set(false)"
@@ -173,51 +175,12 @@
         data-testid="reader-mark-passage-here"
       >{{ passageMark() ? 'Complete passage here' : 'Mark passage here' }}</button>
       }
-      @if (moreHasListenTools()) {
-      @if (moreHasPageTools()) {
-      <hr nostosMenuSeparator />
-      }
-      <div nostosMenuLabel data-testid="reader-more-section-listen">Listen while reading</div>
-      @if (readAlong.active()) {
-      <button
-        nostosMenuItem
-        icon="stop"
-        (triggered)="fromMoreMenu(toggleReadAlong)"
-        data-testid="read-along-stop-listening"
-      >Stop listening along</button>
-      } @else if (readAloud.active()) {
-      <button
-        nostosMenuItem
-        icon="stop"
-        (triggered)="fromMoreMenu(toggleReadAloud)"
-        data-testid="read-aloud-start"
-      >Stop reading aloud</button>
-      } @else if (canListenAlong()) {
-      <!-- More than one way to listen without leaving the page: the dialog
-           offers the paired audiobook and the read-aloud voice side by side. -->
-      <button
-        nostosMenuItem
-        icon="headphones"
-        [hint]="listenHint()"
-        aria-haspopup="dialog"
-        (triggered)="fromMoreMenu(openListen)"
-        data-testid="reader-listen"
-      >Listen</button>
-      } @else {
-      <button
-        nostosMenuItem
-        icon="waveform"
-        hint="Text-to-speech voice"
-        (triggered)="fromMoreMenu(toggleReadAloud)"
-        data-testid="read-aloud-start"
-      >Read aloud</button>
-      }
-      }
       @if (canSwitchEdition()) {
-      <!-- Leave this reader and open another edition of the same work at the
-           current spot. Distinct icon + trailing arrow separate it from
-           in-place listening. -->
-      @if (moreHasPageTools() || moreHasListenTools()) {
+      <!-- Leave this reader and open another same-family edition of the same work
+           (another ebook/PDF from an ebook, or another audiobook from audio).
+           Paired cross-format editions live under the header's Listen / Read
+           choosers instead. -->
+      @if (moreHasPageTools()) {
       <hr nostosMenuSeparator />
       }
       <div nostosMenuLabel data-testid="reader-more-section-switch">Switch edition</div>
@@ -234,7 +197,7 @@
       @if (feedbackUrl(); as feedbackHref) {
       <!-- Cloud only, and offered even when the book fails to load, which is
            exactly when a problem is worth reporting. -->
-      @if (moreHasPageTools() || moreHasListenTools() || canSwitchEdition()) {
+      @if (moreHasPageTools() || canSwitchEdition()) {
       <hr nostosMenuSeparator />
       }
       <button
@@ -468,7 +431,7 @@
       />
       }
 
-      @if (!loading() && !loadError() && book() && (immersiveReader() || fileType() === 'audio')) {
+      @if (lookupBarVisible()) {
         @if (lookupSession.active()) {
         <div class="lookup-bar" role="region" aria-label="Reading place" data-testid="reader-lookup-bar">
           @if (lookupSession.isFinishedLookup()) {
@@ -722,8 +685,17 @@
   [syncsText]="canSyncReadAlongText()"
   [readAloudOffered]="readAloudOffered()"
   (listenAlong)="chooseListenAlong($event)"
+  (openFullAudioPlayer)="chooseFullAudioPlayer()"
   (readAloud)="chooseReadAloud()"
   (closed)="listenOpen.set(false)"
+/>
+
+<app-read-dialog
+  [isOpen]="readOpen()"
+  [bookTitle]="book()?.title ?? null"
+  (readAlong)="chooseReadAlongFromAudio()"
+  (switchToEbook)="chooseSwitchToEbookFromAudio()"
+  (closed)="readOpen.set(false)"
 />
 
 <app-switch-edition-dialog
@@ -732,6 +704,7 @@
   [audioPositionSeconds]="switchAudioPosition()"
   [visibleExcerpt]="switchVisibleExcerpt()"
   [intent]="lookupSession.active() ? 'lookup' : 'continue'"
+  [editionFilter]="switchEditionFilter()"
   (closed)="switchEditionOpen.set(false)"
 />
 

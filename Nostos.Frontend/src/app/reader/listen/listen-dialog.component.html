@@ -12,7 +12,7 @@
 >
   <header class="listen-head" shellHeader>
     <div class="listen-heading-text">
-      <h2 id="listen-dialog-title" class="listen-title">Listen while reading</h2>
+      <h2 id="listen-dialog-title" class="listen-title">Listen</h2>
       @if (bookTitle()) {
       <p class="listen-subtitle">{{ bookTitle() }}</p>
       }
@@ -33,13 +33,34 @@
             <nostos-icon name="headphones" [size]="16"></nostos-icon>
           </span>
           <span class="nostos-choice-row__text">
-            <span class="nostos-choice-row__title">Paired audiobook</span>
+            <span class="nostos-choice-row__title">Read along with audiobook</span>
             @if (audiobookDetails(edition)) {
             <span class="nostos-choice-row__sub">{{ audiobookDetails(edition) }}</span>
             }
             <span class="nostos-choice-row__meta">
               {{ syncsText() ? 'Plays alongside and marks the sentence it reads' : 'Plays alongside the page' }}
             </span>
+          </span>
+          <span class="listen-trail" aria-hidden="true">
+            <nostos-icon name="caret-right" [size]="16"></nostos-icon>
+          </span>
+        </button>
+      </li>
+      }
+      @if (audiobooks().length > 0) {
+      <li>
+        <button
+          type="button"
+          appChoiceRow
+          (click)="chooseFullAudioPlayer()"
+          data-testid="listen-dialog-full-player"
+        >
+          <span appIconTile tone="quiet">
+            <nostos-icon name="arrow-square-out" [size]="16"></nostos-icon>
+          </span>
+          <span class="nostos-choice-row__text">
+            <span class="nostos-choice-row__title">Open full audiobook player</span>
+            <span class="nostos-choice-row__meta">Leave the text and listen in the full player</span>
           </span>
           <span class="listen-trail" aria-hidden="true">
             <nostos-icon name="caret-right" [size]="16"></nostos-icon>

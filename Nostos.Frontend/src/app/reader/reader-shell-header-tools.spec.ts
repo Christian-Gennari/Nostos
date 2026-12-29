@@ -4,6 +4,7 @@ import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angul
 import { BehaviorSubject, of, throwError } from 'rxjs';
 
 import { ReaderShell } from './reader-shell.component';
+import { BrowserVoice } from './read-aloud/browser-voice';
 import { EpubReader } from './epub-reader/epub-reader.component';
 import { PdfReader } from './pdf-reader/pdf-reader.component';
 import { AudioReader } from './audio-reader/audio-reader.component';
@@ -270,38 +271,38 @@ describe('ReaderShell header tools', () => {
     }
   });
 
-  it('puts search, listen, the other edition and feedback in More, grouped with section labels', async () => {
+  it('keeps More free of duplicate Listen and paired-audiobook Switch edition items', async () => {
     const fixture = await render(pdfWithAudiobook);
 
-    expect(openMore(fixture)).toEqual([
-      'Search in book',
-      'Listen',
-      'Switch to audiobook',
-      'Send feedback',
-    ]);
-    expect(moreSectionLabels()).toEqual(['Listen while reading', 'Switch edition']);
-    expect(document.querySelectorAll('[data-testid="reader-more-menu"] hr').length).toBe(3);
-    const listen = moreItem('reader-listen');
-    expect(listen?.textContent).toContain('Paired audiobook');
-    expect(listen?.getAttribute('aria-haspopup')).toBe('dialog');
-    const switchItem = moreItem('reader-switch-edition');
-    expect(switchItem?.textContent).toContain('Leave PDF · pick up at this page');
-    expect(switchItem?.querySelector('.nostos-menu-item__trailing')).toBeTruthy();
+    expect(openMore(fixture)).toEqual(['Search in book', 'Send feedback']);
+    expect(moreSectionLabels()).toEqual([]);
+    expect(moreItem('reader-listen')).toBeNull();
+    expect(moreItem('reader-switch-edition')).toBeNull();
+    expect(document.querySelectorAll('[data-testid="reader-more-menu"] hr').length).toBe(1);
   });
 
-  it('opens the Listen dialog from More and starts the paired audiobook from it', async () => {
+  it('opens the Listen chooser from the header with Read along, Full audiobook player, and optional Read aloud', async () => {
     const fixture = await render(pdfWithAudiobook);
     const shell = fixture.componentInstance;
     const start = vi.spyOn(shell.readAlong, 'start').mockImplementation(() => undefined);
-    openMore(fixture);
+    const stop = vi.spyOn(shell.readAlong, 'stop').mockImplementation(() => undefined);
+    const listen = fixture.nativeElement.querySelector('[data-testid="reader-header-listen"]') as HTMLButtonElement;
+    expect(listen.getAttribute('title')).toBe('Listen');
+    expect(listen.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(listen.classList).not.toContain('active');
 
-    moreItem('reader-listen')!.click();
+    listen.click();
     fixture.detectChanges();
 
     expect(shell.listenOpen()).toBe(true);
-    expect(shell.moreOpen()).toBe(false);
+    expect(document.querySelector('#listen-dialog-title')?.textContent?.trim()).toBe('Listen');
     const row = document.querySelector('[data-testid="listen-dialog-audiobook"]') as HTMLButtonElement;
+    expect(row.textContent).toContain('Read along with audiobook');
     expect(row.textContent).toContain('Plays alongside the page');
+    const fullPlayer = document.querySelector('[data-testid="listen-dialog-full-player"]') as HTMLButtonElement;
+    expect(fullPlayer).not.toBeNull();
+    expect(fullPlayer.textContent).toContain('Open full audiobook player');
+    expect(fullPlayer.textContent).toContain('Leave the text and listen in the full player');
 
     row.click();
     fixture.detectChanges();
@@ -309,6 +310,81 @@ describe('ReaderShell header tools', () => {
     expect(start).toHaveBeenCalledWith('book-2', expect.objectContaining({ autoPlay: true }));
     expect(shell.listenOpen()).toBe(false);
     expect(document.querySelector('[data-testid="listen-dialog"]')).toBeNull();
+
+    // Tapping header Listen while active stops listening directly without opening a dialog.
+    shell.readAlong.active.set(true);
+    fixture.detectChanges();
+    expect(listen.classList).toContain('active');
+    expect(listen.getAttribute('aria-haspopup')).toBeNull();
+    listen.click();
+    fixture.detectChanges();
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(shell.listenOpen()).toBe(false);
+  });
+
+  it('switches to the full audiobook player from the Listen chooser', async () => {
+    const fixture = await render(pdfWithAudiobook);
+    const shell = fixture.componentInstance;
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+    (fixture.nativeElement.querySelector('[data-testid="reader-header-listen"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    (document.querySelector('[data-testid="listen-dialog-full-player"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(shell.listenOpen()).toBe(false);
+    expect(navigate).toHaveBeenCalledWith(['/read', 'book-2'], { queryParams: undefined });
+  });
+
+  it('opens the filtered edition switcher when choosing Full audiobook player with multiple audiobooks', async () => {
+    const fixture = await render({
+      ...pdfBook,
+      otherEditions: [
+        { id: 'book-2', type: 'audiobook', progressPercent: 0, hasFile: true },
+        { id: 'book-3', type: 'audiobook', progressPercent: 0, hasFile: true },
+      ],
+    });
+    const shell = fixture.componentInstance;
+
+    (fixture.nativeElement.querySelector('[data-testid="reader-header-listen"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    (document.querySelector('[data-testid="listen-dialog-full-player"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(shell.listenOpen()).toBe(false);
+    expect(shell.switchEditionOpen()).toBe(true);
+    expect(shell.switchEditionFilter()).toBe('audio');
+  });
+
+  it('starts Read aloud directly in one tap when there is no paired audiobook', async () => {
+    vi.spyOn(BrowserVoice, 'isSupported').mockReturnValue(true);
+    const fixture = await render(epubBook);
+    const shell = fixture.componentInstance;
+    shell.readAloud.attach({
+      language: () => 'en',
+      begin: async () => null,
+      step: async () => null,
+      upcoming: () => [],
+      end: () => undefined,
+      userMoved: signal(0),
+    });
+    fixture.detectChanges();
+    const toggleReadAloud = vi.spyOn(shell, 'toggleReadAloud').mockResolvedValue(undefined);
+
+    const listen = fixture.nativeElement.querySelector('[data-testid="reader-header-listen"]') as HTMLButtonElement;
+    expect(listen).not.toBeNull();
+    expect(listen.getAttribute('aria-haspopup')).toBeNull();
+
+    listen.click();
+    fixture.detectChanges();
+
+    expect(toggleReadAloud).toHaveBeenCalledTimes(1);
+    expect(shell.listenOpen()).toBe(false);
   });
 
   it('names the search shortcut under Search in book on a keyboard layout only', async () => {
@@ -349,10 +425,18 @@ describe('ReaderShell header tools', () => {
     );
   });
 
-  it('opens the edition dialog from More and closes the menu', async () => {
-    const fixture = await render(pdfWithAudiobook);
+  it('opens the non-audio edition dialog from More and closes the menu', async () => {
+    const fixture = await render({
+      ...pdfWithAudiobook,
+      otherEditions: [
+        { id: 'book-2', type: 'audiobook', progressPercent: 0, hasFile: true },
+        { id: 'ebook-3', type: 'ebook', format: 'EPUB', fileName: 'book.epub', progressPercent: 0, hasFile: true },
+      ],
+    });
     const shell = fixture.componentInstance;
-    openMore(fixture);
+    expect(openMore(fixture)).toEqual(['Search in book', 'Switch to ebook', 'Send feedback']);
+    expect(moreSectionLabels()).toEqual(['Switch edition']);
+    expect(moreItem('reader-switch-edition')?.textContent).toContain('Leave PDF · pick up at this page');
 
     moreItem('reader-switch-edition')!.click();
     // A PDF reads its page text before the dialog opens.
@@ -360,6 +444,7 @@ describe('ReaderShell header tools', () => {
     fixture.detectChanges();
 
     expect(shell.switchEditionOpen()).toBe(true);
+    expect(shell.switchEditionFilter()).toBe('text');
     expect(shell.moreOpen()).toBe(false);
   });
 
@@ -394,12 +479,12 @@ describe('ReaderShell header tools', () => {
     expect(openMore(fixture)).toEqual(['Send feedback']);
   });
 
-  it('names the edition only when there is one to open', async () => {
+  it('names Switch to another edition when there are multiple non-audio editions', async () => {
     const fixture = await render({
       ...pdfBook,
       otherEditions: [
-        { id: 'book-2', type: 'audiobook', progressPercent: 0, hasFile: true },
-        { id: 'book-3', type: 'audiobook', progressPercent: 0, hasFile: true },
+        { id: 'ebook-2', type: 'ebook', format: 'EPUB', fileName: 'a.epub', progressPercent: 0, hasFile: true },
+        { id: 'ebook-3', type: 'ebook', format: 'PDF', fileName: 'b.pdf', progressPercent: 0, hasFile: true },
       ],
     });
 
@@ -418,49 +503,42 @@ describe('ReaderShell header tools', () => {
     expect(moreButton(audio)).toBeNull();
   });
 
-  it('offers only Switch edition from an audiobook with a companion ebook', async () => {
-    const fixture = await render({
+  it('omits paired-ebook Switch edition from More on an audiobook, but keeps another audiobook edition', async () => {
+    const pairedOnly = await render({
       ...audioBook,
       otherEditions: [{ id: 'ebook-2', type: 'ebook', format: 'EPUB', fileName: 'book.epub', progressPercent: 0, hasFile: true }],
     });
 
-    expect(openMore(fixture)).toEqual(['Switch to ebook', 'Send feedback']);
+    expect(openMore(pairedOnly)).toEqual(['Send feedback']);
+    expect(moreSectionLabels()).toEqual([]);
+    expect(moreItem('reader-switch-edition')).toBeNull();
+    pairedOnly.destroy();
+
+    const withSecondAudio = await render({
+      ...audioBook,
+      otherEditions: [
+        { id: 'ebook-2', type: 'ebook', format: 'EPUB', fileName: 'book.epub', progressPercent: 0, hasFile: true },
+        { id: 'audio-2', type: 'audiobook', progressPercent: 0, hasFile: true },
+      ],
+    });
+    expect(openMore(withSecondAudio)).toEqual(['Switch to audiobook', 'Send feedback']);
     expect(moreSectionLabels()).toEqual(['Switch edition']);
-    expect(document.querySelectorAll('[data-testid="reader-more-menu"] hr').length).toBe(1);
     expect(moreItem('reader-switch-edition')?.textContent).toContain('Stop audio · pick up at this spot');
+    moreItem('reader-switch-edition')!.click();
+    withSecondAudio.detectChanges();
+    expect(withSecondAudio.componentInstance.switchEditionOpen()).toBe(true);
+    expect(withSecondAudio.componentInstance.switchEditionFilter()).toBe('audio');
+    withSecondAudio.destroy();
   });
 
-  it('starts and stops paired listening from the header Listen button without opening a dialog', async () => {
-    const fixture = await render(pdfWithAudiobook);
-    const shell = fixture.componentInstance;
-    const start = vi.spyOn(shell.readAlong, 'start').mockImplementation(() => undefined);
-    const stop = vi.spyOn(shell.readAlong, 'stop').mockImplementation(() => undefined);
-    const listen = fixture.nativeElement.querySelector('[data-testid="reader-header-listen"]') as HTMLButtonElement;
-    expect(listen.getAttribute('title')).toBe('Listen');
-    expect(listen.classList).not.toContain('active');
-
-    listen.click();
-    fixture.detectChanges();
-
-    expect(start).toHaveBeenCalledWith('book-2', expect.objectContaining({ autoPlay: true }));
-    expect(shell.listenOpen()).toBe(false);
-    expect(document.querySelector('[data-testid="listen-dialog"]')).toBeNull();
-
-    shell.readAlong.active.set(true);
-    fixture.detectChanges();
-    expect(listen.classList).toContain('active');
-    listen.click();
-    fixture.detectChanges();
-    expect(stop).toHaveBeenCalledTimes(1);
-  });
-
-  it('opens the paired ebook from the audio header Read button with listenAlong', async () => {
+  it('opens the Read the book chooser from the audio header Read button with Read along and Switch to ebook', async () => {
     const fixture = await render({
       ...audioBook,
       otherEditions: [
         { id: 'ebook-2', type: 'ebook', format: 'EPUB', fileName: 'book.epub', progressPercent: 0, hasFile: true },
       ],
     });
+    const shell = fixture.componentInstance;
     const router = TestBed.inject(Router);
     const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
 
@@ -472,14 +550,41 @@ describe('ReaderShell header tools', () => {
     ]);
     const read = fixture.nativeElement.querySelector('[data-testid="reader-header-read"]') as HTMLButtonElement;
     expect(read.getAttribute('title')).toBe('Read');
+    expect(read.getAttribute('aria-haspopup')).toBe('dialog');
 
     read.click();
-    await fixture.whenStable();
+    fixture.detectChanges();
 
+    expect(shell.readOpen()).toBe(true);
+    expect(document.querySelector('#read-dialog-title')?.textContent?.trim()).toBe('Read the book');
+    const readAlongRow = document.querySelector('[data-testid="read-dialog-read-along"]') as HTMLButtonElement;
+    const switchEbookRow = document.querySelector('[data-testid="read-dialog-switch-ebook"]') as HTMLButtonElement;
+    expect(readAlongRow.textContent).toContain('Read along with audio');
+    expect(readAlongRow.textContent).toContain('Open the ebook and keep listening');
+    expect(switchEbookRow.textContent).toContain('Switch to ebook');
+    expect(switchEbookRow.textContent).toContain('Pause audio and read from this spot');
+
+    // Choosing Read along with audio opens the paired ebook with live listenAlong handoff.
+    readAlongRow.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(shell.readOpen()).toBe(false);
     expect(navigate).toHaveBeenCalledWith(
       ['/read', 'ebook-2'],
       expect.objectContaining({ queryParams: expect.objectContaining({ listenAlong: 'book-1' }) }),
     );
+
+    // Reopen and choose Switch to ebook: opens paired ebook without listenAlong.
+    navigate.mockClear();
+    read.click();
+    fixture.detectChanges();
+    (document.querySelector('[data-testid="read-dialog-switch-ebook"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(shell.readOpen()).toBe(false);
+    expect(navigate).toHaveBeenCalledWith(['/read', 'ebook-2'], undefined);
   });
 
   it('keeps dense read-along text sync off when the host does not advertise supportsBookSync', async () => {
@@ -499,9 +604,7 @@ describe('ReaderShell header tools', () => {
       otherEditions: [{ id: 'book-2', type: 'audiobook', progressPercent: 0, hasFile: true }],
     });
     expect(selfHostedEpub.componentInstance.canSyncReadAlongText()).toBe(true);
-    openMore(selfHostedEpub);
-    expect(moreItem('reader-switch-edition')?.textContent).toContain('Leave ebook · pick up at this page');
-    moreItem('reader-listen')!.click();
+    (selfHostedEpub.nativeElement.querySelector('[data-testid="reader-header-listen"]') as HTMLButtonElement).click();
     selfHostedEpub.detectChanges();
     expect(document.querySelector('[data-testid="listen-dialog-audiobook"]')?.textContent).toContain(
       'Plays alongside and marks the sentence it reads',

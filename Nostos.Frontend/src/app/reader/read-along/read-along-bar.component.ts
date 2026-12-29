@@ -43,6 +43,8 @@ export class ReadAlongBarComponent {
   readonly canSyncText = input(false);
   /** True when this device can read the ebook aloud with an AI/device voice. */
   readonly canSwitchToReadAloud = input(false);
+  /** True when handing off to the full audiobook player is offered in the options menu. */
+  readonly canOpenFullAudioPlayer = input(true);
 
   readonly editionSelected = output<string>();
   readonly switchToReadAloud = output<void>();
@@ -68,7 +70,9 @@ export class ReadAlongBarComponent {
     () => this.hasMultipleEditions() || this.canSwitchToReadAloud(),
   );
 
-  readonly hasMenuItems = computed(() => this.canSyncText() || this.hasAudioSource());
+  readonly hasMenuItems = computed(
+    () => this.canSyncText() || this.canOpenFullAudioPlayer() || this.hasAudioSource(),
+  );
 
   editionLabel(edition: EditionSummaryDto): string {
     const parts = [edition.narrator, edition.edition, edition.duration].filter(

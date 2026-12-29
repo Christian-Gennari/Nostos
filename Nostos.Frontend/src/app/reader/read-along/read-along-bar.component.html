@@ -99,16 +99,6 @@
 
   <button
     appIconButton
-    icon="arrow-square-out"
-    [glyphSize]="18"
-    (click)="openInAudioReader.emit()"
-    title="Full audio player"
-    aria-label="Full audio player"
-    data-testid="read-along-open-full"
-  ></button>
-
-  <button
-    appIconButton
     icon="x"
     [glyphSize]="18"
     (click)="controller.stop()"
@@ -130,8 +120,16 @@
       data-testid="read-along-follow-toggle"
     >Follow &amp; highlight text</button>
     }
+    @if (canOpenFullAudioPlayer()) {
+    <button
+      nostosMenuItem
+      icon="arrow-square-out"
+      (triggered)="openInAudioReader.emit()"
+      data-testid="read-along-open-full"
+    >Full audio player</button>
+    }
     @if (hasAudioSource()) {
-      @if (canSyncText()) {
+      @if (canSyncText() || canOpenFullAudioPlayer()) {
       <hr nostosMenuSeparator />
       }
       <div class="read-along-menu-heading" role="presentation">Audio source</div>

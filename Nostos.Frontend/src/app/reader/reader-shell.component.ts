@@ -53,7 +53,8 @@ import { AudioReader } from './audio-reader/audio-reader.component';
 import { EditionSummaryDto } from '../core/dtos/book.dtos';
 import { SwitchEditionDialog } from './switch-edition/switch-edition-dialog.component';
 import { ListenDialog } from './listen/listen-dialog.component';
-import { EditionPlaceKeeper, KeeperPlace } from './switch-edition/edition-place-keeper';
+import { ReadDialog } from './read/read-dialog.component';
+import { EditionPlaceKeeper, KeeperPlace, rememberSwitched } from './switch-edition/edition-place-keeper';
 import { AlignmentService } from '../core/services/alignment.service';
 import type { AlignmentLocatedResult } from '../core/dtos/alignment.dtos';
 import {
@@ -81,6 +82,7 @@ import {
   hasReaderSourceParams,
   parseReaderNavigationIntent,
   readerSourceQueryParams,
+  type ReaderSourceQueryParams,
 } from '../core/reader-link';
 import { ReaderLookupSession } from './reader-lookup-session';
 import {
@@ -217,6 +219,7 @@ import { EmptyStateComponent } from '../ui/empty-state/empty-state.component';
     AudioReader,
     SwitchEditionDialog,
     ListenDialog,
+    ReadDialog,
     BrainNoteDialogsComponent,
     IconButtonComponent,
     ButtonComponent,
@@ -723,8 +726,26 @@ export class ReaderShell implements OnInit, OnDestroy {
     return editions.filter((edition) => edition.id !== book?.id && edition.hasFile);
   });
 
+  /**
+   * Editions offered under "Switch edition" in the More menu:
+   * - In EPUB/PDF readers, paired audiobooks live inside the Listen chooser, so
+   *   More only lists other non-audio editions (e.g. another EPUB or PDF).
+   * - In the audiobook reader, paired ebooks live inside the Read chooser, so
+   *   More only lists other audiobook editions.
+   */
+  private readonly moreSwitchEditions = computed<EditionSummaryDto[]>(() => {
+    const type = this.fileType();
+    if (type === 'epub' || type === 'pdf') {
+      return this.pairedEbooks();
+    }
+    if (type === 'audio') {
+      return this.companionAudiobooks();
+    }
+    return this.switchableEditions();
+  });
+
   readonly canSwitchEdition = computed(
-    () => !this.loadError() && !!this.fileType() && this.switchableEditions().length > 0,
+    () => !this.loadError() && !!this.fileType() && this.moreSwitchEditions().length > 0,
   );
 
   /**
@@ -732,15 +753,18 @@ export class ReaderShell implements OnInit, OnDestroy {
    * audiobook, an open book when none is, the editions mark when they are mixed.
    */
   readonly switchEditionIcon = computed<'headphones' | 'book-open' | 'stack'>(() => {
-    const editions = this.switchableEditions();
-    const audio = editions.filter((edition) => edition.type?.toLowerCase() === 'audiobook').length;
+    const editions = this.moreSwitchEditions();
+    const audio = editions.filter((edition) => {
+      const value = edition.type?.toLowerCase();
+      return value === 'audiobook' || value === 'audio';
+    }).length;
     if (audio === editions.length) return 'headphones';
     return audio === 0 ? 'book-open' : 'stack';
   });
 
   /** The More menu names the edition it opens when there is just one. */
   readonly switchEditionLabel = computed(() => {
-    if (this.switchableEditions().length === 1) {
+    if (this.moreSwitchEditions().length === 1) {
       if (this.switchEditionIcon() === 'headphones') return 'Switch to audiobook';
       if (this.switchEditionIcon() === 'book-open') return 'Switch to ebook';
     }
@@ -756,9 +780,9 @@ export class ReaderShell implements OnInit, OnDestroy {
   // --- More menu ---
 
   /**
-   * The header's fourth tool. It holds what is reached for once in a session,
-   * so the header stays four tools at every width instead of growing a button
-   * per feature.
+   * The header's overflow tool. It holds what is reached for once in a session,
+   * so the header stays calm at every width instead of growing a button per
+   * feature.
    */
   @ViewChild('moreTrigger', { read: MenuTriggerDirective }) private moreTrigger?: MenuTriggerDirective;
   @ViewChild('moreTrigger', { read: ElementRef }) private moreButton?: ElementRef<HTMLButtonElement>;
@@ -769,20 +793,14 @@ export class ReaderShell implements OnInit, OnDestroy {
     () => !this.loadError() && (this.fileType() === 'epub' || this.fileType() === 'pdf'),
   );
 
-  /** Page-level tools shown at the top of More before grouped audio/edition sections. */
+  /** Page-level tools shown at the top of More before grouped edition/feedback sections. */
   readonly moreHasPageTools = computed(
     () => this.moreHasReadingTools() || this.canMarkPassageHere(),
-  );
-
-  /** In-page audio modes (paired audiobook listen-along and/or TTS read-aloud). */
-  readonly moreHasListenTools = computed(
-    () => this.canListenAlong() || this.readAloudOffered(),
   );
 
   readonly hasMoreTools = computed(
     () =>
       this.moreHasPageTools() ||
-      this.moreHasListenTools() ||
       this.canSwitchEdition() ||
       !!this.feedbackUrl(),
   );
@@ -810,7 +828,10 @@ export class ReaderShell implements OnInit, OnDestroy {
 
   /** Playable companion audiobook editions of the open work. */
   readonly companionAudiobooks = computed<EditionSummaryDto[]>(() =>
-    this.switchableEditions().filter((edition) => edition.type?.toLowerCase() === 'audiobook'),
+    this.switchableEditions().filter((edition) => {
+      const value = edition.type?.toLowerCase();
+      return value === 'audiobook' || value === 'audio';
+    }),
   );
 
   /** Readable ebook editions paired with an open audiobook. */
@@ -860,18 +881,21 @@ export class ReaderShell implements OnInit, OnDestroy {
     return undefined;
   }
 
-  /** What the Listen item offers: the paired audiobook, and read aloud when this device has a voice. */
-  readonly listenHint = computed(() =>
-    this.readAloudOffered() ? 'Paired audiobook or read-aloud voice' : 'Paired audiobook',
-  );
-
-  /** The Listen dialog: paired audiobook or read aloud, chosen from More. */
+  /** The Listen dialog: read along, full audiobook player, or read aloud. */
   readonly listenOpen = signal(false);
+
+  /** The Read dialog (audiobook reader): read along with audio, or switch to ebook. */
+  readonly readOpen = signal(false);
 
   openListen(): void {
     if (!this.canListenAlong()) return;
     this.typoOpen.set(false);
     this.listenOpen.set(true);
+  }
+
+  openRead(): void {
+    if (!this.canHeaderRead()) return;
+    this.readOpen.set(true);
   }
 
   /** From the Listen dialog, inside the tap so the audio may start on a phone. */
@@ -880,17 +904,57 @@ export class ReaderShell implements OnInit, OnDestroy {
     this.startListenAlong(audioBookId);
   }
 
+  /** From the Listen dialog: leave the ebook and open the full audiobook player. */
+  chooseFullAudioPlayer(): void {
+    this.listenOpen.set(false);
+    const audiobooks = this.companionAudiobooks();
+    if (audiobooks.length === 0) return;
+    if (audiobooks.length > 1) {
+      this.openSwitchEditionFor('audio');
+      return;
+    }
+    if (this.readAlong.active()) {
+      this.openCompanionAudioReader();
+      return;
+    }
+    this.switchToFullAudioPlayer(audiobooks[0]);
+  }
+
   /** From the Listen dialog, inside the tap so the voice may start on a phone. */
   chooseReadAloud(): void {
     this.listenOpen.set(false);
     void this.toggleReadAloud();
   }
 
+  /** From the Read dialog on an audiobook: open the ebook and keep listening. */
+  chooseReadAlongFromAudio(): void {
+    this.readOpen.set(false);
+    this.switchToPairedEbook();
+  }
+
+  /** From the Read dialog on an audiobook: pause audio and switch to the ebook. */
+  chooseSwitchToEbookFromAudio(): void {
+    this.readOpen.set(false);
+    const ebooks = this.pairedEbooks();
+    if (ebooks.length === 0) return;
+    if (ebooks.length > 1) {
+      this.openSwitchEditionFor('text');
+      return;
+    }
+    this.navigateToPairedEbook(ebooks[0], { liveAudio: false });
+  }
+
   toggleReadAlong(): void {
     this.toggleListen();
   }
 
-  /** One-tap Listen in the header: stop any listening, or start audio/read-aloud. */
+  /**
+   * Header Listen button (intent first, method second):
+   * - Stop whichever listening mode is currently active.
+   * - When a paired audiobook exists, open the Listen chooser (Read along,
+   *   Full audiobook player, and optionally Read aloud).
+   * - Otherwise start Read aloud directly in one tap.
+   */
   toggleListen(): void {
     if (this.readAlong.active()) {
       this.readAlong.stop();
@@ -900,9 +964,8 @@ export class ReaderShell implements OnInit, OnDestroy {
       this.readAloud.stop();
       return;
     }
-    const target = this.companionAudiobooks()[0];
-    if (target) {
-      this.startListenAlong(target.id);
+    if (this.canListenAlong()) {
+      this.openListen();
       return;
     }
     if (this.readAloudOffered()) {
@@ -1009,35 +1072,120 @@ export class ReaderShell implements OnInit, OnDestroy {
     void this.router.navigate(['/read', handoff.audioBookId], { queryParams });
   }
 
-  /** Header Read button on an audiobook: open the paired ebook and keep audio playing. */
+  /** Leave the ebook and open a single paired audiobook in the full player at the matched spot. */
+  private switchToFullAudioPlayer(audio: EditionSummaryDto): void {
+    const book = this.book();
+    const type = this.fileType();
+    if (!book?.id || (type !== 'epub' && type !== 'pdf')) return;
+
+    const intent = this.lookupSession.active() ? 'lookup' : 'continue';
+    const navigateWithExcerpt = (excerpt: string | null) => {
+      const trimmed = excerpt?.trim() ?? '';
+      if (!trimmed) {
+        const queryParams = intent === 'lookup' ? { intent: 'lookup' as const } : undefined;
+        void this.router.navigate(['/read', audio.id], { queryParams });
+        return;
+      }
+
+      void (async () => {
+        let queryParams: ReaderSourceQueryParams | undefined =
+          intent === 'lookup' ? { intent: 'lookup' } : undefined;
+        try {
+          const alignment = this.injector.get(AlignmentService);
+          const result = await firstValueFrom(
+            alignment.locateAudio(book.id, { targetBookId: audio.id, excerpt: trimmed }),
+          );
+          if (result.located) {
+            if (Number.isFinite(result.positionSeconds) && result.positionSeconds >= 0) {
+              if (intent !== 'lookup') rememberSwitched(book.id, audio.id);
+              queryParams = readerSourceQueryParams({ sourceTime: result.positionSeconds }, intent);
+            }
+          } else if (
+            typeof result.approximatePositionSeconds === 'number' &&
+            Number.isFinite(result.approximatePositionSeconds) &&
+            result.approximatePositionSeconds >= 0
+          ) {
+            queryParams = readerSourceQueryParams(
+              { sourceTime: result.approximatePositionSeconds },
+              intent,
+            );
+          }
+        } catch {
+          // Alignment is optional: fall back to opening the audiobook where it was left.
+        }
+        void this.router.navigate(['/read', audio.id], { queryParams });
+      })();
+    };
+
+    if (type === 'pdf') {
+      const bookId = book.id;
+      void (this.pdfReader()?.visibleExcerpt?.() ?? Promise.resolve(null))
+        .catch(() => null)
+        .then((excerpt) => {
+          if (this.book()?.id !== bookId) return;
+          navigateWithExcerpt(excerpt);
+        });
+      return;
+    }
+
+    navigateWithExcerpt(this.epubReader()?.visibleExcerpt?.() ?? null);
+  }
+
+  /** Open the paired ebook and keep the audiobook playing via live handoff. */
   switchToPairedEbook(): void {
     const ebook = this.pairedEbooks()[0];
-    const audioBookId = this.book()?.id;
-    if (!ebook || !audioBookId) return;
+    if (!ebook) return;
+    this.navigateToPairedEbook(ebook, { liveAudio: true });
+  }
 
-    const position = this.audioReader()?.playbackPosition?.() ?? this.audioReader()?.currentTime?.() ?? 0;
+  private navigateToPairedEbook(
+    ebook: EditionSummaryDto,
+    options: { liveAudio: boolean },
+  ): void {
+    const audioBookId = this.book()?.id;
+    if (!audioBookId) return;
+
     const intent = this.lookupSession.active() ? 'lookup' : 'continue';
+    const reader = this.audioReader();
+    const position = options.liveAudio
+      ? (reader?.playbackPosition?.() ?? reader?.currentTime?.() ?? 0)
+      : intent === 'continue'
+        ? (reader?.handoffPosition?.() ?? reader?.playbackPosition?.() ?? reader?.currentTime?.() ?? 0)
+        : (reader?.playbackPosition?.() ?? reader?.currentTime?.() ?? 0);
+
     const queryParams: Record<string, string | number> = {};
     // Read-along keeps the audio playing across a normal switch. A lookup
     // switch leaves both editions' saved places untouched, so it does not
     // hand the live audio over or start companion playback.
-    if (intent === 'continue') queryParams['listenAlong'] = audioBookId;
-    else queryParams['intent'] = 'lookup';
-    const navigate = () => {
-      if (intent === 'continue') {
-        this.audioReader()?.handoffPlayer?.();
-      } else {
-        this.audioReader()?.cancelPendingProgress?.();
+    if (options.liveAudio && intent === 'continue') {
+      queryParams['listenAlong'] = audioBookId;
+    } else if (intent === 'lookup') {
+      queryParams['intent'] = 'lookup';
+    }
+
+    const navigate = (located: boolean) => {
+      if (options.liveAudio && intent === 'continue') {
+        reader?.handoffPlayer?.();
+      } else if (intent === 'lookup') {
+        reader?.cancelPendingProgress?.();
       }
-      void this.router.navigate(['/read', ebook.id], { queryParams });
+      if (!options.liveAudio && located && intent !== 'lookup') {
+        rememberSwitched(audioBookId, ebook.id);
+      }
+      const hasParams = Object.keys(queryParams).length > 0;
+      void this.router.navigate(
+        ['/read', ebook.id],
+        hasParams ? { queryParams } : undefined,
+      );
     };
 
     if (!(position > 0)) {
-      navigate();
+      navigate(false);
       return;
     }
 
     void (async () => {
+      let located = false;
       try {
         const alignment = this.injector.get(AlignmentService);
         const result = await firstValueFrom(
@@ -1047,6 +1195,7 @@ export class ReaderShell implements OnInit, OnDestroy {
           }),
         );
         if (result.located) {
+          located = true;
           queryParams['intent'] = intent;
           if (result.pdf && Number.isInteger(result.pdf.pageNumber) && result.pdf.pageNumber > 0) {
             queryParams['sourcePage'] = result.pdf.pageNumber;
@@ -1065,7 +1214,7 @@ export class ReaderShell implements OnInit, OnDestroy {
       } catch {
         // Matching is optional: open the paired ebook where it was left.
       }
-      navigate();
+      navigate(located);
     })();
   }
 
@@ -1352,17 +1501,25 @@ export class ReaderShell implements OnInit, OnDestroy {
   );
 
   readonly switchEditionOpen = signal(false);
+  readonly switchEditionFilter = signal<'all' | 'audio' | 'text'>('all');
   readonly switchAudioPosition = signal<number | null>(null);
   readonly switchVisibleExcerpt = signal<string | null>(null);
 
   /**
-   * Captures where the reader is right now, then opens the dialog. The
-   * position is read once, on opening: the audiobook pauses and saves, and the
-   * ebook reports the first text on the visible page.
+   * Captures where the reader is right now, then opens the dialog for the
+   * editions shown in the More menu (non-audio from ebooks, other audiobooks
+   * from audio).
    */
   openSwitchEdition(): void {
     if (!this.canSwitchEdition()) return;
+    const type = this.fileType();
+    const filter: 'all' | 'audio' | 'text' =
+      type === 'audio' ? 'audio' : type === 'epub' || type === 'pdf' ? 'text' : 'all';
+    this.openSwitchEditionFor(filter);
+  }
 
+  private openSwitchEditionFor(filter: 'all' | 'audio' | 'text'): void {
+    this.switchEditionFilter.set(filter);
     this.switchAudioPosition.set(
       this.fileType() === 'audio' ? (this.audioReader()?.handoffPosition?.() ?? null) : null,
     );
@@ -1930,6 +2087,7 @@ export class ReaderShell implements OnInit, OnDestroy {
       !this.loadError() &&
       !!this.book() &&
       (this.immersiveReader() || this.fileType() === 'audio') &&
+      !(this.readAlong.active() && this.readAlong.detached()) &&
       (this.lookupSession.active() ||
         !!this.lookupSession.placeMovedUndo() ||
         !!this.lookupSession.resumeOffer()),

@@ -4950,7 +4950,11 @@ describe('ReaderShell audiobook and read-along lookup (PR 3: Cases 15–19)', ()
     expect(stub.cancelPendingProgress).toHaveBeenCalled();
     expect(books.updateProgress).not.toHaveBeenCalled();
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('[data-testid="reader-lookup-bar"]')).not.toBeNull();
+    // Lookup stays active under the hood to protect the saved ebook place, but
+    // the generic lookup-bar is suppressed while read-along-detached is shown.
+    expect(shell.lookupBarVisible()).toBe(false);
+    expect(fixture.nativeElement.querySelector('[data-testid="reader-lookup-bar"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="read-along-detached"]')).not.toBeNull();
 
     // Return to audio ends lookup without committing the browsed page.
     const triggerBefore = shell.readAlong.returnToAudioTrigger();
@@ -4966,6 +4970,8 @@ describe('ReaderShell audiobook and read-along lookup (PR 3: Cases 15–19)', ()
     stub.readAlongSync.userMoved.update((count) => count + 1);
     fixture.detectChanges();
     expect(shell.lookupSession.active()).toBe(true);
+    expect(shell.lookupBarVisible()).toBe(false);
+    expect(fixture.nativeElement.querySelector('[data-testid="reader-lookup-bar"]')).toBeNull();
     stub.saveCurrentPlaceNow.mockReturnValue({ location: 'cfi-browsed', percentage: 70 });
     stub.progress.set({ label: 'Page 7', percentage: 70 });
     shell.readAlong.duration.set(1000);
@@ -4984,6 +4990,43 @@ describe('ReaderShell audiobook and read-along lookup (PR 3: Cases 15–19)', ()
     expect(shell.book()?.progressPercent).toBe(70);
     expect(seekTo).toHaveBeenCalledWith(700);
     expect(reprioritize).toHaveBeenCalledWith(700, null);
+    fixture.destroy();
+  });
+
+  it('reveals the lookup bar again if read-along stops while detached or on a finished book after Return to audio', async () => {
+    const finishedBook = ebookBook({
+      finishedAt: '2026-11-01T00:00:00Z',
+      progressPercent: 100,
+    });
+    const fixture = await mountEbook({}, finishedBook);
+    const shell = fixture.componentInstance;
+    const stub = epubStubOf(fixture);
+    shell.readAlong.active.set(true);
+    shell.readAlong.syncMap.set(syncMap);
+    shell.readAlong.followAndHighlight.set(true);
+    shell.readAlong.followState.set('following');
+    fixture.detectChanges();
+
+    // Finished lookup is visible while following (not detached).
+    expect(shell.lookupSession.isFinishedLookup()).toBe(true);
+    expect(shell.lookupBarVisible()).toBe(true);
+    expect(fixture.nativeElement.querySelector('[data-testid="reader-lookup-bar"]')).not.toBeNull();
+
+    // Detaching suppresses the lookup bar while read-along-detached is shown.
+    stub.readAlongSync.userMoved.update((count) => count + 1);
+    fixture.detectChanges();
+    expect(shell.readAlong.detached()).toBe(true);
+    expect(shell.lookupBarVisible()).toBe(false);
+    expect(fixture.nativeElement.querySelector('[data-testid="reader-lookup-bar"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="read-along-detached"]')).not.toBeNull();
+
+    // Return to audio leaves finished lookup intact and restores the Finished bar.
+    shell.returnToReadAlongAudio();
+    fixture.detectChanges();
+    expect(shell.readAlong.detached()).toBe(false);
+    expect(shell.lookupSession.isFinishedLookup()).toBe(true);
+    expect(shell.lookupBarVisible()).toBe(true);
+    expect(fixture.nativeElement.querySelector('[data-testid="reader-lookup-bar"]')).not.toBeNull();
     fixture.destroy();
   });
 

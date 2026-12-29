@@ -270,6 +270,15 @@ read-only scheduled-audit contract, see `.agents/README.md`.
 - **Visual changes:** verify in a real browser and attach before/after
   evidence. Downscaled screenshots hide defects — check at 1:1. `npm run
   preview` (§2) produces them for both deployments.
+- **Intent first, method second:** when one user intent can be fulfilled in
+  more than one way (for example, adding a book to To read manually or from the
+  library, or listening to an ebook via read-along, the full audiobook player,
+  or read aloud), expose **one** control for the intent — never two or more
+  competing buttons on the same screen. Activating that control reveals the
+  methods in a polished choice modal (`app-modal-shell` + `appChoiceRow` +
+  `appIconTile` with clear titles and short descriptions), not a bare floating
+  dropdown. Never duplicate the same action across the header, toolbar,
+  overflow menu, and floating bars at once.
 
 ---
 
