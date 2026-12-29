@@ -252,7 +252,7 @@ public sealed class JsonBase64SttProvider(
 
             if (response.StatusCode == HttpStatusCode.TooManyRequests)
             {
-                throw SttException.RateLimited();
+                throw SttException.RateLimited(SttException.ReadRetryAfter(response));
             }
 
             if (response.StatusCode == HttpStatusCode.RequestEntityTooLarge)

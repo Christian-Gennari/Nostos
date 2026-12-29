@@ -60,6 +60,9 @@ public sealed class SttException(string code, string message) : Exception(messag
 {
     public string Code { get; } = code;
 
+    /// <summary>How long the provider asked to wait, when it said so (HTTP 429).</summary>
+    public TimeSpan? RetryAfter { get; init; }
+
     public static SttException Disabled() => new(
         SttErrorCodes.Disabled,
         "Speech-to-text is disabled. Set Speech:Enabled=true and configure a provider to use voice capture.");
@@ -82,9 +85,21 @@ public sealed class SttException(string code, string message) : Exception(messag
         SttErrorCodes.Permission,
         "The transcription provider rejected the configured credential.");
 
-    public static SttException RateLimited() => new(
+    public static SttException RateLimited(TimeSpan? retryAfter = null) => new(
         SttErrorCodes.RateLimited,
-        "Voice transcription is temporarily busy. Try again shortly.");
+        "Voice transcription is temporarily busy. Try again shortly.")
+    {
+        RetryAfter = retryAfter is { } wait && wait > TimeSpan.Zero ? wait : null,
+    };
+
+    /// <summary>Reads a Retry-After header given either as seconds or as a date.</summary>
+    public static TimeSpan? ReadRetryAfter(HttpResponseMessage response) =>
+        response.Headers.RetryAfter switch
+        {
+            { Delta: { } delta } => delta,
+            { Date: { } date } => date - DateTimeOffset.UtcNow,
+            _ => null,
+        };
 
     public static SttException TimedOut() => new(
         SttErrorCodes.Timeout,

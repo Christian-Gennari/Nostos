@@ -199,14 +199,160 @@ public sealed class SttSyncMapGeneratorTests
         final.Snapshot!.IsPartial.Should().BeFalse();
     }
 
+    private const string ChapterText = "Call me Ishmael some years ago never mind how long precisely.";
+
+    [Fact]
+    public async Task Rate_limited_chunks_wait_and_finish_instead_of_failing_the_run()
+    {
+        var clock = new InstantClock();
+        var transcriber = new ScriptedTranscriber(call => call is >= 2 and <= 7
+            ? throw SttException.RateLimited()
+            : Spoken(ChapterText));
+        var updates = new List<SyncMapProgressUpdate>();
+
+        await MakeGenerator(new RecordingChunkCutter(), transcriber, clock).GenerateAsync(
+            MakeContext(MakeSnapshot([(0, ChapterText)]), 1200, null, null),
+            (update, _) => { updates.Add(update); return Task.CompletedTask; });
+
+        updates[^1].CompletedChunks.Should().Be(4);
+        updates[^1].Snapshot!.IsPartial.Should().BeFalse();
+        updates[^1].Snapshot!.Resume.Should().BeNull("a finished map carries no transcript");
+        clock.LongestDelay.Should().BeLessThanOrEqualTo(
+            SttSyncMapGenerator.HeartbeatInterval,
+            "a waiting job must report before a host treats it as abandoned");
+    }
+
+    [Fact]
+    public async Task Rate_limit_without_any_progress_gives_up_with_the_rate_limit_code()
+    {
+        var transcriber = new ScriptedTranscriber(call => call == 1
+            ? Spoken(ChapterText)
+            : throw SttException.RateLimited(TimeSpan.FromMinutes(10)));
+        var updates = new List<SyncMapProgressUpdate>();
+
+        var act = () => MakeGenerator(new RecordingChunkCutter(), transcriber, new InstantClock()).GenerateAsync(
+            MakeContext(MakeSnapshot([(0, ChapterText)]), 1200, null, null),
+            (update, _) => { updates.Add(update); return Task.CompletedTask; });
+
+        (await act.Should().ThrowAsync<SttException>()).Which.Code.Should().Be(SttErrorCodes.RateLimited);
+        updates.Last(update => update.Snapshot is not null).Snapshot!.Resume!.CompletedChunks.Should().Equal(0);
+    }
+
+    [Fact]
+    public async Task Rejected_credential_still_fails_at_once()
+    {
+        var transcriber = new ScriptedTranscriber(_ => throw SttException.PermissionDenied());
+
+        var act = () => MakeGenerator(new RecordingChunkCutter(), transcriber, new InstantClock()).GenerateAsync(
+            MakeContext(MakeSnapshot([(0, ChapterText)]), 1200, null, null),
+            (_, _) => Task.CompletedTask);
+
+        await act.Should().ThrowAsync<SttException>();
+        transcriber.Calls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Run_resumes_from_the_stored_transcript_and_only_cuts_the_missing_chunks()
+    {
+        var snapshot = MakeSnapshot([(0, ChapterText)]);
+        SyncMapDocument? partial = null;
+        var interrupted = new ScriptedTranscriber(call => call == 1
+            ? Spoken(ChapterText)
+            : throw SttException.PermissionDenied());
+        var first = () => MakeGenerator(new RecordingChunkCutter(), interrupted).GenerateAsync(
+            MakeContext(snapshot, 900, null, null),
+            (update, _) => { partial = update.Snapshot ?? partial; return Task.CompletedTask; });
+        await first.Should().ThrowAsync<SttException>();
+        partial!.Cues.Should().NotBeEmpty();
+
+        // The state survives the storage format.
+        var json = System.Text.Json.JsonSerializer.Serialize(partial);
+        var stored = System.Text.Json.JsonSerializer.Deserialize<SyncMapDocument>(json)!;
+
+        var cutter = new RecordingChunkCutter();
+        var updates = new List<SyncMapProgressUpdate>();
+        await MakeGenerator(cutter, new EmptyTranscriber()).GenerateAsync(
+            MakeContext(snapshot, 900, null, null) with { Resume = stored.Resume },
+            (update, _) => { updates.Add(update); return Task.CompletedTask; });
+
+        cutter.Calls.Select(call => call.Start).Should().BeEquivalentTo([295d, 595d]);
+        updates[0].CompletedChunks.Should().Be(1);
+        updates[0].Snapshot!.Cues.Should().BeEquivalentTo(partial.Cues);
+        updates[^1].Snapshot!.Cues.Should().BeEquivalentTo(partial.Cues);
+    }
+
+    [Fact]
+    public void Resume_state_from_another_chunk_plan_is_ignored()
+    {
+        SttSyncMapGenerator.TryRestore(new(120, [0], ""), 3, out _, out _).Should().BeFalse();
+        SttSyncMapGenerator.TryRestore(new(300, [3], ""), 3, out _, out _).Should().BeFalse();
+        SttSyncMapGenerator.TryRestore(new(300, [0], "word 1"), 3, out _, out _).Should().BeFalse();
+        SttSyncMapGenerator.TryRestore(new(300, [0], "word 1 2"), 3, out _, out var tokens).Should().BeTrue();
+        tokens.Should().Equal(new TimedTranscriptToken("word", 1, 2));
+    }
+
+    private static SttResult Spoken(string text) => new(text, "en", 30);
+
+    /// <summary>Every delay finishes at once and moves the clock by its length.</summary>
+    private sealed class InstantClock : TimeProvider
+    {
+        private readonly object _gate = new();
+        private DateTimeOffset _now = new(2026, 12, 30, 0, 0, 0, TimeSpan.Zero);
+
+        public TimeSpan LongestDelay { get; private set; }
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override DateTimeOffset GetUtcNow() { lock (_gate) return _now; }
+        public override long GetTimestamp() { lock (_gate) return _now.Ticks; }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            lock (_gate)
+            {
+                _now += dueTime;
+                if (dueTime > LongestDelay) LongestDelay = dueTime;
+            }
+
+            ThreadPool.QueueUserWorkItem(_ => callback(state));
+            return new FiredTimer();
+        }
+
+        private sealed class FiredTimer : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+            public void Dispose() { }
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class ScriptedTranscriber(Func<int, SttResult> answer) : IAlignmentTranscriber
+    {
+        private int _calls;
+        public int Calls => _calls;
+        public Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(true);
+
+        public Task<SttResult> TranscribeAsync(Stream audio, string fileName, string? contentType, string? languageHint, CancellationToken ct = default) =>
+            TranscribeWithTimestampsAsync(audio, fileName, contentType, languageHint, ct);
+
+        public async Task<SttResult> TranscribeWithTimestampsAsync(Stream audio, string fileName, string? contentType, string? languageHint, CancellationToken ct = default)
+        {
+            await Task.Yield();
+            audio.Length.Should().BeGreaterThan(0, "every try sends the whole clip again");
+            await audio.DisposeAsync();
+            return answer(Interlocked.Increment(ref _calls));
+        }
+    }
+
     private static SttSyncMapGenerator MakeGenerator(
         ISyncAudioChunkCutter cutter,
-        IAlignmentTranscriber transcriber) =>
+        IAlignmentTranscriber transcriber,
+        TimeProvider? clock = null) =>
         new(
             cutter,
             transcriber,
             NoOpAiUsageAccountingService.Instance,
-            NullLogger<SttSyncMapGenerator>.Instance);
+            NullLogger<SttSyncMapGenerator>.Instance,
+            clock);
 
     private static AlignmentDocumentSnapshot MakeSnapshot(
         IReadOnlyList<(int Spine, string Text)> blocks)
