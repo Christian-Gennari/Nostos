@@ -10,68 +10,36 @@
         <h1 id="reading-list-title" class="page-title">{{ toReadLabel }}</h1>
         <p class="reading-list__summary">{{ summary() }}</p>
       </div>
-      <a appButton variant="ghost" size="sm" class="reading-list__discover" routerLink="/library/discover">
-        <nostos-icon name="compass" [size]="14" aria-hidden="true"></nostos-icon>
-        <span>Discover</span>
-      </a>
+      <div class="reading-list__actions">
+        <a appButton variant="ghost" size="sm" class="reading-list__discover" routerLink="/library/discover">
+          <nostos-icon name="compass" [size]="14" aria-hidden="true"></nostos-icon>
+          <span>Discover</span>
+        </a>
+        <button
+          appButton
+          variant="primary"
+          size="sm"
+          type="button"
+          class="reading-list__add"
+          (click)="openAddChooser()"
+        >
+          <nostos-icon name="plus" [size]="14" aria-hidden="true"></nostos-icon>
+          <span>Add book</span>
+        </button>
+      </div>
     </div>
   </header>
-
-  <form class="quick-add" (submit)="add($event)" aria-label="Add a book">
-    <div class="quick-add__row">
-      <input
-        #titleInput
-        appInput
-        class="quick-add__title"
-        type="text"
-        name="title"
-        aria-label="Title or ISBN"
-        placeholder="Title, or an ISBN"
-        autocomplete="off"
-        maxlength="500"
-        [(ngModel)]="draftTitle"
-      />
-      <input
-        appInput
-        class="quick-add__author"
-        type="text"
-        name="author"
-        aria-label="Author, optional"
-        placeholder="Author (optional)"
-        autocomplete="off"
-        maxlength="500"
-        [(ngModel)]="draftAuthor"
-      />
-      <button
-        appButton
-        variant="ghost"
-        size="lg"
-        type="submit"
-        class="quick-add__submit"
-        [disabled]="adding() || !draftTitle.trim()"
-      >
-        <nostos-icon name="plus" [size]="16"></nostos-icon>
-        <span>Add</span>
-      </button>
-      <button
-        appButton
-        variant="secondary"
-        size="lg"
-        type="button"
-        class="quick-add__library"
-        (click)="openAddFromLibrary()"
-      >
-        <nostos-icon name="books" [size]="16" aria-hidden="true"></nostos-icon>
-        <span>From your library</span>
-      </button>
-    </div>
-  </form>
 
   @if (loadFailed()) {
     <nostos-empty-state error message="The reading list could not be loaded." (retry)="reload()" />
   } @else if (loaded()) {
     @if (count() === 0) {
-      <nostos-empty-state icon="bookmark-simple" message="Nothing here yet. Add the first book you want to read." />
+      <nostos-empty-state icon="bookmark-simple" message="Nothing here yet. Add the first book you want to read.">
+        <button appButton variant="primary" size="sm" type="button" (click)="openAddChooser()">
+          <nostos-icon name="plus" [size]="14" aria-hidden="true"></nostos-icon>
+          <span>Add book</span>
+        </button>
+      </nostos-empty-state>
     } @else {
       <section class="tier" aria-labelledby="next-up-heading">
         <div class="tier__head">
@@ -508,6 +476,164 @@
     <nostos-loading-indicator class="reading-list__loading" label="Loading the reading list" />
   }
 </div>
+
+<!-- Step 1: Choose how to add a book to To read. -->
+@if (addChooserOpen()) {
+  <app-modal-shell
+    [isOpen]="true"
+    variant="dialog"
+    closeLabel="Close add options"
+    [maxWidth]="'480px'"
+    ariaLabelledBy="reading-list-add-chooser-title"
+    [style.--modal-head-padding]="'1.15rem 1.25rem 0.9rem'"
+    (closed)="closeAddChooser()"
+  >
+    <header class="add-chooser__head" shellHeader>
+      <div class="add-chooser__heading">
+        <h2 id="reading-list-add-chooser-title" class="add-chooser__title">Add to {{ toReadLabel }}</h2>
+        <p class="add-chooser__subtitle">Choose how you want to add a book to your list.</p>
+      </div>
+    </header>
+
+    <div class="add-chooser__body">
+      <ul class="add-chooser__list">
+        <li>
+          <button type="button" appChoiceRow (click)="openManualAdd()">
+            <span appIconTile tone="quiet" aria-hidden="true">
+              <nostos-icon name="pencil-simple" [size]="16" />
+            </span>
+            <span class="nostos-choice-row__text">
+              <span class="nostos-choice-row__title">Add manually</span>
+              <span class="nostos-choice-row__sub">Enter a title, author, or ISBN</span>
+            </span>
+            <span class="add-chooser__trail" aria-hidden="true">
+              <nostos-icon name="caret-right" [size]="16" />
+            </span>
+          </button>
+        </li>
+        <li>
+          <button type="button" appChoiceRow (click)="openAddFromLibrary()">
+            <span appIconTile tone="quiet" aria-hidden="true">
+              <nostos-icon name="books" [size]="16" />
+            </span>
+            <span class="nostos-choice-row__text">
+              <span class="nostos-choice-row__title">From your library</span>
+              <span class="nostos-choice-row__sub">Pick a book you already have</span>
+            </span>
+            <span class="add-chooser__trail" aria-hidden="true">
+              <nostos-icon name="caret-right" [size]="16" />
+            </span>
+          </button>
+        </li>
+      </ul>
+    </div>
+  </app-modal-shell>
+}
+
+<!-- Step 2a: Add a book manually (by title or ISBN). -->
+@if (manualAddOpen()) {
+  <app-modal-shell
+    [isOpen]="true"
+    variant="sheet"
+    closeLabel="Close add book dialog"
+    [maxWidth]="'520px'"
+    [busy]="adding()"
+    ariaLabelledBy="reading-list-add-title"
+    (closed)="closeManualAdd()"
+  >
+    <header class="edit-head" shellHeader>
+      <h2 id="reading-list-add-title">Add to {{ toReadLabel }}</h2>
+    </header>
+
+    <form id="reading-list-add-form" class="edit-form" (submit)="add($event)">
+      <app-form-field
+        label="Title or ISBN"
+        forId="rl-add-title"
+        [required]="true"
+        hint="Paste an ISBN to look up the title and author automatically."
+      >
+        <input
+          #addTitleInput
+          appInput
+          id="rl-add-title"
+          name="title"
+          type="text"
+          maxlength="500"
+          autocomplete="off"
+          placeholder="Title, or an ISBN"
+          required
+          autofocus
+          [(ngModel)]="addForm.title"
+        />
+      </app-form-field>
+      <app-form-field label="Author" forId="rl-add-author">
+        <input
+          appInput
+          id="rl-add-author"
+          name="author"
+          type="text"
+          maxlength="500"
+          autocomplete="off"
+          [(ngModel)]="addForm.author"
+        />
+      </app-form-field>
+      <app-form-field
+        label="Why do you want to read it?"
+        forId="rl-add-why"
+        hint="It moves onto the book as a note when you add it to your library."
+      >
+        <textarea
+          appTextarea
+          id="rl-add-why"
+          name="why"
+          rows="3"
+          maxlength="2000"
+          [(ngModel)]="addForm.why"
+        ></textarea>
+      </app-form-field>
+      <app-form-field label="Who or what recommended it?" forId="rl-add-from">
+        <input
+          appInput
+          id="rl-add-from"
+          name="recommendedBy"
+          type="text"
+          maxlength="300"
+          placeholder="A friend, a podcast, another book"
+          [(ngModel)]="addForm.recommendedBy"
+        />
+      </app-form-field>
+      <label class="add-next-option" for="rl-add-next">
+        <input
+          id="rl-add-next"
+          type="checkbox"
+          appCheckbox
+          name="readNext"
+          [(ngModel)]="addForm.readNext"
+        />
+        <span class="add-next-option__text">
+          <span class="add-next-option__title">Add to Next up</span>
+          <span class="add-next-option__hint">Put it on your Next up shelf instead of Someday.</span>
+        </span>
+      </label>
+    </form>
+
+    <app-dialog-actions shellActions>
+      <button appButton type="button" variant="secondary" [disabled]="adding()" (click)="closeManualAdd()">
+        Cancel
+      </button>
+      <button
+        appButton
+        type="submit"
+        form="reading-list-add-form"
+        variant="primary"
+        [busy]="adding()"
+        [disabled]="adding() || !addForm.title.trim()"
+      >
+        {{ adding() ? 'Adding…' : 'Add' }}
+      </button>
+    </app-dialog-actions>
+  </app-modal-shell>
+}
 
 <!-- Edit: the one place a reason and a recommender are written. -->
 @if (editTarget()) {

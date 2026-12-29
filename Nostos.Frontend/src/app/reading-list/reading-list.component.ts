@@ -30,11 +30,14 @@ import { ReadingListService } from '../core/services/reading-list.service';
 import { TO_READ_LABEL } from '../core/reading-status';
 import { ToastService } from '../core/services/toast.service';
 import { ButtonComponent } from '../ui/button/button.component';
+import { CheckboxDirective } from '../ui/check/check.directive';
+import { ChoiceRowComponent } from '../ui/choice-row/choice-row.component';
 import { ConfirmModal } from '../ui/confirm-modal/confirm-modal.component';
 import { DialogActionsComponent } from '../ui/dialog-actions/dialog-actions.component';
 import { InputDirective, TextareaDirective } from '../ui/form-control/form-control.directive';
 import { FormFieldComponent } from '../ui/form-field/form-field.component';
 import { IconButtonComponent } from '../ui/icon-button/icon-button.component';
+import { IconTileComponent } from '../ui/icon-tile/icon-tile.component';
 import { NostosIconComponent } from '../ui/icon/nostos-icon.component';
 import { NOSTOS_MENU } from '../ui/menu/menu.component';
 import { EmptyStateComponent } from '../ui/empty-state/empty-state.component';
@@ -81,10 +84,13 @@ function asIsbn(typed: string): string | null {
     RouterLink,
     AddBookModal,
     ButtonComponent,
+    CheckboxDirective,
+    ChoiceRowComponent,
     ConfirmModal,
     DialogActionsComponent,
     FormFieldComponent,
     IconButtonComponent,
+    IconTileComponent,
     InputDirective,
     ModalShell,
     NostosIconComponent,
@@ -105,7 +111,7 @@ export class ReadingList implements OnInit {
   private readonly toast = inject(ToastService);
   private readonly destroyRef = inject(DestroyRef);
 
-  private readonly titleInput = viewChild<ElementRef<HTMLInputElement>>('titleInput');
+  private readonly addTitleInput = viewChild<ElementRef<HTMLInputElement>>('addTitleInput');
 
   protected readonly toReadLabel = TO_READ_LABEL;
   readonly next = this.list.next;
@@ -121,9 +127,10 @@ export class ReadingList implements OnInit {
     return `${count} ${noun}`;
   });
 
-  // --- Quick add ---
-  draftTitle = '';
-  draftAuthor = '';
+  // --- Add book (grouped chooser + manual sheet) ---
+  readonly addChooserOpen = signal(false);
+  readonly manualAddOpen = signal(false);
+  addForm = { title: '', author: '', why: '', recommendedBy: '', readNext: false };
   readonly adding = signal(false);
 
   // --- Edit ---
@@ -196,21 +203,47 @@ export class ReadingList implements OnInit {
 
   // ---------------------------------------------------------------- add
 
+  openAddChooser(): void {
+    this.addChooserOpen.set(true);
+  }
+
+  closeAddChooser(): void {
+    this.addChooserOpen.set(false);
+  }
+
+  openManualAdd(): void {
+    this.addChooserOpen.set(false);
+    this.resetAddForm();
+    this.manualAddOpen.set(true);
+    setTimeout(() => this.addTitleInput()?.nativeElement.focus(), 0);
+  }
+
+  closeManualAdd(): void {
+    if (!this.adding()) this.manualAddOpen.set(false);
+  }
+
+  private resetAddForm(): void {
+    this.addForm = { title: '', author: '', why: '', recommendedBy: '', readNext: false };
+  }
+
   add(event?: Event): void {
     event?.preventDefault();
-    const title = this.draftTitle.trim();
+    const title = this.addForm.title.trim();
     if (!title || this.adding()) return;
 
-    const author = this.draftAuthor.trim();
+    const author = this.addForm.author.trim() || null;
+    const why = this.addForm.why.trim() || null;
+    const recommendedBy = this.addForm.recommendedBy.trim() || null;
+    const readNext = this.addForm.readNext;
     const isbn = asIsbn(title);
 
     this.adding.set(true);
     if (isbn) {
-      this.addByIsbn(isbn, author || null);
+      this.addByIsbn(isbn, { author, why, recommendedBy, readNext });
       return;
     }
 
-    this.create({ title, author: author || null });
+    this.create({ title, author, why, recommendedBy, readNext });
   }
 
   /**
@@ -219,7 +252,15 @@ export class ReadingList implements OnInit {
    * lookup without a title counts as nothing found: the number is never saved
    * as the title.
    */
-  private addByIsbn(isbn: string, author: string | null): void {
+  private addByIsbn(
+    isbn: string,
+    details: {
+      author: string | null;
+      why: string | null;
+      recommendedBy: string | null;
+      readNext: boolean;
+    },
+  ): void {
     this.books.lookup(isbn).subscribe({
       next: (found) => {
         const title = found.title?.trim();
@@ -229,9 +270,12 @@ export class ReadingList implements OnInit {
         }
         this.create({
           title,
-          author: author ?? found.author ?? null,
+          author: details.author ?? found.author ?? null,
           isbn,
           publishedDate: found.publishedDate ?? null,
+          why: details.why,
+          recommendedBy: details.recommendedBy,
+          readNext: details.readNext,
         });
       },
       error: (error: unknown) => {
@@ -255,11 +299,10 @@ export class ReadingList implements OnInit {
       .add(entry)
       .pipe(finalize(() => this.adding.set(false)))
       .subscribe({
-        next: () => {
-          this.draftTitle = '';
-          this.draftAuthor = '';
-          // Back to the title field: the next book is one keystroke away.
-          setTimeout(() => this.titleInput()?.nativeElement.focus(), 0);
+        next: (created) => {
+          this.manualAddOpen.set(false);
+          this.resetAddForm();
+          this.toast.success(`Added “${created.title}” to your reading list`);
         },
         error: (error) => this.toast.error(this.describe(error, 'Could not add the book')),
       });
@@ -281,6 +324,7 @@ export class ReadingList implements OnInit {
   // ---------------------------------------------------------------- add from library
 
   openAddFromLibrary(): void {
+    this.addChooserOpen.set(false);
     this.addPickerChunkRequested.set(true);
     this.addFromLibraryOpen.set(true);
   }

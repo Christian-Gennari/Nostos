@@ -75,7 +75,12 @@ class FakeReadingListService {
   });
 
   add = vi.fn((dto: SaveReadingListEntry): Observable<ReadingListEntry> => {
-    const created = entry({ id: `new-${this.state().length}`, ...dto, title: dto.title });
+    const created = entry({
+      id: `new-${this.state().length}`,
+      ...dto,
+      title: dto.title,
+      nextPosition: dto.readNext ? this.next().length : null,
+    });
     this.state.set([...this.next(), created, ...this.someday()]);
     return of(created);
   });
@@ -156,9 +161,41 @@ describe('ReadingList', () => {
     fixture.detectChanges();
   }
 
-  async function typeAndAdd(title: string, author = ''): Promise<void> {
-    component.draftTitle = title;
-    component.draftAuthor = author;
+  async function openChooserAndPick(choiceLabel: 'Add manually' | 'From your library'): Promise<void> {
+    button(host().querySelector('.reading-list__actions')!, 'Add book').click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const choice = Array.from(document.querySelectorAll<HTMLButtonElement>('.add-chooser__list button')).find(
+      (candidate) => candidate.querySelector('.nostos-choice-row__title')?.textContent?.trim() === choiceLabel,
+    );
+    expect(choice).toBeTruthy();
+    choice!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  async function typeAndAdd(
+    title: string,
+    options:
+      | string
+      | {
+          author?: string;
+          why?: string;
+          recommendedBy?: string;
+          readNext?: boolean;
+        } = {},
+  ): Promise<void> {
+    const opts = typeof options === 'string' ? { author: options } : options;
+    component.openManualAdd();
+    fixture.detectChanges();
+    component.addForm.title = title;
+    component.addForm.author = opts.author ?? '';
+    component.addForm.why = opts.why ?? '';
+    component.addForm.recommendedBy = opts.recommendedBy ?? '';
+    component.addForm.readNext = opts.readNext ?? false;
     component.add();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -192,24 +229,58 @@ describe('ReadingList', () => {
 
   afterEach(() => document.querySelectorAll('.cdk-overlay-container').forEach((el) => el.remove()));
 
-  it('says what the page is for when the list is empty', async () => {
+  it('says what the page is for when the list is empty and leads into the add chooser', async () => {
     await create();
 
     expect(text()).toContain('Nothing here yet. Add the first book you want to read.');
     expect(host().querySelector('.shelf')).toBeNull();
+    expect(host().querySelector('form.quick-add')).toBeNull();
+    expect(button(host(), 'From your library')).toBeUndefined();
+
+    const emptyAdd = button(host().querySelector('nostos-empty-state')!, 'Add book');
+    expect(emptyAdd).toBeTruthy();
+    expect(emptyAdd.classList.contains('nostos-button--primary')).toBe(true);
+
+    emptyAdd.click();
+    fixture.detectChanges();
+    expect(component.addChooserOpen()).toBe(true);
   });
 
-  it('opens the library picker in add mode and marks library books already on the list', async () => {
+  it('groups manual and library add options behind one Add book button in the header', async () => {
+    await create();
+
+    expect(host().querySelector('form.quick-add')).toBeNull();
+    expect(button(host(), 'From your library')).toBeUndefined();
+
+    const headerActions = host().querySelector('.reading-list__actions')!;
+    const addBtn = button(headerActions, 'Add book');
+    expect(addBtn).toBeTruthy();
+    expect(addBtn.classList.contains('nostos-button--primary')).toBe(true);
+    expect(headerActions.querySelector('a.reading-list__discover')?.textContent?.trim()).toBe('Discover');
+    expect(host().querySelector('.reading-list__summary')?.textContent?.trim()).toBe('No books yet');
+
+    addBtn.click();
+    fixture.detectChanges();
+
+    expect(component.addChooserOpen()).toBe(true);
+    expect(document.querySelector('#reading-list-add-chooser-title')?.textContent?.trim()).toBe(
+      'Add to To read',
+    );
+    const titles = Array.from(document.querySelectorAll('.add-chooser__list .nostos-choice-row__title')).map(
+      (el) => el.textContent?.trim(),
+    );
+    expect(titles).toEqual(['Add manually', 'From your library']);
+  });
+
+  it('opens the library picker in add mode from the chooser and marks library books already on the list', async () => {
     await create([
       entry({ id: 'a', title: 'The Magic Mountain', ownedBookId: 'book-1' }),
       entry({ id: 'b', title: 'Essays' }),
     ]);
 
-    button(host().querySelector('.quick-add')!, 'From your library').click();
-    fixture.detectChanges();
-    await fixture.whenStable();
-    fixture.detectChanges();
+    await openChooserAndPick('From your library');
 
+    expect(component.addChooserOpen()).toBe(false);
     expect(component.addFromLibraryOpen()).toBe(true);
     const picker = fixture.debugElement
       .query(By.directive(StubBookPicker))
@@ -223,8 +294,7 @@ describe('ReadingList', () => {
   it('adds a picked library book to the reading list and closes the picker', async () => {
     await create();
 
-    button(host().querySelector('.quick-add')!, 'From your library').click();
-    fixture.detectChanges();
+    await openChooserAndPick('From your library');
     component.addFromLibrary({ id: 'book-7', title: 'Selected Essays' });
     await fixture.whenStable();
     fixture.detectChanges();
@@ -270,36 +340,58 @@ describe('ReadingList', () => {
     expect(component.addingFromLibrary()).toBe(false);
   });
 
-  it('adds a book from a title alone and clears the field for the next one', async () => {
+  it('opens the manual add sheet from the chooser, adds a book from a title alone, and closes', async () => {
     await create();
 
-    await typeAndAdd('  Middlemarch  ');
+    await openChooserAndPick('Add manually');
+    expect(component.addChooserOpen()).toBe(false);
+    expect(component.manualAddOpen()).toBe(true);
+    expect(document.querySelector('#reading-list-add-title')?.textContent?.trim()).toBe('Add to To read');
 
-    expect(list.add).toHaveBeenCalledWith({ title: 'Middlemarch', author: null });
-    expect(component.draftTitle).toBe('');
+    component.addForm.title = '  Middlemarch  ';
+    component.add();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(list.add).toHaveBeenCalledWith({
+      title: 'Middlemarch',
+      author: null,
+      why: null,
+      recommendedBy: null,
+      readNext: false,
+    });
+    expect(component.manualAddOpen()).toBe(false);
+    expect(component.addForm.title).toBe('');
+    expect(toast.success).toHaveBeenCalledWith('Added “Middlemarch” to your reading list');
     expect(text()).toContain('Middlemarch');
     expect(host().querySelector('.reading-list__summary')?.textContent?.trim()).toBe('1 book');
     const someday = host().querySelector('section[aria-labelledby="someday-heading"]')!;
     expect(someday.querySelector('.tier__count')?.textContent?.trim()).toBe('1');
   });
 
-  it('keeps quick add as one unboxed, labelled inline row without filler copy', async () => {
+  it('keeps the manual add sheet open and the Add button busy until the server answers', async () => {
     await create();
+    const answer = new Subject<ReadingListEntry>();
+    list.add.mockReturnValueOnce(answer.asObservable());
 
-    const form = host().querySelector('form.quick-add')!;
-    expect(form.getAttribute('aria-label')).toBe('Add a book');
-    expect(form.querySelector('h2, .quick-add__hint, .quick-add__label')).toBeNull();
-    expect((form.querySelector('input[name="title"]') as HTMLInputElement).getAttribute('aria-label')).toBe(
-      'Title or ISBN',
-    );
-    expect((form.querySelector('input[name="author"]') as HTMLInputElement).getAttribute('aria-label')).toBe(
-      'Author, optional',
-    );
-    const submit = form.querySelector('button[type="submit"]') as HTMLButtonElement;
-    expect(submit.textContent?.trim()).toBe('Add');
-    expect(text()).not.toContain('Press Enter');
-    expect(text()).not.toContain('None of them has to be in your library.');
-    expect(host().querySelector('.reading-list__summary')?.textContent?.trim()).toBe('No books yet');
+    component.openManualAdd();
+    fixture.detectChanges();
+    component.addForm.title = 'Middlemarch';
+    component.add();
+    fixture.detectChanges();
+
+    const submit = document.querySelector(
+      'button[type="submit"][form="reading-list-add-form"]',
+    ) as HTMLButtonElement;
+    expect(submit.getAttribute('aria-busy')).toBe('true');
+    expect(submit.textContent).toContain('Adding…');
+    component.closeManualAdd();
+    expect(component.manualAddOpen()).toBe(true);
+
+    answer.next(entry({ id: 'new-0', title: 'Middlemarch' }));
+    answer.complete();
+    await fixture.whenStable();
+    expect(component.manualAddOpen()).toBe(false);
   });
 
   it('never draws a side accent stripe on a reading-list card', () => {
@@ -312,12 +404,25 @@ describe('ReadingList', () => {
     expect(cardRules).not.toContain('inset 3px 0 0');
   });
 
-  it('sends the author when one was typed', async () => {
+  it('sends optional author, why, recommendedBy, and readNext when filled in', async () => {
     await create();
 
-    await typeAndAdd('Stoner', 'John Williams');
+    await typeAndAdd('Stoner', {
+      author: 'John Williams',
+      why: 'Quiet classic.',
+      recommendedBy: 'Anna',
+      readNext: true,
+    });
 
-    expect(list.add).toHaveBeenCalledWith({ title: 'Stoner', author: 'John Williams' });
+    expect(list.add).toHaveBeenCalledWith({
+      title: 'Stoner',
+      author: 'John Williams',
+      why: 'Quiet classic.',
+      recommendedBy: 'Anna',
+      readNext: true,
+    });
+    const nextSection = host().querySelector('section[aria-labelledby="next-up-heading"]')!;
+    expect(nextSection.querySelector('.tier__count')?.textContent?.trim()).toBe('1');
   });
 
   it('does not add a blank title', async () => {
@@ -326,6 +431,7 @@ describe('ReadingList', () => {
     await typeAndAdd('   ');
 
     expect(list.add).not.toHaveBeenCalled();
+    expect(component.manualAddOpen()).toBe(true);
   });
 
   it('looks a typed ISBN up so the entry carries the real title', async () => {
@@ -334,7 +440,7 @@ describe('ReadingList', () => {
     );
     await create();
 
-    await typeAndAdd('978-1-59017-199-8');
+    await typeAndAdd('978-1-59017-199-8', { why: 'Re-read in autumn', readNext: true });
 
     expect(books.lookup).toHaveBeenCalledWith('9781590171998');
     expect(list.add).toHaveBeenCalledWith({
@@ -342,17 +448,22 @@ describe('ReadingList', () => {
       author: 'John Williams',
       isbn: '9781590171998',
       publishedDate: '1965',
+      why: 'Re-read in autumn',
+      recommendedBy: null,
+      readNext: true,
     });
+    expect(component.manualAddOpen()).toBe(false);
   });
 
-  it('keeps what was typed when an ISBN finds nothing', async () => {
+  it('keeps what was typed and leaves the sheet open when an ISBN finds nothing', async () => {
     books.lookup.mockReturnValue(throwError(() => new Error('not found')));
     await create();
 
     await typeAndAdd('9781590171998');
 
     expect(list.add).not.toHaveBeenCalled();
-    expect(component.draftTitle).toBe('9781590171998');
+    expect(component.manualAddOpen()).toBe(true);
+    expect(component.addForm.title).toBe('9781590171998');
     expect(toast.error).toHaveBeenCalled();
   });
 
@@ -385,7 +496,8 @@ describe('ReadingList', () => {
     await typeAndAdd('9781590171998');
 
     expect(list.add).not.toHaveBeenCalled();
-    expect(component.draftTitle).toBe('9781590171998');
+    expect(component.manualAddOpen()).toBe(true);
+    expect(component.addForm.title).toBe('9781590171998');
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('No book was found'));
   });
 
@@ -396,6 +508,7 @@ describe('ReadingList', () => {
     await typeAndAdd('9781590171998');
 
     expect(list.add).not.toHaveBeenCalled();
+    expect(component.manualAddOpen()).toBe(true);
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('not answering'));
   });
 
