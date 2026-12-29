@@ -527,4 +527,140 @@ public sealed class ReadingListEndpointTests : IClassFixture<LibraryEndpointFact
         (await ErrorCodeAsync(response)).Should().Be("book_not_found");
         (await ListAsync()).Should().ContainSingle();
     }
+
+    [Fact]
+    public async Task Owned_book_finished_reflects_work_reading_status()
+    {
+        await ResetAsync();
+        var marker = Guid.NewGuid().ToString("N")[..8];
+        var t = new DateTime(2026, 9, 1, 8, 0, 0, DateTimeKind.Utc);
+
+        Guid unreadBookId;
+        Guid readingBookId;
+        Guid finishedBookId;
+        Guid siblingUnreadId;
+        Guid rereadFinishedId;
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+
+            var unread = new PhysicalBookModel { Title = $"Unread {marker}", Author = "Author A" };
+            var reading = new EBookModel
+            {
+                Title = $"Reading {marker}",
+                Author = "Author B",
+                Progress = new ReadingProgress { ProgressPercent = 45, LastReadAt = t },
+            };
+            var finished = new EBookModel
+            {
+                Title = $"Finished {marker}",
+                Author = "Author C",
+                Progress = new ReadingProgress { ProgressPercent = 100, FinishedAt = t, LastReadAt = t },
+            };
+
+            // Multi-edition work: linked edition is unread, sibling edition is finished.
+            var sharedWork = new WorkModel
+            {
+                Title = $"Shared Work {marker}",
+                Author = "Author D",
+                NormalizedTitle = $"shared work {marker}",
+                NormalizedAuthor = "author d",
+            };
+            var siblingUnread = new PhysicalBookModel
+            {
+                Work = sharedWork,
+                Title = $"Shared Work {marker} (Paperback)",
+                Author = "Author D",
+            };
+            var siblingFinished = new EBookModel
+            {
+                Work = sharedWork,
+                Title = $"Shared Work {marker} (EPUB)",
+                Author = "Author D",
+                Progress = new ReadingProgress { ProgressPercent = 100, FinishedAt = t, LastReadAt = t },
+            };
+
+            // Reread work: one edition finished earlier, another unfinished edition read more recently.
+            var rereadWork = new WorkModel
+            {
+                Title = $"Reread Work {marker}",
+                Author = "Author E",
+                NormalizedTitle = $"reread work {marker}",
+                NormalizedAuthor = "author e",
+            };
+            var rereadFinished = new EBookModel
+            {
+                Work = rereadWork,
+                Title = $"Reread Work {marker} (First)",
+                Author = "Author E",
+                Progress = new ReadingProgress { ProgressPercent = 100, FinishedAt = t, LastReadAt = t },
+            };
+            var rereadActive = new AudioBookModel
+            {
+                Work = rereadWork,
+                Title = $"Reread Work {marker} (Audio)",
+                Author = "Author E",
+                Progress = new ReadingProgress
+                {
+                    ProgressPercent = 25,
+                    LastLocation = "chapter-3",
+                    LastReadAt = t.AddDays(2),
+                },
+            };
+
+            db.AddRange(
+                unread, reading, finished,
+                sharedWork, siblingUnread, siblingFinished,
+                rereadWork, rereadFinished, rereadActive);
+            await db.SaveChangesAsync();
+
+            unreadBookId = unread.Id;
+            readingBookId = reading.Id;
+            finishedBookId = finished.Id;
+            siblingUnreadId = siblingUnread.Id;
+            rereadFinishedId = rereadFinished.Id;
+        }
+
+        var unownedEntry = await AddAsync($"Never Owned {marker}", "Author Z");
+        var unreadEntry = await AddAsync($"Unread {marker}", "Author A");
+        var readingEntry = await AddAsync($"Reading {marker}", "Author B");
+        var finishedEntry = await AddAsync($"Finished {marker}", "Author C");
+
+        var siblingResp = await Client.PostAsJsonAsync(
+            "/api/reading-list", new SaveReadingListEntryDto(null, BookId: siblingUnreadId));
+        siblingResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var siblingEntry = (await siblingResp.Content.ReadFromJsonAsync<ReadingListEntryDto>())!;
+
+        var rereadResp = await Client.PostAsJsonAsync(
+            "/api/reading-list", new SaveReadingListEntryDto(null, BookId: rereadFinishedId));
+        rereadResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var rereadEntry = (await rereadResp.Content.ReadFromJsonAsync<ReadingListEntryDto>())!;
+
+        unownedEntry.OwnedBookId.Should().BeNull();
+        unownedEntry.OwnedBookFinished.Should().BeFalse();
+
+        unreadEntry.OwnedBookId.Should().Be(unreadBookId);
+        unreadEntry.OwnedBookFinished.Should().BeFalse();
+
+        readingEntry.OwnedBookId.Should().Be(readingBookId);
+        readingEntry.OwnedBookFinished.Should().BeFalse();
+
+        finishedEntry.OwnedBookId.Should().Be(finishedBookId);
+        finishedEntry.OwnedBookFinished.Should().BeTrue();
+
+        siblingEntry.OwnedBookId.Should().Be(siblingUnreadId);
+        siblingEntry.OwnedBookFinished.Should().BeTrue();
+
+        rereadEntry.OwnedBookId.Should().Be(rereadFinishedId);
+        rereadEntry.OwnedBookFinished.Should().BeFalse();
+
+        var listed = (await ListAsync()).ToDictionary(e => e.Id);
+        listed[unownedEntry.Id].OwnedBookFinished.Should().BeFalse();
+        listed[unreadEntry.Id].OwnedBookFinished.Should().BeFalse();
+        listed[readingEntry.Id].OwnedBookFinished.Should().BeFalse();
+        listed[finishedEntry.Id].OwnedBookFinished.Should().BeTrue();
+        listed[siblingEntry.Id].OwnedBookFinished.Should().BeTrue();
+        listed[rereadEntry.Id].OwnedBookFinished.Should().BeFalse();
+    }
 }

@@ -109,10 +109,17 @@
                       <p class="entry-meta">Recommended by {{ entry.recommendedBy }}</p>
                     }
                     @if (entry.ownedBookId) {
-                      <p class="entry-owned">
-                        <nostos-icon name="check" [size]="11" aria-hidden="true"></nostos-icon>
-                        <a [routerLink]="['/library', entry.ownedBookId]">It's in your library</a>
-                      </p>
+                      @if (entry.ownedBookFinished) {
+                        <p class="entry-owned entry-owned--finished">
+                          <nostos-icon name="check-circle" weight="fill" [size]="13" aria-hidden="true" />
+                          <a [routerLink]="['/library', entry.ownedBookId]">Finished</a>
+                        </p>
+                      } @else {
+                        <p class="entry-owned">
+                          <nostos-icon name="check" [size]="11" aria-hidden="true"></nostos-icon>
+                          <a [routerLink]="['/library', entry.ownedBookId]">It's in your library</a>
+                        </p>
+                      }
                     } @else if (suggestionsFor(entry).length > 0) {
                       <div class="entry-suggestion">
                         @for (book of suggestionsFor(entry); track book.id) {
@@ -150,9 +157,31 @@
                   </div>
                 </div>
 
-                <!-- One visible action per entry; everything else lives in the menu. -->
+                <!-- One visible action per entry (plus Check off when already finished); everything else lives in the menu. -->
                 <div class="shelf-card__foot entry-actions">
-                  @if (entry.ownedBookId) {
+                  @if (entry.ownedBookId && entry.ownedBookFinished) {
+                    <button
+                      appButton
+                      [variant]="first ? 'primary' : 'secondary'"
+                      size="sm"
+                      type="button"
+                      [disabled]="isBusy(entry)"
+                      [attr.aria-label]="'Check off “' + entry.title + '” from your reading list'"
+                      title="Remove from your reading list"
+                      (click)="checkOff(entry)"
+                    >
+                      <nostos-icon name="check" [size]="14" aria-hidden="true" />
+                      <span>Check off</span>
+                    </button>
+                    <a
+                      appButton
+                      variant="ghost"
+                      size="sm"
+                      [routerLink]="['/library', entry.ownedBookId]"
+                    >
+                      Open
+                    </a>
+                  } @else if (entry.ownedBookId) {
                     <a
                       appButton
                       [variant]="first ? 'primary' : 'secondary'"
@@ -308,10 +337,17 @@
                     Added {{ entry.createdAt | nostosDate }}
                   </p>
                   @if (entry.ownedBookId) {
-                    <p class="entry-owned">
-                      <nostos-icon name="check" [size]="11" aria-hidden="true"></nostos-icon>
-                      <a [routerLink]="['/library', entry.ownedBookId]">It's in your library</a>
-                    </p>
+                    @if (entry.ownedBookFinished) {
+                      <p class="entry-owned entry-owned--finished">
+                        <nostos-icon name="check-circle" weight="fill" [size]="13" aria-hidden="true" />
+                        <a [routerLink]="['/library', entry.ownedBookId]">Finished</a>
+                      </p>
+                    } @else {
+                      <p class="entry-owned">
+                        <nostos-icon name="check" [size]="11" aria-hidden="true"></nostos-icon>
+                        <a [routerLink]="['/library', entry.ownedBookId]">It's in your library</a>
+                      </p>
+                    }
                   } @else if (suggestionsFor(entry).length > 0) {
                     <div class="entry-suggestion">
                       @for (book of suggestionsFor(entry); track book.id) {
@@ -347,9 +383,31 @@
                     </div>
                   }
                 </div>
-                <!-- One visible action per row; the rest are a click away. -->
+                <!-- One visible action per row (plus Check off when already finished); the rest are a click away. -->
                 <div class="entry-actions">
-                  @if (entry.ownedBookId) {
+                  @if (entry.ownedBookId && entry.ownedBookFinished) {
+                    <button
+                      appButton
+                      variant="secondary"
+                      size="sm"
+                      type="button"
+                      [disabled]="isBusy(entry)"
+                      [attr.aria-label]="'Check off “' + entry.title + '” from your reading list'"
+                      title="Remove from your reading list"
+                      (click)="checkOff(entry)"
+                    >
+                      <nostos-icon name="check" [size]="14" aria-hidden="true" />
+                      <span>Check off</span>
+                    </button>
+                    <a
+                      appButton
+                      variant="ghost"
+                      size="sm"
+                      [routerLink]="['/library', entry.ownedBookId]"
+                    >
+                      Open
+                    </a>
+                  } @else if (entry.ownedBookId) {
                     <a
                       appButton
                       variant="secondary"
