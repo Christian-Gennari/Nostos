@@ -11,7 +11,7 @@ import {
 } from '../../core/dtos/alignment.dtos';
 import { BookSyncStatusDto, SyncMapCueDto, SyncMapDocumentDto } from '../../core/dtos/sync-map.dtos';
 import { bookFileUrl, bookTrackUrl } from '../../core/book-url';
-import { coverImageUrl } from '../../core/cover-url';
+import { resolveBookCover } from '../../core/cover-url';
 import {
   AUDIO_PLAYER_FACTORY,
   AudioPlayer,
@@ -1564,7 +1564,7 @@ export class ReadAlongController implements OnDestroy {
     if (!book) return;
 
     this.mediaSessionChapter = chapter;
-    const cover = book.coverUrl ? coverImageUrl(book) : null;
+    const cover = resolveBookCover(book).src;
     navigator.mediaSession.metadata = new MediaMetadata({
       title: chapter ?? book.title,
       artist: book.author || book.narrator || undefined,

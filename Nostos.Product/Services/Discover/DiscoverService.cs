@@ -223,6 +223,7 @@ public sealed class DiscoverService(
         var collectionNames = collections.ToDictionary(c => c.Id, c => c.Name);
         var shelves = settings.IncludeShelves
             ? BuildWaitingOnShelves(
+                allBooks,
                 eligibleBooks,
                 readingList,
                 collectionNames,
@@ -1555,6 +1556,7 @@ public sealed class DiscoverService(
     }
 
     private static List<DiscoverShelfPickDto> BuildWaitingOnShelves(
+        IReadOnlyList<BookModel> allBooks,
         IReadOnlyList<BookModel> eligibleBooks,
         IReadOnlyList<ReadingListEntryModel> readingList,
         IReadOnlyDictionary<Guid, string> collectionNames,
@@ -1590,6 +1592,17 @@ public sealed class DiscoverService(
                 Format: null));
         }
 
+        // An edition without a cover shows a sibling's, by the web app's rule
+        // (borrowedCoverUrl in cover-url.ts).
+        var coverLenders = allBooks
+            .Where(b => b.FileDetails.CoverFileName is not null)
+            .GroupBy(b => b.WorkId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderBy(b => b is AudioBookModel)
+                    .ThenBy(b => b.Id.ToString(), StringComparer.Ordinal)
+                    .First());
+
         var unread = new List<DiscoverShelfPickDto>();
         foreach (var book in eligibleBooks
                      .Where(b => b.Progress.ProgressPercent == 0 && b.Progress.FinishedAt is null)
@@ -1599,9 +1612,9 @@ public sealed class DiscoverService(
             if (!includeAudio && book is AudioBookModel)
                 continue;
 
-            var coverUrl = book.FileDetails.CoverFileName is null
-                ? null
-                : $"/api/books/{book.Id}/cover";
+            var cover = book.FileDetails.CoverFileName is null
+                ? coverLenders.GetValueOrDefault(book.WorkId)
+                : book;
             unread.Add(new DiscoverShelfPickDto(
                 Kind: "library",
                 Title: book.Title,
@@ -1610,8 +1623,8 @@ public sealed class DiscoverService(
                 OriginLabel: "Not started in library",
                 ReadingListEntryId: null,
                 BookId: book.Id,
-                CoverUrl: coverUrl,
-                CoverVersion: coverUrl is null ? null : book.FileDetails.CoverVersion,
+                CoverUrl: cover is null ? null : $"/api/books/{cover.Id}/cover",
+                CoverVersion: cover?.FileDetails.CoverVersion,
                 Format: BookFormatLabel(book)));
         }
 

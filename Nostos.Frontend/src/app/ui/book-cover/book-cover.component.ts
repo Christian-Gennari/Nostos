@@ -7,6 +7,8 @@ import { NostosIconComponent } from '../icon/nostos-icon.component';
 import { BloomArtDirective } from '../bloom-art/bloom-art.directive';
 import { NOSTOS_CONCEPTS } from '../icon/nostos-concepts';
 import type { NostosIconName } from '../icon/nostos-icons';
+import { BOOK_FORMAT_LABEL } from '../../core/book-format';
+import { coverCloth, coverMonogram, coverTitleSize } from './generated-cover';
 
 /**
  * Fixed thumbnail rungs (2:3 unless the caller's class sets its own box), or
@@ -45,10 +47,11 @@ export function bookCoverFormat(
 const ICON_SIZE: Record<BookCoverSize, number> = { xs: 13, sm: 16, md: 18, lg: 28, fill: 48 };
 
 /**
- * A book's cover, or — when it has none, or the image fails — one quiet
- * placeholder: the image ground with the book's format glyph, the same on every
- * surface. It used to be drawn six ways (a grey `#ccc` glyph, a hue-tinted cloth
- * tile, an empty box, a glyph tile…).
+ * A book's cover, or — when it has none, or the image fails — a generated one:
+ * title and author on a cloth whose colour follows the title, the same on every
+ * surface. A thumbnail too narrow for a title shows its first letter. Only a
+ * cover with no title to show (an unnamed upload) falls back to the format
+ * glyph on the image ground.
  *
  * The host is the cover's box. Surfaces that frame the cover themselves (a
  * card with badges and hover actions) use `size="fill"` inside that frame and
@@ -84,6 +87,26 @@ const ICON_SIZE: Record<BookCoverSize, number> = { xs: 13, sm: 16, md: 18, lg: 2
           (error)="onError()"
         />
       }
+      @if (showFormat() && formatLabel()) {
+        <span class="nostos-book-cover__tag" aria-hidden="true">{{ formatLabel() }}</span>
+      }
+    } @else if (generated(); as cover) {
+      <span
+        class="nostos-book-cover__generated"
+        [style.background-color]="cover.cloth"
+        [attr.role]="decorative() ? null : 'img'"
+        [attr.aria-label]="decorative() ? null : altText()"
+        [attr.aria-hidden]="decorative() ? 'true' : null"
+      >
+        <span class="nostos-book-cover__monogram">{{ cover.monogram }}</span>
+        <span class="nostos-book-cover__title" [style.font-size]="cover.titleSize">{{ cover.title }}</span>
+        @if (cover.author) {
+          <span class="nostos-book-cover__author">{{ cover.author }}</span>
+        }
+        @if (showFormat() && formatLabel()) {
+          <span class="nostos-book-cover__format">{{ formatLabel() }}</span>
+        }
+      </span>
     } @else {
       <span
         class="nostos-book-cover__placeholder"
@@ -108,6 +131,7 @@ const ICON_SIZE: Record<BookCoverSize, number> = { xs: 13, sm: 16, md: 18, lg: 2
     `
       :host {
         display: block;
+        position: relative;
         flex: none;
         box-sizing: border-box;
         overflow: hidden;
@@ -184,6 +208,93 @@ const ICON_SIZE: Record<BookCoverSize, number> = { xs: 13, sm: 16, md: 18, lg: 2
         height: 100%;
       }
 
+      /* The generated cover: sized in percent of its own width, so one drawing
+         serves a phone card and the book page. */
+      .nostos-book-cover__generated {
+        container-type: inline-size;
+        display: flex;
+        flex-direction: column;
+        position: relative;
+        box-sizing: border-box;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        color: var(--cover-cloth-ink);
+        font-family: var(--font-reading);
+        text-align: start;
+        background-image: linear-gradient(to right, var(--cover-cloth-spine) 0 5%, transparent 5%);
+      }
+      .nostos-book-cover__title,
+      .nostos-book-cover__author,
+      .nostos-book-cover__format {
+        margin-inline: 13cqi 8cqi;
+      }
+      .nostos-book-cover__title {
+        margin-top: 13cqi;
+        font-weight: 500;
+        line-height: 1.16;
+        overflow-wrap: anywhere;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 6;
+        overflow: hidden;
+        flex: none;
+      }
+      .nostos-book-cover__author {
+        margin-top: 5cqi;
+        font-size: max(0.625rem, 7cqi);
+        line-height: 1.25;
+        opacity: 0.85;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        overflow: hidden;
+        flex: none;
+      }
+      .nostos-book-cover__format {
+        margin-top: auto;
+        margin-bottom: 8cqi;
+        font-family: var(--font-ui);
+        font-size: max(0.625rem, 5.5cqi);
+        line-height: 1.2;
+        opacity: 0.85;
+      }
+      .nostos-book-cover__monogram {
+        display: none;
+        margin: auto;
+        padding-inline-start: 5%;
+        font-size: 56cqi;
+        line-height: 1;
+      }
+      @container (max-width: 84px) {
+        .nostos-book-cover__author,
+        .nostos-book-cover__format {
+          display: none;
+        }
+      }
+      @container (max-width: 72px) {
+        .nostos-book-cover__title {
+          display: none;
+        }
+        .nostos-book-cover__monogram {
+          display: block;
+        }
+      }
+
+      /* Tells a borrowed image apart from the edition it was borrowed from. */
+      .nostos-book-cover__tag {
+        position: absolute;
+        top: 0.5rem;
+        left: 0.5rem;
+        padding: 0.2rem 0.45rem;
+        border-radius: var(--radius-sm);
+        background: var(--cover-tag-surface);
+        color: var(--cover-cloth-ink);
+        font-family: var(--font-ui);
+        font-size: var(--text-xs);
+        line-height: 1.2;
+      }
+
       @media (prefers-reduced-motion: reduce) {
         .nostos-book-cover__img.is-fading {
           transition: none;
@@ -197,12 +308,19 @@ export class BookCoverComponent {
   readonly src = input<string | null | undefined>(null);
   /** The book's title, for the image's alternative text. */
   readonly bookTitle = input<string | null | undefined>(null);
+  /** The author, for a generated cover. */
+  readonly bookAuthor = input<string | null | undefined>(null);
+  /**
+   * Names the format on the cover: a tag over an image, a line on a generated
+   * one. For the edition stack, where siblings can otherwise look the same.
+   */
+  readonly showFormat = input(false, { transform: booleanAttribute });
   /** Overrides the alternative text built from the title. */
   readonly alt = input<string | null | undefined>(null);
   /** For a cover beside its own title: the image is announced as nothing. */
   readonly decorative = input(false, { transform: booleanAttribute });
   readonly size = input<BookCoverSize>('sm');
-  /** The format the placeholder's glyph names; null is a book in general. */
+  /** The format `showFormat` and the placeholder's glyph name; null is a book in general. */
   readonly format = input<BookCoverFormat | null | undefined>(null);
   readonly loading = input<'lazy' | 'eager'>('lazy');
   readonly reveal = input<BookCoverReveal>('none');
@@ -224,6 +342,24 @@ export class BookCoverComponent {
     if (alt != null) return alt;
     const title = this.bookTitle()?.trim();
     return title ? `${title} cover` : 'Book cover';
+  });
+
+  /** What a generated cover shows; null without a title. */
+  protected readonly generated = computed(() => {
+    const title = this.bookTitle()?.trim();
+    if (!title) return null;
+    return {
+      title,
+      author: this.bookAuthor()?.trim() || null,
+      monogram: coverMonogram(title),
+      titleSize: `${coverTitleSize(title)}cqi`,
+      cloth: `var(--cover-cloth-${coverCloth(title)})`,
+    };
+  });
+
+  protected readonly formatLabel = computed(() => {
+    const format = this.format();
+    return format ? BOOK_FORMAT_LABEL[format] : null;
   });
 
   protected readonly icon = computed<NostosIconName>(() => {

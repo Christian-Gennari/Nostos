@@ -45,7 +45,7 @@ import { RangeDirective } from '../../ui/range/range.directive';
 import { PassageDraft, PassageMark } from '../passage/passage-mark';
 import { formatAudioTime, type Note } from '../../core/dtos/note.dtos';
 import { PASSAGE_CLIP_PLAY_EVENT } from '../../ui/passage-viewer/clip-player';
-import { coverImageUrl } from '../../core/cover-url';
+import { resolveBookCover } from '../../core/cover-url';
 
 /** How often a playing audiobook saves its position (see the constructor). */
 export const PLAYING_SAVE_INTERVAL_MS = 10_000;
@@ -74,7 +74,7 @@ export class AudioReader implements OnDestroy, IReader {
   // never issues a second GET /api/books/{id} (issue #7).
   book = input<Book | null>(null);
   /** The cover under its version, so the browser can keep it between visits. */
-  readonly coverSrc = computed(() => coverImageUrl(this.book()));
+  readonly coverSrc = computed(() => resolveBookCover(this.book()).src);
 
   // The chapter line asks the shell for its Contents panel instead of carrying
   // a second chapter list inside the player (issue #904).
@@ -1301,11 +1301,12 @@ export class AudioReader implements OnDestroy, IReader {
     if (!book) return;
 
     this.mediaSessionChapter = chapter;
+    const cover = this.coverSrc();
     navigator.mediaSession.metadata = new MediaMetadata({
       title: chapter ?? book.title,
       artist: book.author || book.narrator || undefined,
       album: chapter ? book.title : book.series || undefined,
-      artwork: book.coverUrl ? [{ src: coverImageUrl(book)!, sizes: '512x512', type: 'image/jpeg' }] : [],
+      artwork: cover ? [{ src: cover, sizes: '512x512', type: 'image/jpeg' }] : [],
     });
   }
 

@@ -277,6 +277,22 @@
   --brand-shape: #293E32;
   --brand-doorway: #FFFFFF;
 
+  /* Generated covers (nostos-book-cover): the cloths a book without an image is
+     bound in. A cover is an object, not chrome, so it keeps one colour in every
+     theme, like the photographs of covers beside it. All clear 6:1 against the
+     ink. The Android app has the same list in the same order. */
+  --cover-cloth-1: #293E32;
+  --cover-cloth-2: #5B2F33;
+  --cover-cloth-3: #2F4358;
+  --cover-cloth-4: #634A2C;
+  --cover-cloth-5: #4A3650;
+  --cover-cloth-6: #245052;
+  --cover-cloth-7: #744430;
+  --cover-cloth-8: #454B52;
+  --cover-cloth-ink: #F4EFE4;
+  --cover-cloth-spine: rgba(0, 0, 0, 0.2);
+  --cover-tag-surface: rgba(18, 19, 22, 0.78);
+
   /* ── Brand accent — semantic UI role ──
      Forest is the light theme's restrained Nostos signature. This token is for
      small identity/current-state moments (filter chips, reading state), NOT for

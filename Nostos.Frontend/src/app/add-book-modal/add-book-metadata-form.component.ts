@@ -21,7 +21,7 @@ import {
 import { FormsModule } from '@angular/forms';
 
 import { isImeComposing } from '../core/ime';
-import { coverImageUrl } from '../core/cover-url';
+import { borrowedCoverUrl, coverImageUrl } from '../core/cover-url';
 import { formatOf } from '../core/book-format';
 import type { Book } from '../core/dtos/book.dtos';
 import type { Collection } from '../core/dtos/collection.dtos';
@@ -263,7 +263,7 @@ export class AddBookMetadataFormComponent {
         coverVersion: book.coverVersion ?? null,
       },
       160,
-    );
+    ) ?? borrowedCoverUrl(book.otherEditions, book.id, 160);
   }
 
   coverFormat() {

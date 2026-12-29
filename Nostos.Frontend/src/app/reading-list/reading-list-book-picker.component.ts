@@ -13,7 +13,7 @@ import { Subject, catchError, debounceTime, finalize, of, switchMap } from 'rxjs
 import { Book } from '../core/dtos/book.dtos';
 import { BooksService } from '../core/services/books.service';
 import { formatOf } from '../core/book-format';
-import { coverImageUrl } from '../core/cover-url';
+import { resolveBookCover } from '../core/cover-url';
 import { BookCoverComponent } from '../ui/book-cover/book-cover.component';
 import { ChoiceRowComponent } from '../ui/choice-row/choice-row.component';
 import { InputDirective } from '../ui/form-control/form-control.directive';
@@ -119,6 +119,7 @@ export interface ReadingListBookPick {
                       size="xs"
                       [src]="coverUrl(book)"
                       [bookTitle]="book.title"
+                      [bookAuthor]="book.author"
                       decorative
                     />
                     <span class="nostos-choice-row__text">
@@ -225,7 +226,7 @@ export class ReadingListBookPicker {
   }
 
   coverUrl(book: Book): string | null {
-    return coverImageUrl(book, 96);
+    return resolveBookCover(book, 96).src;
   }
 
   formatLabel(book: Book): string {

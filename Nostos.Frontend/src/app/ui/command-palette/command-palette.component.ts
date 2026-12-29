@@ -44,7 +44,7 @@ import { AssistantService } from '../assistant/assistant.service';
 import { AssistantLauncherService } from '../assistant/assistant-launcher.service';
 import { CommandPaletteService } from './command-palette.service';
 import { RecentItem, RecentItemsService, notesLabel } from './recent-items.service';
-import { coverImageUrl } from '../../core/cover-url';
+import { resolveBookCover } from '../../core/cover-url';
 import { BookCoverComponent, bookCoverFormat, type BookCoverFormat } from '../book-cover/book-cover.component';
 import { UNKNOWN_AUTHOR } from '../../core/book-format';
 import { ButtonComponent } from '../button/button.component';
@@ -704,7 +704,7 @@ function bookEntry(b: Book): PaletteEntry {
   const editions = editionChoices(b);
   return {
     kind: 'book', id: b.id, label: b.title, sub: b.author || UNKNOWN_AUTHOR, icon: 'book',
-    coverUrl: coverImageUrl(b, 120), coverFormat: bookCoverFormat(b),
+    coverUrl: resolveBookCover(b, 120).src, coverFormat: bookCoverFormat(b),
     ...(editions.length ? { editions } : {}),
     ...(b.workId ? { workId: b.workId } : {}),
   };

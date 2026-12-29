@@ -24,7 +24,7 @@ import {
   bookCoverFormat,
   type BookCoverFormat,
 } from '../../ui/book-cover/book-cover.component';
-import { coverImageUrl } from '../../core/cover-url';
+import { resolveBookCover } from '../../core/cover-url';
 import { formatOf, UNKNOWN_AUTHOR, type BookFormatConcept } from '../../core/book-format';
 import { NostosIconComponent } from '../../ui/icon/nostos-icon.component';
 import { IconButtonComponent } from '../../ui/icon-button/icon-button.component';
@@ -161,7 +161,7 @@ export class LibraryBookList {
   }
 
   coverUrl(book: Book): string | null {
-    return coverImageUrl(book, 320);
+    return resolveBookCover(book, 320).src;
   }
 
   /** The format a cover-less book's placeholder names. */
