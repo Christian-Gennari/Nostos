@@ -84,7 +84,14 @@ export class ReadAlongBarComponent {
   onScrub(event: Event): void {
     const value = parseFloat((event.target as HTMLInputElement).value);
     if (Number.isFinite(value)) {
-      this.controller.seekTo(value);
+      this.controller.seekTo(value, { persist: false });
+    }
+  }
+
+  onScrubCommit(event: Event): void {
+    const value = parseFloat((event.target as HTMLInputElement).value);
+    if (Number.isFinite(value)) {
+      this.controller.seekTo(value, { persist: true });
     }
   }
 }

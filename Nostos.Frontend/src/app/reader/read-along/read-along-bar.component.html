@@ -67,6 +67,7 @@
       [value]="controller.currentTime()"
       [disabled]="controller.loading() || controller.duration() <= 0"
       (input)="onScrub($event)"
+      (change)="onScrubCommit($event)"
       aria-label="Audiobook position"
       data-testid="read-along-scrubber"
     />

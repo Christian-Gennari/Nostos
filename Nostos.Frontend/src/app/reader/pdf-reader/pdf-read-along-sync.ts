@@ -8,7 +8,7 @@ import {
   buildPdfPageText,
   rectsForPdfSpan,
 } from './pdf-read-aloud-text';
-import { ReadAlongSyncAdapter } from '../read-along/read-along-sync.types';
+import { ReadAlongPresentResult, ReadAlongSyncAdapter } from '../read-along/read-along-sync.types';
 
 /**
  * Host contract between {@link PdfReadAlongSync} and {@link PdfReader}.
@@ -183,7 +183,7 @@ export function resolvePdfCueSpan(
   return null;
 }
 
-const KEEP_PAGES = 6;
+const KEEP_PAGES = 12;
 
 /**
  * Drives live sentence highlighting and automatic page turns for a dense
@@ -197,6 +197,7 @@ export class PdfReadAlongSync implements ReadAlongSyncAdapter {
   private running = false;
   private lastPresentedKey: string | null = null;
   private lastFollowPage = true;
+  private lastResult: ReadAlongPresentResult = 'cleared';
   private presenting = false;
   private pending: { cue: SyncMapCueDto | null; followPage: boolean; force: boolean } | null = null;
   private readonly pages = new Map<number, Promise<PdfPageText | null>>();
@@ -213,6 +214,7 @@ export class PdfReadAlongSync implements ReadAlongSyncAdapter {
     this.running = active;
     if (!active) {
       this.lastPresentedKey = null;
+      this.lastResult = 'cleared';
       this.pending = null;
       this.pages.clear();
       this.host.clearMark();
@@ -223,6 +225,7 @@ export class PdfReadAlongSync implements ReadAlongSyncAdapter {
   end(): void {
     this.running = false;
     this.lastPresentedKey = null;
+    this.lastResult = 'cleared';
     this.pending = null;
     this.pages.clear();
     this.host.clearMark();
@@ -251,41 +254,43 @@ export class PdfReadAlongSync implements ReadAlongSyncAdapter {
     cue: SyncMapCueDto | null,
     followPage: boolean,
     options: PresentPdfCueOptions = {},
-  ): Promise<void> {
-    if (!this.running) return;
+  ): Promise<ReadAlongPresentResult> {
+    if (!this.running) return 'cleared';
 
     const force = !!options.force;
     const key = cue ? pdfSyncCueKey(cue) : null;
     if (!force && !this.presenting && key === this.lastPresentedKey && followPage === this.lastFollowPage) {
-      return;
+      return this.lastResult;
     }
 
     if (this.presenting) {
       this.pending = { cue, followPage, force: force || (this.pending?.force ?? false) };
-      return;
+      return this.lastResult;
     }
 
     this.presenting = true;
     try {
-      await this.applyCue(cue, followPage);
+      let outcome = await this.applyCue(cue, followPage);
       while (this.pending && this.running) {
         const next = this.pending;
         this.pending = null;
-        await this.applyCue(next.cue, next.followPage);
+        outcome = await this.applyCue(next.cue, next.followPage);
       }
+      return outcome;
     } finally {
       this.presenting = false;
     }
   }
 
-  private async applyCue(cue: SyncMapCueDto | null, followPage: boolean): Promise<void> {
-    if (!this.running) return;
+  private async applyCue(cue: SyncMapCueDto | null, followPage: boolean): Promise<ReadAlongPresentResult> {
+    if (!this.running) return 'cleared';
     this.lastFollowPage = followPage;
 
     if (!cue) {
       this.lastPresentedKey = null;
+      this.lastResult = 'cleared';
       this.host.clearMark();
-      return;
+      return 'cleared';
     }
 
     const key = pdfSyncCueKey(cue);
@@ -293,14 +298,16 @@ export class PdfReadAlongSync implements ReadAlongSyncAdapter {
     const pageCount = this.host.pageCount();
     if (pageNumber < 1 || (pageCount > 0 && pageNumber > pageCount)) {
       this.lastPresentedKey = key;
+      this.lastResult = 'cleared';
       this.host.clearMark();
-      return;
+      return 'cleared';
     }
 
     if (!followPage && pageNumber !== this.host.currentPage()) {
       this.lastPresentedKey = key;
+      this.lastResult = 'cleared';
       this.host.clearMark();
-      return;
+      return 'cleared';
     }
 
     // Turn the page first so the viewer starts rendering the text layer; the
@@ -310,30 +317,43 @@ export class PdfReadAlongSync implements ReadAlongSyncAdapter {
     }
 
     const pageText = await this.loadPageText(pageNumber);
-    if (!this.running) return;
+    if (!this.running) return 'cleared';
 
     if (!pageText) {
       this.lastPresentedKey = null;
+      this.lastResult = 'failed';
       this.host.clearMark();
-      return;
+      return 'failed';
+    }
+
+    if (this.pending) {
+      return this.lastResult;
     }
 
     const span = resolvePdfCueSpan(pageText, cue);
     if (!span) {
       this.lastPresentedKey = key;
+      this.lastResult = 'cleared';
       this.host.clearMark();
-      return;
+      return 'cleared';
     }
 
     const rects = rectsForPdfSpan(pageText, span.start, span.length);
     if (rects.length === 0) {
       this.lastPresentedKey = key;
+      this.lastResult = 'cleared';
       this.host.clearMark();
-      return;
+      return 'cleared';
     }
 
     this.host.showMark(pageNumber, rects);
     this.lastPresentedKey = key;
+    const outcome: ReadAlongPresentResult =
+      followPage || pageNumber === this.host.currentPage()
+        ? 'presented-visible'
+        : 'presented-off-screen';
+    this.lastResult = outcome;
+    return outcome;
   }
 
   private loadPageText(pageNumber: number): Promise<PdfPageText | null> {

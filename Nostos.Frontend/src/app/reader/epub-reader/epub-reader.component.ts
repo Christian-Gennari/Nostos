@@ -602,6 +602,7 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
               // section itself rather than restoring a position from the old
               // geometry (#1254).
               this.contentsInteraction.releasePageHold(false);
+              this.suppressPassiveReflow();
               this.rendition.resize(clientWidth, clientHeight);
             } catch (e) {
               console.warn('Rendition resize failed (book might not be ready):', e);
@@ -1110,9 +1111,25 @@ export class EpubReader implements OnInit, OnDestroy, IReader {
         this.readAloudMoveTimers.delete(timer);
         if (this.destroyed || this.rendition !== rendition) return;
         this.readAloudMoves = Math.max(0, this.readAloudMoves - 1);
-      }, 300);
+      }, 800);
       this.readAloudMoveTimers.add(timer);
     }
+  }
+
+  /**
+   * Suppress spurious `relocated` detachments triggered by passive reflows
+   * such as window resize or margin/typography updates.
+   */
+  private suppressPassiveReflow(): void {
+    const rendition = this.rendition;
+    if (!rendition || this.destroyed) return;
+    this.readAloudMoves++;
+    const timer = setTimeout(() => {
+      this.readAloudMoveTimers.delete(timer);
+      if (this.destroyed || this.rendition !== rendition) return;
+      this.readAloudMoves = Math.max(0, this.readAloudMoves - 1);
+    }, 600);
+    this.readAloudMoveTimers.add(timer);
   }
 
   private clearReadAloudMoveTimers(): void {

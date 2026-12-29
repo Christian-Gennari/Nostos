@@ -842,4 +842,97 @@ describe('ReadAlongController', () => {
     expect(controller.active()).toBe(false);
     expect(booksService.updateProgress).not.toHaveBeenCalled();
   });
+
+  it('requires loaded cues to enter detached mode, supports gap nearestCue, and auto-reattaches from visible cue', async () => {
+    const map: SyncMapDocumentDto = {
+      version: 1,
+      textBookId: 'epub-1',
+      audioBookId: 'audio-1',
+      textRevision: 't1',
+      audioRevision: 'a1',
+      generatorVersion: 'sync-v1',
+      isPartial: false,
+      totalAudioSeconds: 600,
+      coverageRatio: 1,
+      cues: [
+        {
+          startMs: 10_000,
+          endMs: 12_000,
+          spineIndex: 0,
+          resourceHref: 'ch1.xhtml',
+          startOffset: 0,
+          endOffset: 16,
+          globalStartOffset: 0,
+          globalEndOffset: 16,
+          confidence: 0.99,
+        },
+        {
+          startMs: 30_000,
+          endMs: 35_000,
+          spineIndex: 0,
+          resourceHref: 'ch1.xhtml',
+          startOffset: 17,
+          endOffset: 32,
+          globalStartOffset: 17,
+          globalEndOffset: 32,
+          confidence: 0.99,
+        },
+      ],
+      gaps: [],
+    };
+
+    controller.bindTextBook('epub-1', true);
+    controller.prefetch('audio-1');
+    await Promise.resolve();
+    controller.start('audio-1');
+    fakeFactory.handles[0].triggerLoad(600);
+    await Promise.resolve();
+
+    // Load map and seek into long gap (20s between 12s and 30s).
+    syncMapService.getStatus.mockReturnValueOnce(
+      of({
+        status: 'Ready',
+        stale: false,
+        sttAvailable: true,
+        completedChunks: 1,
+        totalChunks: 1,
+        cueCount: 2,
+        coverageRatio: 1,
+        etag: 'e1',
+        errorCode: null,
+        errorMessage: null,
+        updatedAtUtc: null,
+        completedAtUtc: null,
+      }),
+    );
+    syncMapService.getMap.mockReturnValueOnce(of({ notModified: false, map, etag: 'e1' }));
+    controller.refreshSyncStatus();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    controller.seekTo(20);
+    expect(controller.activeCue()).toBeNull();
+    expect(controller.nearestCueAtCurrentTime()?.startMs).toBe(10_000);
+
+    // Detach then auto-reattach when active cue becomes visible.
+    controller.detachFollow();
+    expect(controller.detached()).toBe(true);
+    controller.reattachFromVisibleCue();
+    expect(controller.detached()).toBe(false);
+
+    // Toggle follow off clears detached state cleanly.
+    controller.detachFollow();
+    expect(controller.detached()).toBe(true);
+    controller.toggleFollowAndHighlight();
+    expect(controller.detached()).toBe(false);
+  });
+
+  it('queues seekTo when player is not initialized yet and skips persist when persist=false', async () => {
+    controller.bindTextBook('epub-1', true);
+    controller.start('audio-1');
+    // Player is not yet loaded; seekTo should store pendingStartAt instead of dropping.
+    controller.seekTo(42, { persist: false });
+    expect(controller.currentTime()).toBe(42);
+    expect(booksService.updateProgress).not.toHaveBeenCalled();
+  });
 });

@@ -23,14 +23,18 @@ import { AlignmentService } from '../../core/services/alignment.service';
 import { SyncMapService } from '../../core/services/sync-map.service';
 import { COMMON_PLAYBACK_RATES } from '../../ui/playback-speed-menu/playback-speed-menu.component';
 import { PASSAGE_CLIP_PLAY_EVENT } from '../../ui/passage-viewer/clip-player';
-import { ReadAlongFollowState, lookupSyncCueAtMs } from './read-along-sync.types';
+import {
+  ReadAlongFollowState,
+  lookupNearestSyncCueAtMs,
+  lookupSyncCueAtMs,
+} from './read-along-sync.types';
 import { AudioHandoff, AudioHandoffService } from './audio-handoff.service';
 
 /** How often a playing companion audiobook saves its position to the server. */
 export const READ_ALONG_SAVE_INTERVAL_MS = 10_000;
 
-/** How often the live timeline ticks while playing (crisp scrubber + live sentence sync). */
-export const READ_ALONG_TICK_MS = 250;
+/** How often the live timeline ticks while playing (crisp scrubber + instant sentence sync). */
+export const READ_ALONG_TICK_MS = 80;
 
 /** How often to poll sync-map generation status while Queued / Processing / Partial. */
 export const READ_ALONG_SYNC_POLL_MS = 2_500;
@@ -193,7 +197,10 @@ export class ReadAlongController implements OnDestroy {
   });
 
   readonly detached = computed(
-    () => this.active() && this.followState() === 'detached',
+    () =>
+      this.active() &&
+      this.followAndHighlight() &&
+      this.followState() === 'detached',
   );
 
   readonly chapters = computed<BookChapter[]>(() => this.audioBook()?.chapters ?? []);
@@ -231,6 +238,11 @@ export class ReadAlongController implements OnDestroy {
 
   private syncGeneration = 0;
   private syncMapETag: string | null = null;
+  private syncMapFetchSeq = 0;
+  private prepareToken = 0;
+  private cachedSyncMap: SyncMapDocumentDto | null = null;
+  private cachedSyncMapPairKey: string | null = null;
+  private cachedSyncMapETag: string | null = null;
   private syncPollTimer: ReturnType<typeof setTimeout> | null = null;
   private syncUserInitiated = false;
   /** Pairs already auto-prepared this session, so errors never retry-loop. */
@@ -320,6 +332,46 @@ export class ReadAlongController implements OnDestroy {
   }
 
   /**
+   * Quietly warms the sync map in memory when a paired ebook opens so tapping
+   * Listen highlights the active sentence immediately without waiting on two
+   * sequential network round trips.
+   */
+  prefetchSyncMap(audioBookId: string): void {
+    const textBookId = this.syncTextBookId();
+    if (!textBookId || !audioBookId || !this.syncSupported() || !this.followAndHighlight()) return;
+    const pairKey = `${textBookId}:${audioBookId}`;
+    if (this.cachedSyncMap && this.cachedSyncMapPairKey === pairKey) return;
+    void firstValueFrom(this.syncMapService.getStatus(textBookId, audioBookId))
+      .then((status) => {
+        const hasArtifact =
+          (status.status === 'Partial' || status.status === 'Ready') &&
+          !status.stale &&
+          status.cueCount > 0;
+        if (!hasArtifact) return null;
+        return firstValueFrom(
+          this.syncMapService.getMap(
+            textBookId,
+            audioBookId,
+            this.cachedSyncMapPairKey === pairKey ? this.cachedSyncMapETag : null,
+          ),
+        ).then((result) => ({ status, result }));
+      })
+      .then((loaded) => {
+        if (!loaded || loaded.result.notModified) return;
+        this.cachedSyncMap = loaded.result.map;
+        this.cachedSyncMapPairKey = pairKey;
+        this.cachedSyncMapETag = loaded.result.etag ?? loaded.status.etag ?? null;
+        if (this.active() && this.audioBookId() === audioBookId && this.syncTextBookId() === textBookId && !this.syncMap()) {
+          this.syncMap.set(loaded.result.map);
+          this.syncMapETag = this.cachedSyncMapETag;
+        }
+      })
+      .catch(() => {
+        // Silent best-effort warm-up.
+      });
+  }
+
+  /**
    * Starts companion audiobook playback for `audioBookId`.
    * If `prefetch(audioBookId)` already resolved, initializes and starts playback
    * synchronously so iOS Safari grants audio playback in the tap gesture.
@@ -338,6 +390,8 @@ export class ReadAlongController implements OnDestroy {
       this.saveProgressImmediately();
       this.unloadPlayer();
     } else if (this.active() && this.audioBookId() === audioBookId && this.player) {
+      this.followState.set('following');
+      this.returnToAudioTrigger.update((count) => count + 1);
       if (explicitStart !== null) this.seekTo(explicitStart);
       if (autoPlay && !this.playing()) this.play();
       return;
@@ -365,6 +419,7 @@ export class ReadAlongController implements OnDestroy {
     this.wantAutoPlay = autoPlay;
 
     this.resetSyncState();
+    this.seedSyncMapFromCache(audioBookId);
     this.refreshSyncStatus();
 
     const cached = this.prefetchedBooks.get(audioBookId);
@@ -458,15 +513,21 @@ export class ReadAlongController implements OnDestroy {
     this.player?.pause();
   }
 
-  seekTo(seconds: number): void {
-    if (!this.player) return;
+  seekTo(seconds: number, options?: { persist?: boolean }): void {
     const total = this.duration();
     const clamped = total > 0 ? Math.max(0, Math.min(seconds, total)) : Math.max(0, seconds);
+    if (!this.player) {
+      this.pendingStartAt = clamped;
+      this.currentTime.set(clamped);
+      return;
+    }
     this.player.seek(clamped);
     this.currentTime.set(clamped);
     this.resumeAheadOffer.set(null);
     this.updateMediaSessionPositionState();
-    if (this.isInitialized) this.savePosition(clamped);
+    if (this.isInitialized && options?.persist !== false) {
+      this.savePosition(clamped);
+    }
   }
 
   skip(deltaSeconds: number): void {
@@ -673,6 +734,7 @@ export class ReadAlongController implements OnDestroy {
         ? prioritySpineIndexArg
         : this.prioritySpineIndex();
     const generation = ++this.syncGeneration;
+    const token = ++this.prepareToken;
     this.clearSyncPollTimer();
     this.syncPreparing.set(true);
     this.syncUserInitiated = !silent;
@@ -692,7 +754,7 @@ export class ReadAlongController implements OnDestroy {
       if (generation !== this.syncGeneration || !this.active()) return;
       if (!silent) this.notice.set(this.syncErrorMessage(error));
     } finally {
-      if (generation === this.syncGeneration) {
+      if (token === this.prepareToken) {
         this.syncPreparing.set(false);
       }
     }
@@ -737,18 +799,20 @@ export class ReadAlongController implements OnDestroy {
   toggleFollowAndHighlight(): void {
     const next = !this.followAndHighlight();
     this.followAndHighlight.set(next);
+    this.followState.set('following');
     try {
       localStorage.setItem(READ_ALONG_FOLLOW_HIGHLIGHT_KEY, String(next));
     } catch {
       // Storage unavailable; the choice still applies for this session.
     }
-    if (
-      next &&
-      this.active() &&
-      this.syncSupported() &&
-      (this.syncStatus()?.status === 'NotStarted' || this.syncStatus()?.stale)
-    ) {
-      this.refreshSyncStatus();
+    if (next && this.active()) {
+      this.returnToAudioTrigger.update((count) => count + 1);
+      if (
+        this.syncSupported() &&
+        (this.syncStatus()?.status === 'NotStarted' || this.syncStatus()?.stale)
+      ) {
+        this.refreshSyncStatus();
+      }
     }
   }
 
@@ -800,14 +864,33 @@ export class ReadAlongController implements OnDestroy {
    * Play from here.
    */
   detachFollow(): void {
-    if (!this.active()) return;
+    if (!this.active() || !this.followAndHighlight()) return;
     this.followState.set('detached');
   }
 
   /** Re-attach auto page-following and snap the EPUB back to the active spoken cue. */
   returnToAudio(): void {
+    if (!this.followAndHighlight()) {
+      this.followAndHighlight.set(true);
+    }
     this.followState.set('following');
     this.returnToAudioTrigger.update((count) => count + 1);
+  }
+
+  /**
+   * Re-attach quietly when the active cue is already visible on the page the
+   * user navigated back to, so the detached pill never lingers over a visible highlight.
+   */
+  reattachFromVisibleCue(): void {
+    if (!this.active() || this.followState() !== 'detached') return;
+    this.followState.set('following');
+  }
+
+  /** Nearest sync cue to the current audio playhead, even inside long silence gaps. */
+  nearestCueAtCurrentTime(): SyncMapCueDto | null {
+    const cues = this.syncMap()?.cues;
+    if (!cues || cues.length === 0) return null;
+    return lookupNearestSyncCueAtMs(cues, this.currentTime() * 1000);
   }
 
   /** Seek the audiobook to a synced EPUB cue and re-attach auto page-following. */
@@ -882,17 +965,29 @@ export class ReadAlongController implements OnDestroy {
     audioBookId: string,
     generation: number,
   ): Promise<void> {
+    const fetchSeq = ++this.syncMapFetchSeq;
     try {
       const result = await firstValueFrom(
         this.syncMapService.getMap(textBookId, audioBookId, this.syncMapETag),
       );
-      if (generation !== this.syncGeneration || !this.active()) return;
+      if (generation !== this.syncGeneration || fetchSeq !== this.syncMapFetchSeq || !this.active()) return;
       if (result.notModified) return;
       this.syncMap.set(result.map);
       this.syncMapETag = result.etag ?? this.syncStatus()?.etag ?? null;
+      this.cachedSyncMap = result.map;
+      this.cachedSyncMapPairKey = `${textBookId}:${audioBookId}`;
+      this.cachedSyncMapETag = this.syncMapETag;
     } catch {
       // Non-fatal: keep playing audio; next poll will retry if still in progress.
     }
+  }
+
+  private seedSyncMapFromCache(audioBookId: string): void {
+    const textBookId = this.syncTextBookId();
+    if (!textBookId || !audioBookId || !this.cachedSyncMap) return;
+    if (this.cachedSyncMapPairKey !== `${textBookId}:${audioBookId}`) return;
+    this.syncMap.set(this.cachedSyncMap);
+    this.syncMapETag = this.cachedSyncMapETag;
   }
 
   private scheduleSyncPoll(textBookId: string, audioBookId: string, generation: number): void {
@@ -1006,6 +1101,10 @@ export class ReadAlongController implements OnDestroy {
         this.updateMediaSessionPlaybackState('playing');
       },
       onpause: () => {
+        const position = this.readPlayerPosition();
+        if (position !== null) {
+          this.currentTime.set(position);
+        }
         this.playing.set(false);
         this.stopTicking();
         this.saveProgressImmediately();
@@ -1095,6 +1194,7 @@ export class ReadAlongController implements OnDestroy {
     this.wantAutoPlay = handoff.wasPlaying;
     this.resumeAheadOffer.set(null);
     this.resetSyncState();
+    this.seedSyncMapFromCache(audioBookId);
     this.refreshSyncStatus();
 
     const player = handoff.player;
