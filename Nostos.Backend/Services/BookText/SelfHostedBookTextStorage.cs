@@ -715,8 +715,11 @@ public sealed partial class SqliteBookTextIndex(
 
     private static string BuildFtsQuery(string query)
     {
+        // Every word is already an alternative here. A capital OR between words is
+        // the operator another index needs to say the same, not a word to find.
         var tokens = query
             .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(token => token != "OR")
             .Select(token => new string(token.Where(ch => char.IsLetterOrDigit(ch) || ch == '\'').ToArray()))
             .Where(token => token.Length >= 2)
             .Distinct(StringComparer.OrdinalIgnoreCase)

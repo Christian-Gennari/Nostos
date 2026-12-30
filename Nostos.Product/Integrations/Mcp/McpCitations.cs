@@ -123,42 +123,30 @@ internal sealed partial class McpCitations(ILibraryService library, IHttpContext
         int? page = null;
         string? loc = null;
         string? label = null;
-        var query = new List<string>();
-        switch (passage.SourceSegments.FirstOrDefault()?.Locator)
+        var locator = passage.SourceSegments.FirstOrDefault()?.Locator;
+        switch (locator)
         {
             case PdfBookTextSourceLocator pdf:
                 page = pdf.PageIndex + 1;
                 label = $"p. {Blank(pdf.PageLabel) ?? page.Value.ToString(CultureInfo.InvariantCulture)}";
-                query.Add($"sourcePage={page}");
-                if (Blank(pdf.PageLabel) is { } pageLabel)
-                    query.Add($"sourcePageLabel={Uri.EscapeDataString(pageLabel)}");
                 break;
-            case EpubBookTextSourceLocator epub:
+            case EpubBookTextSourceLocator:
                 if (passage.HeadingPath.Select(Blank).FirstOrDefault(h => h is not null) is { } chapter)
                 {
                     loc = CleanLoc($"c:{chapter}");
                     label = chapter;
                 }
 
-                if (Blank(epub.Cfi) is { } cfi) query.Add($"sourceCfi={Uri.EscapeDataString(cfi)}");
-                query.Add($"sourceHref={Uri.EscapeDataString(epub.ResourceHref)}");
-                query.Add($"sourceSpine={epub.SpineIndex}");
-                if (epub.StartTextOffset is { } offset) query.Add($"sourceOffset={offset}");
-                var excerpt = passage.Text.Length > 240 ? passage.Text[..240] : passage.Text;
-                query.Add($"sourceExcerpt={Uri.EscapeDataString(excerpt)}");
                 break;
             case AudioBookTextSourceLocator audio:
                 var clock = Clock(audio.StartMs / 1000.0);
                 loc = $"t:{clock}";
                 label = clock;
-                query.Add($"sourceTime={(audio.StartMs / 1000.0).ToString(CultureInfo.InvariantCulture)}");
                 break;
         }
 
         var link = CiteHref(book.Id, page, loc, "quote", src: null);
-        var url = query.Count > 0
-            ? AppUrl($"/read/{book.Id:D}?{string.Join('&', query)}")
-            : AppUrl($"/library/{book.Id:D}");
+        var url = AppUrl(BookTextReaderLink.Path(book.Id, locator, passage.Text));
         return new McpCitation(book.Title, book.Author, book.Year, label, url, link, $"[{EscapeText(passage.Text)}]({link})");
     }
 
