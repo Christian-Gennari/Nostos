@@ -177,6 +177,12 @@ export class AddBookModal {
    * until the user says so.
    */
   prefill = input<AddBookPrefill | null>(null);
+  /**
+   * The book this sheet adds another edition of, when it was opened from that
+   * book's page. Its title, author and collections fill the form once, and the
+   * new book joins it whatever the title ends up being.
+   */
+  editionOf = input<BookModel | null>(null);
   closeModal = output<void>();
   bookAdded = output<void>();
   /**
@@ -206,6 +212,8 @@ export class AddBookModal {
 
   // Computed State
   isEditMode = computed(() => !!this.book());
+  /** Adding another edition from a book's page. */
+  readonly isEditionMode = computed(() => !this.isEditMode() && !!this.editionOf());
   awaitingLocalFile = computed(
     () => !this.isEditMode() && this.flowIntent() === 'upload' && !this.selectedFile(),
   );
@@ -428,6 +436,8 @@ export class AddBookModal {
         this.startIntent(intent);
         const prefill = this.prefill();
         if (prefill) this.applyPrefill(prefill);
+        const editionOf = this.editionOf();
+        if (editionOf) this.applyEditionOf(editionOf);
       });
     });
   }
@@ -473,6 +483,22 @@ export class AddBookModal {
     // phrase, and "title author" found nothing.
     this.sourceQuery.set(prefill.title);
     if (this.sourceMode()) this.searchOnSourceOpen.set(true);
+  }
+
+  /**
+   * What the new edition shares with the book it belongs to. The format starts
+   * at the first one the book does not have yet; a chosen file decides it.
+   */
+  private applyEditionOf(book: BookModel): void {
+    const held = new Set([book.type, ...(book.otherEditions ?? []).map((other) => other.type)]);
+    const type = (['audiobook', 'ebook', 'physical'] as const).find((one) => !held.has(one));
+    this.form = {
+      ...this.form,
+      type: type ?? this.form.type,
+      title: book.title,
+      author: book.author ?? null,
+      collectionIds: [...(book.collectionIds ?? [])],
+    };
   }
 
   /** The catalogue query; the picker edits it and the shell restores it. */
@@ -1056,6 +1082,7 @@ export class AddBookModal {
         // metadata-only add, matched an edition with its own file, and the
         // new file (another translation, say) could not be added at all.
         fileAttached: wantsUpload,
+        ...(this.isEditionMode() ? { editionOfBookId: this.editionOf()!.id } : {}),
       })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
@@ -1088,7 +1115,11 @@ export class AddBookModal {
    */
   private handleExistingBook(book: BookModel, wantsUpload: boolean): void {
     if (!wantsUpload) {
-      this.toast.info(`“${book.title}” is already in your library`);
+      this.toast.info(
+        this.isEditionMode()
+          ? `“${book.title}” was already in your library. It is now an edition of this book.`
+          : `“${book.title}” is already in your library`,
+      );
       this.finishAdd();
       return;
     }

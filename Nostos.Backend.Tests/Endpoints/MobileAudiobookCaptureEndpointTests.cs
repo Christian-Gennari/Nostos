@@ -49,7 +49,7 @@ public sealed class MobileAudiobookCaptureEndpointTests : IClassFixture<LibraryE
                 "assistant", "book_edit", "book_delete", "cover_write", "collections_write",
                 "editions_write", "topics_write", "topic_kinds_write", "reading_list_link",
                 "assistant_voice", "read_aloud", "read_along", "writings", "isbn_lookup",
-                "discover");
+                "discover", "add_edition");
     }
 
     [Fact]
@@ -411,6 +411,76 @@ public sealed class MobileAudiobookCaptureEndpointTests : IClassFixture<LibraryE
     }
 
     [Fact]
+    public async Task Mobile_adds_an_audio_file_beside_the_ebook_with_the_same_title()
+    {
+        var mobile = AuthedClient(await PairMobileDeviceAsync("Edition File Phone"));
+        var ebook = await CreateMobileBookAsync(mobile, "Notes from Underground", "Fyodor Dostoevsky");
+
+        // What the released phone sends for a file: a format and a media type.
+        var response = await mobile.PostAsJsonAsync("/mobile/v1/books", new
+        {
+            title = "Notes from Underground",
+            author = "Fyodor Dostoevsky",
+            format = "m4b",
+            media_type = "audiobook",
+            isbn = "9780679734529",
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var audio = Guid.Parse(body.GetProperty("id").GetString()!);
+        audio.Should().NotBe(ebook);
+        body.GetProperty("book").GetProperty("type").GetString().Should().Be("audiobook");
+        (await WorkIdOfAsync(audio)).Should().Be(await WorkIdOfAsync(ebook));
+    }
+
+    [Fact]
+    public async Task Mobile_adds_an_edition_to_the_named_book_once_whatever_its_title()
+    {
+        var mobile = AuthedClient(await PairMobileDeviceAsync("Add Edition Phone"));
+        (await mobile.GetFromJsonAsync<JsonElement>("/mobile/v1/capabilities"))
+            .GetProperty("features").EnumerateArray().Select(f => f.GetString())
+            .Should().Contain("add_edition");
+        var book = await CreateMobileBookAsync(mobile, "The Idiot, Penguin", "Dostoevsky", mediaType: "physical");
+        var request = new
+        {
+            title = "Idioten",
+            author = "Fjodor Dostojevskij",
+            type = "physical",
+            edition_of = book,
+            client_id = Guid.NewGuid(),
+        };
+
+        var first = await mobile.PostAsJsonAsync("/mobile/v1/books", request);
+        first.StatusCode.Should().Be(HttpStatusCode.Created);
+        var edition = Guid.Parse((await first.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("id").GetString()!);
+        edition.Should().NotBe(book);
+        (await WorkIdOfAsync(edition)).Should().Be(await WorkIdOfAsync(book));
+
+        // The answer was lost on the way: the same create again is the same book.
+        var retry = await mobile.PostAsJsonAsync("/mobile/v1/books", request);
+        retry.IsSuccessStatusCode.Should().BeTrue();
+        (await retry.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()
+            .Should().Be(edition.ToString());
+
+        var unknown = await mobile.PostAsJsonAsync("/mobile/v1/books", new
+        {
+            title = "Nowhere",
+            type = "physical",
+            edition_of = Guid.NewGuid(),
+        });
+        unknown.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    private async Task<Guid> WorkIdOfAsync(Guid bookId)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+        return await db.Books.AsNoTracking().Where(b => b.Id == bookId).Select(b => b.WorkId).SingleAsync();
+    }
+
+    [Fact]
     public async Task Paper_book_quote_with_page_number_uses_the_web_anchor_schema()
     {
         var mobile = AuthedClient(await PairMobileDeviceAsync("Paper Quote Phone"));
@@ -535,6 +605,17 @@ public sealed class MobileAudiobookCaptureEndpointTests : IClassFixture<LibraryE
         completed.GetProperty("bytes").GetInt64().Should().Be(epub.Length);
         completed.GetProperty("sha256").GetString().Should().Be(sha);
         completed.GetProperty("file_name").GetString().Should().Be("book.epub");
+
+        // The phone may never have seen that answer. Asking again gives the same
+        // one, and the session still reads as complete.
+        var again = await mobile.PostAsync(
+            $"/mobile/v1/books/{book}/file/uploads/{uploadId}/complete", null);
+        again.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await again.Content.ReadAsStringAsync()).Should().Be(await complete.Content.ReadAsStringAsync());
+        var finishedStatus = await mobile.GetFromJsonAsync<JsonElement>(
+            $"/mobile/v1/books/{book}/file/uploads/{uploadId}");
+        finishedStatus.GetProperty("complete").GetBoolean().Should().BeTrue();
+        finishedStatus.GetProperty("offset").GetInt64().Should().Be(epub.Length);
 
         var revisionAfter = (await mobile.GetFromJsonAsync<JsonElement>("/mobile/v1/library/revision"))
             .GetProperty("revision").GetString();

@@ -50,47 +50,59 @@ public sealed class MobileBookService(
 
         var author = Clean(request.Author);
         var type = ResolveBookType(request);
+        var fileAttached = type != "physical" && HasFile(request);
+
+        // Audiobooks are identified by ASIN. The phone's one ISBN field on an
+        // audio file must not refuse the whole book.
+        if (type == "audiobook")
+            isbn = null;
 
         // Match by normalized ISBN or exact (title, author) before creating,
         // across all edition types, so a phone never makes a duplicate copy.
-        await using (var db = await directory.OpenOwnerAsync(ownerKey, ct))
+        // A file is not a duplicate: an audiobook of an ebook, or a second
+        // translation, is another edition of the same book. The library's own
+        // matcher decides that, as it does for the web.
+        if (!fileAttached && request.EditionOf is null)
         {
-            Guid? matchedId = null;
-            if (isbn is not null)
+            await using (var db = await directory.OpenOwnerAsync(ownerKey, ct))
             {
-                matchedId = await db.Books.AsNoTracking()
-                    .Where(book => book.NormalizedIsbn == isbn)
-                    .OrderBy(book => book.CreatedAt)
-                    .Select(book => (Guid?)book.Id)
-                    .FirstOrDefaultAsync(ct);
-            }
-
-            if (matchedId is null && author is not null)
-            {
-                var normalizedTitle = BookIdentityNormalizer.NormalizeTitle(title);
-                var normalizedAuthor = BookIdentityNormalizer.NormalizeAuthor(author);
-                if (normalizedTitle.Length > 0 && normalizedAuthor.Length > 0)
+                Guid? matchedId = null;
+                if (isbn is not null)
                 {
-                    var candidates = await db.Books.AsNoTracking()
+                    matchedId = await db.Books.AsNoTracking()
+                        .Where(book => book.NormalizedIsbn == isbn)
                         .OrderBy(book => book.CreatedAt)
-                        .Select(book => new { book.Id, book.Title, book.Author })
-                        .ToListAsync(ct);
-                    matchedId = candidates
-                        .FirstOrDefault(book =>
-                            BookIdentityNormalizer.NormalizeTitle(book.Title) == normalizedTitle
-                            && BookIdentityNormalizer.NormalizeAuthor(book.Author) == normalizedAuthor)
-                        ?.Id;
+                        .Select(book => (Guid?)book.Id)
+                        .FirstOrDefaultAsync(ct);
                 }
-            }
 
-            if (matchedId is { } found)
-                return await ResultForAsync(ownerKey, found, matched: true, ct);
+                if (matchedId is null && author is not null)
+                {
+                    var normalizedTitle = BookIdentityNormalizer.NormalizeTitle(title);
+                    var normalizedAuthor = BookIdentityNormalizer.NormalizeAuthor(author);
+                    if (normalizedTitle.Length > 0 && normalizedAuthor.Length > 0)
+                    {
+                        var candidates = await db.Books.AsNoTracking()
+                            .OrderBy(book => book.CreatedAt)
+                            .Select(book => new { book.Id, book.Title, book.Author })
+                            .ToListAsync(ct);
+                        matchedId = candidates
+                            .FirstOrDefault(book =>
+                                BookIdentityNormalizer.NormalizeTitle(book.Title) == normalizedTitle
+                                && BookIdentityNormalizer.NormalizeAuthor(book.Author) == normalizedAuthor)
+                            ?.Id;
+                    }
+                }
+
+                if (matchedId is { } found)
+                    return await ResultForAsync(ownerKey, found, matched: true, ct);
+            }
         }
 
         var result = await library.CreateOrMatchBookAsync(
             new LibraryCreateBookRequest(
                 "mobile",
-                $"mobile-book-{Guid.NewGuid():N}",
+                $"mobile-book-{request.ClientId ?? Guid.NewGuid():N}",
                 type,
                 title,
                 Subtitle: Clean(request.Subtitle),
@@ -103,7 +115,9 @@ public sealed class MobileBookService(
                 PageCount: request.PageCount is > 0 ? request.PageCount : null,
                 Language: Clean(request.Language),
                 Series: Clean(request.Series),
-                VolumeNumber: Clean(request.Volume)),
+                VolumeNumber: Clean(request.Volume),
+                FileAttached: fileAttached,
+                EditionOfBookId: request.EditionOf),
             strictConfirmation: false,
             ct);
 
@@ -117,9 +131,11 @@ public sealed class MobileBookService(
         {
             var status = errorCode is "duplicate_identifier" or "identity_conflict"
                 ? StatusCodes.Status409Conflict
-                : errorCode.StartsWith("invalid_", StringComparison.Ordinal)
-                    ? StatusCodes.Status400BadRequest
-                    : StatusCodes.Status422UnprocessableEntity;
+                : errorCode == "book_not_found"
+                    ? StatusCodes.Status404NotFound
+                    : errorCode.StartsWith("invalid_", StringComparison.Ordinal)
+                        ? StatusCodes.Status400BadRequest
+                        : StatusCodes.Status422UnprocessableEntity;
             return Fail(errorCode, result.Reply, status);
         }
 
@@ -163,6 +179,15 @@ public sealed class MobileBookService(
 
         return "ebook";
     }
+
+    /// <summary>
+    /// Whether an upload follows. Phones from before <c>file_attached</c> name
+    /// the file's format and its media type together; a paper book has neither.
+    /// </summary>
+    private static bool HasFile(MobileCreateBookRequest request) =>
+        request.FileAttached
+        ?? (!string.IsNullOrWhiteSpace(request.MediaType)
+            && request.Format?.Trim().ToLowerInvariant() is "epub" or "pdf" or "m4b" or "m4a" or "mp3");
 
     private static string? Clean(string? value)
     {

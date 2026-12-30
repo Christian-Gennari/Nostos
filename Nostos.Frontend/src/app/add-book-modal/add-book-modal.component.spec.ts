@@ -105,6 +105,39 @@ describe('AddBookModal', () => {
     }
   }
 
+  it('adds another edition of the book it was opened from', async () => {
+    const createSpy = vi
+      .spyOn(TestBed.inject(BooksService), 'createOrMatch')
+      .mockReturnValue(new Subject());
+    fixture.componentRef.setInput('isOpen', false);
+    await fixture.whenStable();
+    fixture.componentRef.setInput('editionOf', {
+      id: 'ebook-1',
+      type: 'ebook',
+      title: 'Notes from Underground',
+      author: 'Fyodor Dostoevsky',
+      collectionIds: ['child'],
+      otherEditions: [],
+    } as unknown as Book);
+    fixture.componentRef.setInput('isOpen', true);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('h2').textContent.trim()).toBe('Add an edition');
+    expect(fixture.nativeElement.querySelector('[data-testid="bulk-file-input"]')).toBeNull();
+    expect(component.form.type).toBe('audiobook');
+
+    component.submit();
+
+    expect(createSpy.mock.calls[0][0]).toMatchObject({
+      type: 'audiobook',
+      title: 'Notes from Underground',
+      author: 'Fyodor Dostoevsky',
+      collectionIds: ['child'],
+      editionOfBookId: 'ebook-1',
+    });
+  });
+
   it('is a native modal dialog labelled for assistive technology', () => {
     fixture.detectChanges();
 

@@ -75,7 +75,7 @@ source's wording, never a Nostos claim.
 
 ### CreateBookDto (Request)
 
-All fields for creating a new book. `Type` determines the subclass (`physical`, `ebook`, `audiobook`). `CollectionIds` is the membership set (`CollectionId` is the inbound single-value compatibility form); `FileUploadExpected` says a local file is still coming, and `FileAttached` says one accompanies this create on any upload path — either flag stops the create from matching an edition that already has its own file.
+All fields for creating a new book. `Type` determines the subclass (`physical`, `ebook`, `audiobook`). `CollectionIds` is the membership set (`CollectionId` is the inbound single-value compatibility form); `FileUploadExpected` says a local file is still coming, and `FileAttached` says one accompanies this create on any upload path — either flag stops the create from matching an edition that already has its own file. `EditionOfBookId` adds the book as another edition of that one: it joins its work whatever the title says, and a book found by ISBN or ASIN is linked instead of copied.
 
 ### UpdateBookDto (Request)
 

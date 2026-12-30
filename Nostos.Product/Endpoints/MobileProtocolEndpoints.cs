@@ -65,6 +65,7 @@ public static class MobileProtocolEndpoints
         features.Add("writings");
         features.Add("isbn_lookup");
         features.Add("discover");
+        features.Add("add_edition");
         return features;
     }
 

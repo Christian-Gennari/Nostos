@@ -488,6 +488,12 @@
                     "
                     (triggered)="openEditions()"
                   >Editions</button>
+                  <button
+                    nostosMenuItem
+                    icon="plus"
+                    hint="An audiobook, ebook or paper copy"
+                    (triggered)="openAddEdition()"
+                  >Add an edition</button>
                 </nostos-menu>
               </ng-template>
             </div>
@@ -1011,6 +1017,16 @@
     (closeModal)="closeMetadataModal()"
     (bookUpdated)="onBookUpdated($event)"
     (deleteBook)="openDeleteConfirm()"
+  >
+  </app-add-book-modal>
+
+  <!-- Another edition of this book, added in place. -->
+  <app-add-book-modal
+    [isOpen]="showAddEdition()"
+    [editionOf]="store.book()!"
+    [collections]="store.collections()"
+    (closeModal)="showAddEdition.set(false)"
+    (bookAdded)="onEditionAdded()"
   >
   </app-add-book-modal>
 

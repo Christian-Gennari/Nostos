@@ -5,7 +5,7 @@
     variant="sheet"
     [maxWidth]="sourceMode() ? '960px' : '700px'"
     [maxHeight]="'90dvh'"
-    [ariaLabel]="isEditMode() ? 'Edit book' : sourceMode() ? 'Find a book' : seededFromSource() ? 'Review book' : 'Add a book'"
+    [ariaLabel]="isEditMode() ? 'Edit book' : sourceMode() ? 'Find a book' : seededFromSource() ? 'Review book' : isEditionMode() ? 'Add an edition' : 'Add a book'"
     (closed)="requestClose()"
   >
       <header class="modal-header" shellHeader>
@@ -18,7 +18,9 @@
                   ? 'Find a book'
                   : seededFromSource()
                     ? 'Review book'
-                    : 'Add a book'
+                    : isEditionMode()
+                      ? 'Add an edition'
+                      : 'Add a book'
             }}
           </h2>
           <p class="modal-subtitle">
@@ -29,7 +31,9 @@
                   ? 'Search the free catalogues, then choose the edition you want.'
                   : seededFromSource()
                     ? 'Check the essentials. Everything else is optional.'
-                    : 'Upload a local file, identify a physical book, or enter the details yourself.'
+                    : isEditionMode()
+                      ? 'Another copy of “' + editionOf()!.title + '”: an audiobook, an ebook or a book on paper.'
+                      : 'Upload a local file, identify a physical book, or enter the details yourself.'
             }}
           </p>
         </div>
@@ -73,6 +77,7 @@
                 [awaitingLocalFile]="awaitingLocalFile()"
                 [isEditMode]="isEditMode()"
                 [flowIntent]="flowIntent()"
+                [singleBook]="isEditionMode()"
                 [seededFromSource]="seededFromSource()"
                 [seededSourceName]="seededSourceName()"
                 [selectedAssetLabel]="selectedAssetLabel()"
@@ -203,7 +208,9 @@
                       ? 'Save changes'
                       : seededFromSource()
                         ? 'Import book'
-                        : 'Add to Library'
+                        : isEditionMode()
+                          ? 'Add edition'
+                          : 'Add to Library'
               }}
             </button>
           }

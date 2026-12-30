@@ -125,7 +125,13 @@ public sealed record MobileCreateBookRequest(
     [property: JsonPropertyName("series")] string? Series = null,
     [property: JsonPropertyName("volume")] string? Volume = null,
     [property: JsonPropertyName("narrator")] string? Narrator = null,
-    [property: JsonPropertyName("page_count")] int? PageCount = null);
+    [property: JsonPropertyName("page_count")] int? PageCount = null,
+    // A file follows on the upload routes. Null from phones that do not send it.
+    [property: JsonPropertyName("file_attached")] bool? FileAttached = null,
+    // Another edition of this book, added from its page.
+    [property: JsonPropertyName("edition_of")] Guid? EditionOf = null,
+    // The phone's own id for this create, so a retry returns the same book.
+    [property: JsonPropertyName("client_id")] Guid? ClientId = null);
 
 public sealed record MobileCreateBookResponse(
     [property: JsonPropertyName("matched")] bool Matched,

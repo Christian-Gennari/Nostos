@@ -775,6 +775,23 @@ describe('BookDetail reset progress', () => {
       .flush({ items: [], totalCount: 0, page: 1, pageSize: 20 });
   });
 
+  it('adds another edition from the Edit menu, already titled as this book', async () => {
+    await setup(readableBook());
+    editButton().click();
+    fixture.detectChanges();
+
+    editMenuItem('Add an edition')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const sheet = fixture.nativeElement.querySelector(
+      'app-add-book-modal dialog.modal-card',
+    ) as HTMLElement;
+    expect(sheet.textContent).toContain('Add an edition');
+    expect(fixture.componentInstance.showMetadataModal()).toBe(false);
+  });
+
   it('offers a route to managing editions for a single-edition book too', async () => {
     await setup(readableBook());
 

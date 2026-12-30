@@ -65,7 +65,10 @@ public sealed record LibraryCreateBookRequest(
     bool FileUploadExpected = false,
     // A local file accompanies this create on any upload path (see
     // CreateBookDto.FileAttached). It only changes matching, never status.
-    bool FileAttached = false
+    bool FileAttached = false,
+    // Another edition of this book, said by the person (see
+    // CreateBookDto.EditionOfBookId). Appended to preserve positional callers.
+    Guid? EditionOfBookId = null
 );
 
 // --- BOOK UPDATE ---
