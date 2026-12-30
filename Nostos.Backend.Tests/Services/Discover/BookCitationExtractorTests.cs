@@ -25,6 +25,12 @@ public sealed class BookCitationExtractorTests
     [InlineData(
         "Sontag, Susan. On Photography. New York: Farrar, Straus and Giroux, 1977.",
         "Susan Sontag", "On Photography", "1977")]
+    [InlineData(
+        "the Antichrist See Walter Kaufmann, Nietzsche: Philosopher, Psychologist, Antichrist (Princeton: Princeton University Press, 1974).",
+        "Walter Kaufmann", "Nietzsche: Philosopher, Psychologist, Antichrist", "1974")]
+    [InlineData(
+        "Carolyn See, Making a Literary Life (New York: Random House, 2002).",
+        "Carolyn See", "Making a Literary Life", "2002")]
     public void Finds_a_book_in_each_common_reference_style(string text, string author, string title, string year)
     {
         var book = BookCitationExtractor.Extract(text).Should().ContainSingle().Subject;
