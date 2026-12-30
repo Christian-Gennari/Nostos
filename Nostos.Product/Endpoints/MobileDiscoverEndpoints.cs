@@ -8,6 +8,7 @@ using Nostos.Backend.Providers.Discovery;
 using Nostos.Backend.Serialization;
 using Nostos.Backend.Services.Discover;
 using Nostos.Backend.Services.Mobile;
+using Nostos.Backend.Services.Ruelle;
 using Nostos.Shared.Dtos;
 
 namespace Nostos.Backend.Endpoints;
@@ -74,6 +75,34 @@ internal static class MobileDiscoverEndpoints
                 Results.Json(
                     await sp.GetRequiredService<IDiscoverService>().GetCopiesAsync(title, author, token),
                     SnakeCaseJson), ct));
+
+        // Queues the import and answers at once; the phone gets the book with
+        // its next library sync.
+        group.MapPost("/discover/copies/import", async (
+            MobileDiscoverImportRequest? request,
+            HttpContext http,
+            IMobileOwnerScopeRunner scopes,
+            CancellationToken ct) =>
+            await scopes.RunAsync(CompanionProtocolEndpoints.OwnerOf(http), async (sp, token) =>
+            {
+                if (string.IsNullOrWhiteSpace(request?.ProviderId) || string.IsNullOrWhiteSpace(request.ExternalId))
+                    return CompanionProtocolEndpoints.BadRequest("provider_id and external_id are required");
+                var provider = await sp.GetRequiredService<IProviderEnablementService>()
+                    .FindEnabledAsync(request.ProviderId, token);
+                if (provider is null)
+                    return CompanionProtocolEndpoints.NotFound("provider_unknown");
+                try
+                {
+                    sp.GetRequiredService<IAcquisitionJobManager>()
+                        .Start(new AcquisitionRequest(request.ProviderId, request.ExternalId.Trim()));
+                    return Results.Accepted();
+                }
+                catch (InvalidOperationException)
+                {
+                    return Results.Json(new RuelleErrorResponse("import_unavailable"),
+                        statusCode: StatusCodes.Status503ServiceUnavailable);
+                }
+            }, ct));
 
         group.MapGet("/discover/cover", async (
             string? title,
@@ -236,3 +265,8 @@ public sealed record MobileUpdateDiscoverPreferencesRequest(
 /// <summary>Snake_case request body for <c>POST /mobile/v1/discover/dismiss</c>.</summary>
 public sealed record MobileDiscoverDismissRequest(
     [property: JsonPropertyName("key")] string? Key = null);
+
+/// <summary>Snake_case request body for <c>POST /mobile/v1/discover/copies/import</c>.</summary>
+public sealed record MobileDiscoverImportRequest(
+    [property: JsonPropertyName("provider_id")] string? ProviderId = null,
+    [property: JsonPropertyName("external_id")] string? ExternalId = null);

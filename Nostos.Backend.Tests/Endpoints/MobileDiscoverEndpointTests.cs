@@ -250,6 +250,52 @@ public sealed class MobileDiscoverEndpointTests
     }
 
     [Fact]
+    public async Task A_free_copy_is_queued_for_import_only_from_an_enabled_provider()
+    {
+        var jobs = new RecordingJobManager();
+        var stub = new StubProvider("stub", "Stub Source", ProviderCapabilities.EbookAcquisition, []);
+        await using var app = CreateApp([stub], services =>
+        {
+            services.RemoveAll<IAcquisitionJobManager>();
+            services.AddSingleton<IAcquisitionJobManager>(jobs);
+        });
+        var mobile = AuthedClient(app, SeedMobileDevice("discover-import-owner", "mobile"));
+        async Task<HttpStatusCode> Import(string body) =>
+            (await mobile.PostAsync("/mobile/v1/discover/copies/import", JsonBody(body))).StatusCode;
+
+        (await Import("""{"provider_id":"stub"}""")).Should().Be(HttpStatusCode.BadRequest);
+        (await Import("""{"provider_id":"unknown","external_id":"42"}""")).Should().Be(HttpStatusCode.NotFound);
+        jobs.Started.Should().BeEmpty();
+
+        (await Import("""{"provider_id":"stub","external_id":"42"}""")).Should().Be(HttpStatusCode.Accepted);
+        jobs.Started.Should().ContainSingle().Which.ExternalId.Should().Be("42");
+
+        jobs.Full = true;
+        (await Import("""{"provider_id":"stub","external_id":"43"}""")).Should().Be(HttpStatusCode.ServiceUnavailable);
+    }
+
+    private sealed class RecordingJobManager : IAcquisitionJobManager
+    {
+        public List<AcquisitionRequest> Started { get; } = [];
+        public bool Full { get; set; }
+
+        public AcquisitionJobStatus Start(AcquisitionRequest request)
+        {
+            if (Full)
+                throw new InvalidOperationException("full");
+            Started.Add(request);
+            return new AcquisitionJobStatus(
+                "job", AcquisitionJobState.Queued, "queued", 0, null, request.ProviderId, request.ExternalId,
+                null, null, null, null, DateTime.UtcNow, DateTime.UtcNow);
+        }
+
+        public AcquisitionJobStatus? Get(string jobId) => null;
+        public IReadOnlyList<AcquisitionJobStatus> List() => [];
+        public IReadOnlyList<AcquisitionJobStatus> ListActive() => [];
+        public bool Cancel(string jobId) => false;
+    }
+
+    [Fact]
     public async Task Cover_proxy_returns_404_for_unknown_or_disabled_providers_and_bytes_when_found()
     {
         using (var scope = _factory.Services.CreateScope())
