@@ -23,9 +23,21 @@ export function coverCloth(title: string): number {
   return (hash % COVER_CLOTH_COUNT) + 1;
 }
 
-/** The letter a thumbnail too small for a title shows. */
+/**
+ * A leading article, with something left after it. The title's language is not
+ * known here, so this is one list for the languages books most often come in.
+ * `coverMonogram` in GeneratedCover.kt has the same list.
+ */
+const LEADING_ARTICLE =
+  /^[^\p{L}\p{N}]*(?:(?:the|a|an|den|det|de|en|ett|der|die|das|ein|eine|het|een|le|la|les|un|une|el|los|las|una|il|lo|gli)\s+|l['’]\s*)(?=.*[\p{L}\p{N}])/iu;
+
+/**
+ * The letter a thumbnail too small for a title shows: the first one after a
+ * leading article, or half a shelf would read "T".
+ */
 export function coverMonogram(title: string): string {
-  const first = title.match(/[\p{L}\p{N}]/u)?.[0] ?? title.trim().charAt(0);
+  const filed = title.replace(LEADING_ARTICLE, '');
+  const first = filed.match(/[\p{L}\p{N}]/u)?.[0] ?? title.trim().charAt(0);
   return first.toUpperCase();
 }
 
