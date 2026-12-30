@@ -15,6 +15,13 @@ describe('generated cover', () => {
     expect(coverMonogram('…')).toBe('…');
   });
 
+  it('skips a leading article in the monogram', () => {
+    const titles = ['The Old Man and the Sea', 'The Metamorphosis', 'A Room of One’s Own', '“The Dead”', 'Den allvarsamma leken', 'L’Étranger'];
+    expect(titles.map(coverMonogram)).toEqual(['O', 'M', 'R', 'D', 'A', 'É']);
+    // Not an article: the whole title, part of a word, or an initial.
+    expect(['The', 'A', 'Theogony', 'Ansichten', 'A. B. C.'].map(coverMonogram)).toEqual(['T', 'A', 'T', 'A', 'A']);
+  });
+
   it('shrinks the type for long titles and long words', () => {
     expect(coverTitleSize('Walden')).toBe(13);
     expect(coverTitleSize('Antidisestablishmentarianism')).toBeLessThan(6.1);

@@ -49,7 +49,7 @@ const ICON_SIZE: Record<BookCoverSize, number> = { xs: 13, sm: 16, md: 18, lg: 2
 /**
  * A book's cover, or — when it has none, or the image fails — a generated one:
  * title and author on a cloth whose colour follows the title, the same on every
- * surface. A thumbnail too narrow for a title shows its first letter. Only a
+ * surface. A thumbnail too narrow for a title shows one letter of it. Only a
  * cover with no title to show (an unnamed upload) falls back to the format
  * glyph on the image ground.
  *
@@ -262,9 +262,11 @@ const ICON_SIZE: Record<BookCoverSize, number> = { xs: 13, sm: 16, md: 18, lg: 2
       .nostos-book-cover__monogram {
         display: none;
         margin: auto;
-        padding-inline-start: 5%;
         font-size: 56cqi;
         line-height: 1;
+        /* Centres the capital, not its line box: Newsreader's capitals sit
+           0.1em above the middle of the line. */
+        translate: 0 0.1em;
       }
       @container (max-width: 84px) {
         .nostos-book-cover__author,
