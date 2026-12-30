@@ -21,6 +21,7 @@ namespace Nostos.Backend.Services.Discover;
 internal sealed class DiscoverService(
     NostosDbContext db,
     DiscoverMentionIndex mentions,
+    DiscoverMentionCache cache,
     IDiscoverCatalog catalog,
     BookTextChapters chapters,
     IProviderEnablementService enablement,
@@ -96,7 +97,7 @@ internal sealed class DiscoverService(
             pending |= waiting;
 
             if (Shelf(sources, collections, excluded, page) is { } shelf)
-                AddSection(sections, $"collection:{shelf.Id}", $"From your shelf {shelf.Name}", picker.From(shelf.Id, page));
+                AddSection(sections, $"collection:{shelf.Id}", $"From your collection {shelf.Name}", picker.From(shelf.Id, page));
 
             var (more, authorsWaiting) = MoreByAuthors(sources, picker, page);
             AddSection(sections, "authors", "More by writers you have read", more);
@@ -119,6 +120,22 @@ internal sealed class DiscoverService(
             foreach (var pick in sections.SelectMany(section => section.Picks).Prepend(spotlight).OfType<DiscoverPickDto>())
                 catalog.Peek(pick.Title, pick.Author);
             await catalog.SettleAsync(DetailBudget, ct);
+            if (spotlight is not null)
+            {
+                // The lead book opens with the words that led to it.
+                var readable = books.Where(book => reading.ByBook.ContainsKey(book.Id)).ToDictionary(book => book.Id);
+                if (!cache.TryGetQuote(spotlight.Key, readable.Keys, out var quote))
+                {
+                    var said = (await PassagesAsync(spotlight.Title, spotlight.Author, readable, ct))
+                        .FirstOrDefault(passage => !passage.IsReference);
+                    quote = said is null ? null : new LeadQuote(said.Text, Short(said.BookTitle));
+                    cache.SetQuote(spotlight.Key, readable.Keys, quote);
+                }
+
+                if (quote is not null)
+                    spotlight = spotlight with { Quote = quote.Text, QuoteFrom = quote.From };
+            }
+
             (spotlight, pending) = Described(spotlight, pending);
             for (var i = 0; i < sections.Count; i++)
             {

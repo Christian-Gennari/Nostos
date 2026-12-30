@@ -71,6 +71,8 @@ internal static class DiscoverPassages
         || Regex.IsMatch(sentence,
             @"\b(?:pp?\.|ibid|trans\.|University Press|eds?\.|§)|\([^()]*[,:] ?\d{4}\)|\b(?:1[5-9]|20)\d\d[a-z]?\s?:|: ?\p{Lu}[^.]{2,40}, (?:1[5-9]|20)\d\d|\p{L} ?:\p{Lu}",
             RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, Timeout)
+        // A bibliography line opens with the name turned round: "MacIntyre, A. (1985)."
+        || Regex.IsMatch(sentence, @"^\W*\p{Lu}[\p{L}'’-]+, (?:\p{Lu}\.[ -]?)+", RegexOptions.CultureInvariant, Timeout)
         || Regex.Count(sentence, @"\b(?:1[5-9]|20)\d\d\b", RegexOptions.None, Timeout) > 2
         || sentence.Length < 60;
 

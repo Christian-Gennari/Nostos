@@ -1,185 +1,115 @@
-import { NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
   ElementRef,
+  Injector,
+  OnDestroy,
   OnInit,
+  afterNextRender,
   computed,
   inject,
   signal,
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Router, RouterLink } from '@angular/router';
-import { finalize } from 'rxjs';
-import { coverImageUrl } from '../core/cover-url';
-import {
-  DiscoverMood,
-  DiscoverPick,
-  DiscoverPreferences,
-  DiscoverResponse,
-  DiscoverShelfPick,
-  UpdateDiscoverPreferences,
-} from '../core/dtos/discover.dtos';
-import { SaveReadingListEntry } from '../core/dtos/reading-list.dtos';
+import { RouterLink } from '@angular/router';
+import { Subscription, expand, finalize, takeWhile, timer, switchMap } from 'rxjs';
+import { DiscoverPick, DiscoverResponse } from '../core/dtos/discover.dtos';
 import { TO_READ_LABEL } from '../core/reading-status';
 import { DiscoverService } from '../core/services/discover.service';
-import { ImportService } from '../core/services/import.service';
-import { ProvidersService } from '../core/services/providers.service';
 import { ReadingListService } from '../core/services/reading-list.service';
 import { ToastService } from '../core/services/toast.service';
-import { BookCoverComponent, type BookCoverFormat } from '../ui/book-cover/book-cover.component';
+import { BookCoverComponent } from '../ui/book-cover/book-cover.component';
 import { ButtonComponent } from '../ui/button/button.component';
 import { ChipComponent } from '../ui/chip/chip.component';
 import { EmptyStateComponent } from '../ui/empty-state/empty-state.component';
-import { IconButtonComponent } from '../ui/icon-button/icon-button.component';
 import { NostosIconComponent } from '../ui/icon/nostos-icon.component';
 import { LoadingIndicatorComponent } from '../ui/loading-indicator/loading-indicator.component';
-import { SegmentedComponent, type SegmentedOption } from '../ui/segmented/segmented.component';
-import { SwitchComponent } from '../ui/switch/switch.component';
+import { QuoteBlockComponent } from '../ui/quote-block/quote-block.component';
+import { SettingsPopoverComponent } from '../ui/settings-popover/settings-popover.component';
 
-const MOODS: readonly { value: DiscoverMood; label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'short', label: 'Short & focused' },
-  { value: 'atmospheric', label: 'Atmospheric' },
-  { value: 'essays', label: 'Essays & ideas' },
-  { value: 'audio', label: 'Audiobooks' },
-];
+/** Between two questions while the server is still reading or looking things up. */
+const ASK_AGAIN_MS = 500;
+/** A large library on a slow machine, and still an end to it. */
+const MAX_QUESTIONS = 90;
 
-const LENS_OPTIONS: readonly SegmentedOption<string>[] = [
-  { value: 'library', label: 'Around my library' },
-  { value: 'fresh', label: 'Fresh start' },
-];
+const booksUnread = (response: DiscoverResponse): boolean =>
+  response.progress.booksRead < response.progress.booksTotal;
 
-const DEFAULT_PREFERENCES = {
-  useLibrary: true,
-  useNotes: true,
-  includeShelves: true,
-  instantOnly: false,
-  includeAudio: true,
-} as const;
-
-const INTERNAL_SOURCE_LABEL = 'editorial shelf';
-
-interface PickOverride {
-  entryId: string;
-  tier: 'next' | 'someday';
-}
-
-export interface PickMeta {
-  leading: string;
-  freeLabel: string | null;
-  trailing: string;
-  hasAny: boolean;
-}
+const unfinished = (response: DiscoverResponse): boolean =>
+  booksUnread(response) || response.progress.detailsPending;
 
 /**
- * Discover: a calm reading table with warm editorial picks and quiet tuning.
- *
- * The tuning tray is closed by default, so the landing page stays a page of
- * book suggestions rather than a settings form. Each change saves at once and
- * refreshes the table behind the current picks.
+ * Discover: the books that the reader's own books and notes lead to, each with
+ * the reason it is here. A row opens the book's own page, where it can be saved,
+ * found or turned down, so this page holds nothing but books.
  */
 @Component({
   selector: 'app-discover',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    NgTemplateOutlet,
     RouterLink,
     BookCoverComponent,
     ButtonComponent,
     ChipComponent,
     EmptyStateComponent,
-    IconButtonComponent,
     LoadingIndicatorComponent,
     NostosIconComponent,
-    SegmentedComponent,
-    SwitchComponent,
+    QuoteBlockComponent,
+    SettingsPopoverComponent,
   ],
   templateUrl: './discover.component.html',
   styleUrl: './discover.component.css',
+  host: { '(scroll)': 'rememberScroll()' },
 })
-export class DiscoverComponent implements OnInit {
+export class DiscoverComponent implements OnInit, OnDestroy {
   private readonly discover = inject(DiscoverService);
   private readonly readingList = inject(ReadingListService);
-  private readonly providers = inject(ProvidersService);
-  private readonly imports = inject(ImportService);
   private readonly toast = inject(ToastService);
-  private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+
+  readonly panelButton = viewChild<string, ElementRef<HTMLElement>>('panelTrigger', {
+    read: ElementRef,
+  });
 
   protected readonly toReadLabel = TO_READ_LABEL;
-  protected readonly nextUpLabel = 'Next up';
-  protected readonly moods = MOODS;
-  protected readonly lensOptions = LENS_OPTIONS;
 
-  readonly mood = signal<DiscoverMood>('all');
   readonly seed = signal(0);
   readonly response = signal<DiscoverResponse | null>(null);
-  readonly loaded = signal(false);
   readonly loadFailed = signal(false);
-  readonly busy = signal(false);
-  readonly tuneOpen = signal(false);
-  readonly savingPrefs = signal(false);
-  readonly acquiringKey = signal<string | null>(null);
-  readonly shelfBusyId = signal<string | null>(null);
+  /** Another set of books is on its way; the shown one stays until it is here. */
+  readonly turning = signal(false);
+  readonly panelOpen = signal(false);
+  readonly saving = signal(false);
 
-  private readonly busyKeys = signal<ReadonlySet<string>>(new Set());
-  private readonly queuedKeys = signal<ReadonlySet<string>>(new Set());
-  private readonly pickOverrides = signal<ReadonlyMap<string, PickOverride>>(new Map());
-  private readonly ownedOverrides = signal<ReadonlyMap<string, string>>(new Map());
-  private loadSeq = 0;
+  /** Set while the first visit still reads the library: there is nothing to show yet. */
+  readonly reading = signal<{ read: number; total: number } | null>(null);
 
-  protected readonly readingListLoaded = this.readingList.loaded;
-  private readonly tuneButton = viewChild('tuneButton', { read: ElementRef });
-
-  readonly preferences = computed(() => this.response()?.preferences ?? null);
   readonly spotlight = computed(() => this.response()?.spotlight ?? null);
-  readonly table = computed(() => this.response()?.table ?? []);
-  readonly waitingOnShelves = computed(() => this.response()?.waitingOnShelves ?? []);
+  readonly sections = computed(() => this.response()?.sections ?? []);
   readonly collections = computed(() => this.response()?.collections ?? []);
-  readonly dismissedCount = computed(() => this.preferences()?.dismissedCount ?? 0);
-  readonly hasPicks = computed(() => {
-    const res = this.response();
-    return !!res && (!!res.spotlight || res.table.length > 0);
+  readonly dismissedCount = computed(() => this.response()?.preferences.dismissedCount ?? 0);
+  readonly hasPicks = computed(() => !!this.spotlight() || this.sections().length > 0);
+  readonly hasSettings = computed(() => this.collections().length > 0 || this.dismissedCount() > 0);
+
+  readonly loadingLabel = computed(() => {
+    const reading = this.reading();
+    return reading
+      ? `Reading your books for what they cite: ${reading.read} of ${reading.total}`
+      : 'Looking through your library…';
   });
 
-  readonly lens = computed(() => (this.preferences()?.useLibrary === false ? 'fresh' : 'library'));
-
-  readonly subtitle = computed(() => {
-    const res = this.response();
-    if (this.preferences()?.useLibrary === false || (res !== null && !res.usingLibrarySignals)) {
-      return 'Fresh start · exploring outside your shelves';
-    }
-    return null;
-  });
-
-  readonly toReadCount = computed(() =>
-    this.readingListLoaded() ? this.readingList.count() : 0,
+  protected readonly toReadCount = computed(() =>
+    this.readingList.loaded() ? this.readingList.count() : 0,
   );
 
-  readonly customizationCount = computed(() => {
-    const prefs = this.preferences();
-    if (!prefs) return 0;
-    let count = 0;
-    if (!prefs.useLibrary) {
-      count += 1;
-    } else if (prefs.useNotes !== DEFAULT_PREFERENCES.useNotes) {
-      count += 1;
-    }
-    if (prefs.includeShelves !== DEFAULT_PREFERENCES.includeShelves) count += 1;
-    if (prefs.instantOnly !== DEFAULT_PREFERENCES.instantOnly) count += 1;
-    if (prefs.includeAudio !== DEFAULT_PREFERENCES.includeAudio) count += 1;
-    count += prefs.excludedCollectionIds.length;
-    return count;
-  });
-
-  readonly tuneLabel = computed(() => {
-    const count = this.customizationCount();
-    return count > 0 ? `Tune preferences, ${count} changed` : 'Tune preferences';
-  });
+  /** Kept while scrolling: by the time the page is destroyed it has left the document. */
+  private scrollTop = 0;
+  private asking: Subscription | null = null;
 
   ngOnInit(): void {
     if (!this.readingList.loaded()) {
@@ -188,414 +118,122 @@ export class DiscoverComponent implements OnInit {
         .pipe(takeUntilDestroyed(this.destroyRef))
         .subscribe({ error: () => undefined });
     }
-    this.reload();
+
+    const visit = this.discover.visit;
+    if (visit) {
+      this.seed.set(visit.seed);
+      this.response.set(visit.response);
+      afterNextRender(() => (this.host.scrollTop = visit.scrollTop), { injector: this.injector });
+      if (unfinished(visit.response)) this.load();
+    } else {
+      this.load();
+    }
   }
 
-  reload(): void {
-    const seq = ++this.loadSeq;
+  ngOnDestroy(): void {
+    const response = this.response();
+    if (response) {
+      this.discover.visit = {
+        seed: this.seed(),
+        response,
+        scrollTop: this.scrollTop,
+      };
+    }
+  }
+
+  protected rememberScroll(): void {
+    this.scrollTop = this.host.scrollTop;
+  }
+
+  load(): void {
+    this.asking?.unsubscribe();
     this.loadFailed.set(false);
-    this.busy.set(true);
-    this.discover
-      .get(this.mood(), this.seed())
+    const ask = () => this.discover.get(this.seed());
+    this.asking = ask()
       .pipe(
+        expand((response, asked) =>
+          unfinished(response) && asked < MAX_QUESTIONS
+            ? timer(ASK_AGAIN_MS).pipe(switchMap(ask))
+            : [],
+        ),
+        takeWhile(unfinished, true),
         takeUntilDestroyed(this.destroyRef),
-        finalize(() => {
-          if (seq === this.loadSeq) this.busy.set(false);
-        }),
+        finalize(() => this.turning.set(false)),
       )
       .subscribe({
-        next: (res) => {
-          if (seq !== this.loadSeq) return;
-          this.response.set(res);
-          this.pickOverrides.set(new Map());
-          this.ownedOverrides.set(new Map());
-          this.loaded.set(true);
+        next: (response) => {
+          // The strongest books are only known once every book has been read,
+          // so nothing is shown that would move a moment later.
+          if (booksUnread(response)) {
+            const { booksRead: read, booksTotal: total } = response.progress;
+            this.reading.set({ read, total });
+            return;
+          }
+          this.reading.set(null);
+          if (this.turning()) {
+            this.turning.set(false);
+            this.host.scrollTop = 0;
+          }
+          this.response.set(response);
         },
         error: () => {
-          if (seq !== this.loadSeq) return;
-          this.loaded.set(false);
-          this.loadFailed.set(true);
+          this.reading.set(null);
+          if (this.response()) this.toast.error('Could not refresh the suggestions');
+          else this.loadFailed.set(true);
         },
       });
   }
 
-  toggleTune(): void {
-    this.tuneOpen.update((open) => !open);
-  }
-
-  closeTuneOnEscape(event: Event): void {
-    if (!this.tuneOpen()) return;
-    event.preventDefault();
-    event.stopPropagation();
-    this.tuneOpen.set(false);
-    (this.tuneButton()?.nativeElement as HTMLButtonElement | undefined)?.focus();
-  }
-
-  refreshPicks(): void {
-    if (this.busy()) return;
+  showOthers(): void {
     this.seed.update((seed) => seed + 1);
-    this.reload();
+    this.turning.set(true);
+    this.load();
   }
 
-  setMood(mood: DiscoverMood): void {
-    if (this.mood() === mood) return;
-    this.mood.set(mood);
-    this.reload();
-  }
-
-  setLens(value: string | number): void {
-    this.updatePreferences({ useLibrary: value === 'library' });
-  }
-
-  setSwitch(
-    field: 'useNotes' | 'includeShelves' | 'instantOnly' | 'includeAudio',
-    event: Event,
-  ): void {
-    const checked = (event.target as HTMLInputElement).checked;
-    const patch: UpdateDiscoverPreferences = {};
-    if (field === 'useNotes') patch.useNotes = checked;
-    else if (field === 'includeShelves') patch.includeShelves = checked;
-    else if (field === 'instantOnly') patch.instantOnly = checked;
-    else patch.includeAudio = checked;
-    this.updatePreferences(patch);
-  }
-
-  updatePreferences(patch: UpdateDiscoverPreferences): void {
-    const current = this.response();
-    if (!current || this.savingPrefs()) return;
-
-    const previous = current.preferences;
-    this.response.set({
-      ...current,
-      preferences: this.applyPatch(previous, patch),
-    });
-    this.savingPrefs.set(true);
-    this.discover
-      .updatePreferences(patch)
-      .pipe(
-        takeUntilDestroyed(this.destroyRef),
-        finalize(() => this.savingPrefs.set(false)),
-      )
-      .subscribe({
-        next: (prefs) => {
-          this.response.update((res) => (res ? { ...res, preferences: prefs } : res));
-          this.reload();
-        },
-        error: () => {
-          this.response.update((res) => (res ? { ...res, preferences: previous } : res));
-          this.toast.error('Could not save your tuning');
-        },
-      });
+  isLeftOut(collectionId: string): boolean {
+    return this.response()?.preferences.excludedCollectionIds.includes(collectionId) ?? false;
   }
 
   toggleCollection(id: string): void {
-    const prefs = this.preferences();
-    if (!prefs || this.savingPrefs()) return;
-    const excludedCollectionIds = prefs.excludedCollectionIds.includes(id)
-      ? prefs.excludedCollectionIds.filter((entry) => entry !== id)
-      : [...prefs.excludedCollectionIds, id];
-    this.updatePreferences({ excludedCollectionIds });
-  }
-
-  isCollectionExcluded(id: string): boolean {
-    return this.preferences()?.excludedCollectionIds.includes(id) ?? false;
-  }
-
-  resetPreferences(): void {
-    if (this.savingPrefs()) return;
-    this.savingPrefs.set(true);
-    this.discover
-      .reset()
-      .pipe(
-        takeUntilDestroyed(this.destroyRef),
-        finalize(() => this.savingPrefs.set(false)),
-      )
-      .subscribe({
-        next: (prefs) => {
-          this.response.update((res) => (res ? { ...res, preferences: prefs } : res));
-          this.toast.success('Preferences reset to defaults');
-          this.reload();
-        },
-        error: () => this.toast.error('Could not reset your preferences'),
-      });
-  }
-
-  pickFormat(pick: DiscoverPick): BookCoverFormat | null {
-    if (pick.mediaKind === 'ebook') return 'ebook';
-    if (pick.mediaKind === 'audiobook') return 'audiobook';
-    return null;
-  }
-
-  pickTier(pick: DiscoverPick): 'next' | 'someday' | null {
-    return this.pickOverrides().get(pick.key)?.tier ?? pick.readingListTier;
-  }
-
-  pickOwnedBookId(pick: DiscoverPick): string | null {
-    return this.ownedOverrides().get(pick.key) ?? pick.ownedBookId;
-  }
-
-  pickEntryId(pick: DiscoverPick): string | null {
-    return this.pickOverrides().get(pick.key)?.entryId ?? pick.readingListEntryId;
-  }
-
-  isBusy(key: string): boolean {
-    return this.busyKeys().has(key);
-  }
-
-  isQueued(key: string): boolean {
-    return this.queuedKeys().has(key);
-  }
-
-  pickMeta(pick: DiscoverPick): PickMeta {
-    const length = pick.lengthLabel?.trim() || null;
-    const isAudio = pick.mediaKind.toLowerCase() === 'audiobook';
-    const audioLabel =
-      !pick.isInstantDownload && isAudio && !length?.toLowerCase().includes('audio')
-        ? 'Audiobook'
-        : null;
-    const leading = [length, audioLabel].filter((part): part is string => !!part).join(' · ');
-    const freeLabel = pick.isInstantDownload ? (isAudio ? 'Free audiobook' : 'Free') : null;
-    const rawSource = pick.sourceLabel?.trim() || '';
-    const trailing =
-      rawSource && rawSource.toLowerCase() !== INTERNAL_SOURCE_LABEL ? rawSource : '';
-    return {
-      leading,
-      freeLabel,
-      trailing,
-      hasAny: !!(leading || freeLabel || trailing),
-    };
-  }
-
-  shelfCover(item: DiscoverShelfPick): string | null {
-    return coverImageUrl(
-      { coverUrl: item.coverUrl, coverVersion: item.coverVersion },
-      160,
+    const response = this.response();
+    if (!response || this.saving()) return;
+    const current = response.preferences.excludedCollectionIds;
+    this.save(
+      this.discover.updatePreferences({
+        excludedCollectionIds: current.includes(id)
+          ? current.filter((entry) => entry !== id)
+          : [...current, id],
+      }),
     );
   }
 
-  shelfFormat(item: DiscoverShelfPick): BookCoverFormat | null {
-    const format = item.format?.toLowerCase();
-    if (
-      format === 'ebook' ||
-      format === 'audiobook' ||
-      format === 'pdf' ||
-      format === 'physical'
-    ) {
-      return format;
-    }
-    return null;
+  restoreAll(): void {
+    if (!this.saving()) this.save(this.discover.reset());
   }
 
-  shelfKey(item: DiscoverShelfPick): string {
-    return `${item.kind}:${item.readingListEntryId ?? item.bookId ?? item.title}`;
+  bookLink(pick: DiscoverPick): { title: string; author: string } {
+    return { title: pick.title, author: pick.author };
   }
 
-  savePick(pick: DiscoverPick, readNext: boolean): void {
-    if (this.isBusy(pick.key)) return;
-    this.setBusy(pick.key, true);
+  byline(pick: DiscoverPick): string {
+    return [pick.author, pick.publishedDate, pick.lengthLabel].filter(Boolean).join(' · ');
+  }
 
-    const entry: SaveReadingListEntry = {
-      title: pick.title,
-      author: pick.author || null,
-      isbn: pick.isbn,
-      publishedDate: pick.publishedDate,
-      why: pick.why,
-      recommendedBy: pick.recommendedBy,
-      readNext,
-    };
-
-    this.readingList
-      .add(entry)
+  private save(request: ReturnType<DiscoverService['reset']>): void {
+    this.saving.set(true);
+    request
       .pipe(
         takeUntilDestroyed(this.destroyRef),
-        finalize(() => this.setBusy(pick.key, false)),
+        finalize(() => this.saving.set(false)),
       )
       .subscribe({
-        next: (created) => {
-          this.setOverride(pick.key, created.id, readNext ? 'next' : 'someday');
-          this.toast.success(
-            `Saved “${pick.title}” to ${readNext ? 'Next up' : 'Someday'}`,
-            {
-              label: `View ${this.toReadLabel}`,
-              run: () => {
-                void this.router.navigateByUrl('/library/to-read');
-              },
-            },
-          );
+        next: (preferences) => {
+          this.response.update((response) => (response ? { ...response, preferences } : response));
+          this.seed.set(0);
+          this.turning.set(true);
+          this.load();
         },
-        error: () => this.toast.error('Could not save the book'),
+        error: () => this.toast.error('Could not save that'),
       });
-  }
-
-  movePickToNext(pick: DiscoverPick): void {
-    const entryId = this.pickEntryId(pick);
-    if (!entryId || this.isBusy(pick.key) || this.pickTier(pick) === 'next') return;
-    this.setBusy(pick.key, true);
-
-    const ids = [entryId, ...this.nextIds().filter((id) => id !== entryId)];
-    this.readingList
-      .setNext(ids)
-      .pipe(
-        takeUntilDestroyed(this.destroyRef),
-        finalize(() => this.setBusy(pick.key, false)),
-      )
-      .subscribe({
-        next: () => {
-          this.setOverride(pick.key, entryId, 'next');
-          this.toast.success(`Moved “${pick.title}” to Next up`);
-        },
-        error: () => this.toast.error('Could not move the book to Next up'),
-      });
-  }
-
-  acquirePick(pick: DiscoverPick): void {
-    if (this.acquiringKey() || !pick.providerId || !pick.externalId) return;
-    if (this.isQueued(pick.key)) return;
-
-    this.acquiringKey.set(pick.key);
-    this.providers
-      .acquire(pick.providerId, { externalId: pick.externalId, includeCover: true })
-      .pipe(
-        takeUntilDestroyed(this.destroyRef),
-        finalize(() => this.acquiringKey.set(null)),
-      )
-      .subscribe({
-        next: (acquisition) => {
-          if (acquisition.state === 'failed' || acquisition.state === 'cancelled') {
-            const message = acquisition.message?.trim();
-            this.toast.error(
-              message ? `Could not start the download: ${message}` : 'Could not start the download',
-            );
-            return;
-          }
-          const bookId = acquisition.bookId;
-          if (bookId) {
-            this.ownedOverrides.update((map) => new Map(map).set(pick.key, bookId));
-            this.queuedKeys.update((keys) => {
-              const next = new Set(keys);
-              next.delete(pick.key);
-              return next;
-            });
-            this.toast.success(`“${pick.title}” is in your library`);
-            return;
-          }
-          this.queuedKeys.update((keys) => new Set(keys).add(pick.key));
-          this.imports.ensureConnected();
-          this.toast.success(`“${pick.title}” is downloading`);
-        },
-        error: () => this.toast.error('Could not start the download'),
-      });
-  }
-
-  dismissPick(pick: DiscoverPick): void {
-    if (this.isBusy(pick.key)) return;
-    this.setBusy(pick.key, true);
-    this.discover
-      .dismiss(pick.key)
-      .pipe(
-        takeUntilDestroyed(this.destroyRef),
-        finalize(() => this.setBusy(pick.key, false)),
-      )
-      .subscribe({
-        next: () => {
-          this.removePick(pick.key);
-          this.toast.success(`Dismissed “${pick.title}”`);
-        },
-        error: () => this.toast.error('Could not dismiss the pick'),
-      });
-  }
-
-  moveShelfToNext(item: DiscoverShelfPick): void {
-    const entryId = item.readingListEntryId;
-    if (!entryId || this.shelfBusyId()) return;
-    this.shelfBusyId.set(entryId);
-
-    const ids = [entryId, ...this.nextIds().filter((id) => id !== entryId)];
-    this.readingList
-      .setNext(ids)
-      .pipe(
-        takeUntilDestroyed(this.destroyRef),
-        finalize(() => this.shelfBusyId.set(null)),
-      )
-      .subscribe({
-        next: () => {
-          this.response.update((res) =>
-            res
-              ? {
-                  ...res,
-                  waitingOnShelves: res.waitingOnShelves.filter(
-                    (entry) => entry.readingListEntryId !== entryId,
-                  ),
-                }
-              : res,
-          );
-          this.pickOverrides.update((map) => {
-            const next = new Map(map);
-            const picks = [
-              ...(this.spotlight() ? [this.spotlight() as DiscoverPick] : []),
-              ...this.table(),
-            ];
-            for (const pick of picks) {
-              const currentId = next.get(pick.key)?.entryId ?? pick.readingListEntryId;
-              if (currentId === entryId) next.set(pick.key, { entryId, tier: 'next' });
-            }
-            return next;
-          });
-          this.toast.success(`Moved “${item.title}” to Next up`);
-        },
-        error: () => this.toast.error('Could not move the book to Next up'),
-      });
-  }
-
-  private removePick(key: string): void {
-    this.response.update((res) => {
-      if (!res) return res;
-      const preferences = {
-        ...res.preferences,
-        dismissedCount: res.preferences.dismissedCount + 1,
-      };
-      const keptTable = res.table.filter((pick) => pick.key !== key);
-      if (res.spotlight?.key === key) {
-        return {
-          ...res,
-          preferences,
-          spotlight: keptTable[0] ?? null,
-          table: keptTable.slice(1),
-        };
-      }
-      return { ...res, preferences, table: keptTable };
-    });
-  }
-
-  private setBusy(key: string, busy: boolean): void {
-    this.busyKeys.update((current) => {
-      const next = new Set(current);
-      if (busy) next.add(key);
-      else next.delete(key);
-      return next;
-    });
-  }
-
-  private setOverride(key: string, entryId: string, tier: 'next' | 'someday'): void {
-    this.pickOverrides.update((map) => new Map(map).set(key, { entryId, tier }));
-  }
-
-  private nextIds(): string[] {
-    return this.readingList.next().map((entry) => entry.id);
-  }
-
-  private applyPatch(
-    base: DiscoverPreferences,
-    patch: UpdateDiscoverPreferences,
-  ): DiscoverPreferences {
-    return {
-      useLibrary: patch.useLibrary ?? base.useLibrary,
-      useNotes: patch.useNotes ?? base.useNotes,
-      includeShelves: patch.includeShelves ?? base.includeShelves,
-      instantOnly: patch.instantOnly ?? base.instantOnly,
-      includeAudio: patch.includeAudio ?? base.includeAudio,
-      excludedCollectionIds: patch.excludedCollectionIds ?? base.excludedCollectionIds,
-      dismissedCount: base.dismissedCount,
-    };
   }
 }

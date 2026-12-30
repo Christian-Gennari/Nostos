@@ -97,6 +97,12 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./discover/discover.component').then((m) => m.DiscoverComponent),
       },
+      // A suggested book is not in the library: `?title=…&author=…` is its address.
+      {
+        path: 'library/discover/book',
+        loadComponent: () =>
+          import('./discover/discover-book.component').then((m) => m.DiscoverBookComponent),
+      },
       // A book's address as the API spells it (`/api/books/:id`) opens its page.
       { path: 'books/:id', pathMatch: 'full', redirectTo: 'library/:id' },
       {

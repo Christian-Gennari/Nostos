@@ -40,7 +40,9 @@ public sealed record DiscoverPickDto(
     Guid? ReadingListEntryId,
     string? ReadingListTier,
     Guid? OwnedBookId,
-    string? Description = null);
+    string? Description = null,
+    string? Quote = null,
+    string? QuoteFrom = null);
 
 public sealed record DiscoverShelfPickDto(
     string Kind,

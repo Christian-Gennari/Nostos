@@ -1,24 +1,13 @@
-export type DiscoverMood = 'all' | 'short' | 'atmospheric' | 'essays' | 'audio';
-
 export interface DiscoverPreferences {
-  useLibrary: boolean;
-  useNotes: boolean;
-  includeShelves: boolean;
-  instantOnly: boolean;
-  includeAudio: boolean;
   excludedCollectionIds: string[];
   dismissedCount: number;
 }
 
 export interface UpdateDiscoverPreferences {
-  useLibrary?: boolean;
-  useNotes?: boolean;
-  includeShelves?: boolean;
-  instantOnly?: boolean;
-  includeAudio?: boolean;
   excludedCollectionIds?: string[];
 }
 
+/** A book the reader does not have, and why it is suggested. */
 export interface DiscoverPick {
   key: string;
   title: string;
@@ -26,32 +15,31 @@ export interface DiscoverPick {
   isbn: string | null;
   publishedDate: string | null;
   lengthLabel: string | null;
-  formatLabel: string;
-  mediaKind: 'ebook' | 'audiobook' | 'book' | string;
-  sourceLabel: string;
+  /** The reason, as a sentence that names the reader's own books or notes. */
   why: string;
-  signal: string;
+  /** What to keep as "recommended by" when the book is saved. */
   recommendedBy: string;
-  isInstantDownload: boolean;
-  providerId: string | null;
-  externalId: string | null;
   coverUrl: string | null;
   readingListEntryId: string | null;
   readingListTier: 'next' | 'someday' | null;
   ownedBookId: string | null;
+  description?: string | null;
+  /** On the lead book only: a sentence about it from one of the reader's books. */
+  quote?: string | null;
+  quoteFrom?: string | null;
 }
 
-export interface DiscoverShelfPick {
-  kind: 'reading-list' | 'library' | string;
+export interface DiscoverSection {
+  id: string;
   title: string;
-  author: string | null;
-  why: string;
-  originLabel: string;
-  readingListEntryId: string | null;
-  bookId: string | null;
-  coverUrl: string | null;
-  coverVersion: string | null;
-  format: 'ebook' | 'audiobook' | 'pdf' | 'physical' | null;
+  picks: DiscoverPick[];
+}
+
+/** A first visit reads the library within a time limit; ask again until it is done. */
+export interface DiscoverProgress {
+  booksRead: number;
+  booksTotal: number;
+  detailsPending: boolean;
 }
 
 export interface DiscoverCollectionOption {
@@ -62,11 +50,55 @@ export interface DiscoverCollectionOption {
 
 export interface DiscoverResponse {
   preferences: DiscoverPreferences;
-  mood: DiscoverMood;
   libraryBookCount: number;
-  usingLibrarySignals: boolean;
   spotlight: DiscoverPick | null;
-  table: DiscoverPick[];
-  waitingOnShelves: DiscoverShelfPick[];
+  sections: DiscoverSection[];
   collections: DiscoverCollectionOption[];
+  progress: DiscoverProgress;
+}
+
+export interface DiscoverNote {
+  noteId: string;
+  bookId: string;
+  bookTitle: string;
+  kind: 'note' | 'highlight';
+  text: string;
+}
+
+export interface DiscoverPassage {
+  bookId: string;
+  bookTitle: string;
+  bookAuthor: string | null;
+  text: string;
+  location: string | null;
+  /** The app path that opens the reader at the passage. */
+  readerPath: string;
+  /** A footnote or bibliography line: where the book is named, not something said about it. */
+  isReference: boolean;
+}
+
+export interface DiscoverBook {
+  book: DiscoverPick;
+  pageCount: number | null;
+  description: string | null;
+  descriptionSource: string | null;
+  descriptionUrl: string | null;
+  catalogUrl: string | null;
+  notes: DiscoverNote[];
+  passages: DiscoverPassage[];
+  sameAuthor: { bookId: string; title: string }[];
+}
+
+export interface DiscoverCopy {
+  providerId: string;
+  providerName: string;
+  externalId: string;
+  title: string;
+  author: string | null;
+  mediaKind: string;
+  detail: string | null;
+}
+
+export interface DiscoverCopies {
+  copies: DiscoverCopy[];
 }

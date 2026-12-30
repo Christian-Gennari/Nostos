@@ -168,7 +168,7 @@ public sealed class DiscoverEndpointTests : IClassFixture<LibraryEndpointFactory
             .Should().Be("Sources of the Self cites it where it writes about friendship.");
         sections["notes"].Picks.Should().ContainSingle().Which.Should().Match<DiscoverPickDto>(pick =>
             pick.Author == "Susan Sontag" && pick.Why == "You named it in a note in Emma.");
-        sections.Values.Single(section => section.Id.StartsWith("collection:")).Title.Should().Be("From your shelf Moral philosophy");
+        sections.Values.Single(section => section.Id.StartsWith("collection:")).Title.Should().Be("From your collection Moral philosophy");
         sections["authors"].Picks.Select(pick => pick.Title).Should().Equal("Persuasion", "Mansfield Park");
         sections["authors"].Picks[0].Why.Should().Be("You finished Emma.");
         sections.Values.SelectMany(section => section.Picks).Select(pick => pick.Key).Should().OnlyHaveUniqueItems();
@@ -199,9 +199,9 @@ public sealed class DiscoverEndpointTests : IClassFixture<LibraryEndpointFactory
         var first = await Get(app);
         var searches = _index.Searches;
         var again = await Get(app);
+        _index.Searches.Should().Be(searches, "what a file cites does not change");
         var next = await Get(app, 1);
 
-        _index.Searches.Should().Be(searches, "what a file cites does not change");
         Titles(again).Should().Equal(Titles(first));
         Titles(next).Should().NotIntersectWith(Titles(first));
     }

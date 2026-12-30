@@ -23,6 +23,7 @@ public sealed class DiscoverPassagesTests
     [Theory]
     [InlineData("See H. Arendt, The Human Condition (Chicago: University of Chicago Press, 1958), pp. 7–21.")]
     [InlineData("Arendt, H. (1958). The Human Condition. Chicago: University of Chicago Press.")]
+    [InlineData("Arendt, H. (1998). The Human Condition: A Study of the Central Dilemmas Facing Modern Man.")]
     [InlineData("Hannah Arendt, The Human Condition")]
     public void Tells_a_reference_from_something_said(string text) =>
         DiscoverPassages.Find(text, Title, Author)!.IsReference.Should().BeTrue();

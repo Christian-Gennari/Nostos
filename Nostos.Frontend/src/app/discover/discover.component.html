@@ -1,548 +1,167 @@
 <div class="discover">
-  <ng-template #pickActions let-pick let-size="size" let-calm="calm">
-    @if (pickOwnedBookId(pick); as bookId) {
-      <a
-        appButton
-        [variant]="calm ? 'secondary' : 'primary'"
-        [size]="size"
-        [routerLink]="['/library', bookId]"
-      >
-        Open in library
-      </a>
-    } @else if (pick.isInstantDownload) {
-      <button
-        appButton
-        [variant]="calm ? 'secondary' : 'primary'"
-        [size]="size"
-        type="button"
-        [busy]="acquiringKey() === pick.key"
-        [disabled]="acquiringKey() === pick.key || isBusy(pick.key) || isQueued(pick.key)"
-        (click)="acquirePick(pick)"
-      >
-        {{ isQueued(pick.key) ? 'Downloading…' : 'Get now' }}
-      </button>
-      @if (pickTier(pick) === 'next') {
-        <a
-          appButton
-          [variant]="calm ? 'ghost' : 'secondary'"
-          [size]="size"
-          routerLink="/library/to-read"
-        >
-          <nostos-icon name="check" [size]="13" class="discover__saved-icon" aria-hidden="true" />
-          <span>In {{ nextUpLabel }}</span>
-        </a>
-      } @else if (pickTier(pick) === 'someday') {
-        <button
-          appButton
-          [variant]="calm ? 'ghost' : 'secondary'"
-          [size]="size"
-          type="button"
-          [disabled]="isBusy(pick.key)"
-          (click)="movePickToNext(pick)"
-        >
-          Move to Next up
-        </button>
-      } @else {
-        <button
-          appButton
-          [variant]="calm ? 'ghost' : 'secondary'"
-          [size]="size"
-          type="button"
-          [disabled]="isBusy(pick.key)"
-          (click)="savePick(pick, true)"
-        >
-          Save to {{ toReadLabel }}
-        </button>
+  <div class="discover__top">
+    <a appButton variant="ghost" size="sm" class="back-link" routerLink="/library">
+      <nostos-icon name="arrow-left" [size]="14" />
+      <span>Library</span>
+    </a>
+    <a appButton variant="ghost" size="sm" routerLink="/library/to-read">
+      <nostos-icon name="bookmark-simple" [size]="14" aria-hidden="true" />
+      <span>{{ toReadLabel }}</span>
+      @if (toReadCount() > 0) {
+        <span class="discover__count">{{ toReadCount() }}</span>
       }
-    } @else if (pickTier(pick) === 'next') {
-      <a
-        appButton
-        [variant]="calm ? 'ghost' : 'secondary'"
-        [size]="size"
-        routerLink="/library/to-read"
-      >
-        <nostos-icon name="check" [size]="13" class="discover__saved-icon" aria-hidden="true" />
-        <span>In {{ nextUpLabel }}</span>
-      </a>
-    } @else if (pickTier(pick) === 'someday') {
-      <button
-        appButton
-        [variant]="calm ? 'secondary' : 'primary'"
-        [size]="size"
-        type="button"
-        [disabled]="isBusy(pick.key)"
-        (click)="movePickToNext(pick)"
-      >
-        Move to Next up
-      </button>
-    } @else {
-      <button
-        appButton
-        [variant]="calm ? 'secondary' : 'primary'"
-        [size]="size"
-        type="button"
-        [disabled]="isBusy(pick.key)"
-        (click)="savePick(pick, true)"
-      >
-        Save to Next up
-      </button>
-      <button
-        appButton
-        [variant]="calm ? 'ghost' : 'secondary'"
-        [size]="size"
-        type="button"
-        [disabled]="isBusy(pick.key)"
-        [attr.aria-label]="calm ? 'Save ' + pick.title + ' to Someday' : null"
-        (click)="savePick(pick, false)"
-      >
-        {{ calm ? 'Someday' : 'Save to Someday' }}
-      </button>
-    }
-  </ng-template>
-
-  <div class="discover__masthead">
-    <div class="discover__top">
-      <a appButton variant="ghost" size="sm" class="back-link" routerLink="/library">
-        <nostos-icon name="arrow-left" [size]="14"></nostos-icon>
-        <span>Library</span>
-      </a>
-      <a
-        appButton
-        variant="secondary"
-        size="sm"
-        class="discover__to-read"
-        routerLink="/library/to-read"
-      >
-        <nostos-icon name="bookmark-simple" [size]="14" aria-hidden="true"></nostos-icon>
-        <span>{{ toReadLabel }}</span>
-        @if (readingListLoaded() && toReadCount() > 0) {
-          <span class="discover__to-read-count">{{ toReadCount() }}</span>
-        }
-      </a>
-    </div>
-
-    <header class="discover__header">
-      <div class="discover__intro">
-        <h1 class="page-title discover__title">Discover</h1>
-        @if (subtitle()) {
-          <p class="discover__subtitle">{{ subtitle() }}</p>
-        }
-      </div>
-    </header>
-
-    <div class="discover__toolbar">
-      <div class="discover__moods" role="group" aria-label="Mood">
-        @for (option of moods; track option.value) {
-          <button
-            appChip
-            type="button"
-            [attr.aria-pressed]="mood() === option.value"
-            (click)="setMood(option.value)"
-          >
-            {{ option.label }}
-          </button>
-        }
-      </div>
-      <div class="discover__actions">
-        <button
-          #tuneButton
-          appButton
-          variant="secondary"
-          size="sm"
-          type="button"
-          class="discover__tune"
-          [class.discover__tune--open]="tuneOpen()"
-          [attr.aria-expanded]="tuneOpen()"
-          aria-controls="discover-tune-panel"
-          [attr.aria-label]="tuneLabel()"
-          [disabled]="!loaded()"
-          (click)="toggleTune()"
-        >
-          <nostos-icon name="sliders-horizontal" [size]="14" aria-hidden="true" />
-          <span>Tune</span>
-          @if (customizationCount() > 0) {
-            <span class="discover__tune-count" aria-hidden="true">{{ customizationCount() }}</span>
-          }
-        </button>
-        <button
-          appButton
-          variant="ghost"
-          size="sm"
-          type="button"
-          class="discover__refresh"
-          [busy]="busy()"
-          [disabled]="busy()"
-          (click)="refreshPicks()"
-        >
-          <nostos-icon name="arrows-clockwise" [size]="14" aria-hidden="true" />
-          <span>Refresh picks</span>
-        </button>
-      </div>
-    </div>
+    </a>
   </div>
 
-  @if (preferences(); as prefs) {
-    @if (tuneOpen()) {
-      <section
-        id="discover-tune-panel"
-        class="tune"
-        aria-label="Tune preferences"
-        (keydown.escape)="closeTuneOnEscape($event)"
+  <header class="discover__header">
+    <div>
+      <h1 class="page-title">Discover</h1>
+      <p class="discover__intro">Books that your own books and notes lead to.</p>
+    </div>
+    @if (response() && hasSettings()) {
+      <button
+        #panelTrigger
+        appButton
+        variant="ghost"
+        size="sm"
+        type="button"
+        [attr.aria-expanded]="panelOpen()"
+        (click)="panelOpen.set(!panelOpen())"
       >
-        <div class="tune__head">
-          <span class="tune__label" id="discover-lens-label">Lens</span>
-          <nostos-segmented
-            aria-labelledby="discover-lens-label"
-            [options]="lensOptions"
-            [value]="lens()"
-            [disabled]="savingPrefs()"
-            (valueChange)="setLens($event)"
-          />
-        </div>
-
-        <div class="tune__switches">
-          <div class="tune__row">
-            <div class="tune__copy">
-              <span class="tune__label">Use my highlights &amp; Brain topics</span>
-              <span class="tune__hint">Shape picks from what you have kept in your books and Brain.</span>
-            </div>
-            <label appSwitch>
-              <input
-                type="checkbox"
-                [checked]="prefs.useNotes"
-                [disabled]="!prefs.useLibrary || savingPrefs()"
-                aria-label="Use my highlights and Brain topics"
-                (change)="setSwitch('useNotes', $event)"
-              />
-            </label>
-          </div>
-
-          <div class="tune__row">
-            <div class="tune__copy">
-              <span class="tune__label">Resurface unread &amp; Someday books</span>
-              <span class="tune__hint">Bring back books already waiting on your shelves.</span>
-            </div>
-            <label appSwitch>
-              <input
-                type="checkbox"
-                [checked]="prefs.includeShelves"
-                [disabled]="savingPrefs()"
-                aria-label="Resurface unread and Someday books"
-                (change)="setSwitch('includeShelves', $event)"
-              />
-            </label>
-          </div>
-
-          <div class="tune__row">
-            <div class="tune__copy">
-              <span class="tune__label">Instant download only</span>
-              <span class="tune__hint">Show only books you can start right away.</span>
-            </div>
-            <label appSwitch>
-              <input
-                type="checkbox"
-                [checked]="prefs.instantOnly"
-                [disabled]="savingPrefs()"
-                aria-label="Instant download only"
-                (change)="setSwitch('instantOnly', $event)"
-              />
-            </label>
-          </div>
-
-          <div class="tune__row">
-            <div class="tune__copy">
-              <span class="tune__label">Include audiobooks</span>
-              <span class="tune__hint">Let listening editions appear in your picks.</span>
-            </div>
-            <label appSwitch>
-              <input
-                type="checkbox"
-                [checked]="prefs.includeAudio"
-                [disabled]="savingPrefs()"
-                aria-label="Include audiobooks"
-                (change)="setSwitch('includeAudio', $event)"
-              />
-            </label>
-          </div>
-        </div>
-
-        @if (prefs.useLibrary && collections().length > 0) {
-          <div class="tune__collections">
-            <span class="tune__label">Collections to ignore</span>
-            <span class="tune__hint">Keep shelves like work or reference out of your pleasure reading.</span>
-            <div class="tune__chips">
-              @for (collection of collections(); track collection.id) {
-                <button
-                  appChip
-                  type="button"
-                  [attr.aria-pressed]="isCollectionExcluded(collection.id)"
-                  [disabled]="savingPrefs()"
-                  (click)="toggleCollection(collection.id)"
-                >
-                  {{ collection.name }}
-                </button>
-              }
-            </div>
-          </div>
-        }
-
-        <div class="tune__foot">
-          <span class="tune__status" aria-live="polite">
-            @if (savingPrefs()) {
-              Saving…
-            } @else if (dismissedCount() > 0) {
-              {{ dismissedCount() }} dismissed
-            } @else {
-              Changes apply live
+        <nostos-icon name="sliders-horizontal" [size]="14" aria-hidden="true" />
+        <span>Collections</span>
+      </button>
+      @if (panelOpen()) {
+        <nostos-settings-popover
+          [origin]="panelButton()?.nativeElement ?? null"
+          heading="Collections"
+          testId="discover-collections"
+          (dismissed)="panelOpen.set(false)"
+        >
+          <div class="discover__settings">
+            @if (collections().length > 0) {
+              <p class="discover__settings-text">
+                Suggestions follow the books in every collection. Press one to leave it out.
+              </p>
+              <div class="discover__chips">
+                @for (collection of collections(); track collection.id) {
+                  <button
+                    appChip
+                    type="button"
+                    [attr.aria-pressed]="!isLeftOut(collection.id)"
+                    [disabled]="saving()"
+                    (click)="toggleCollection(collection.id)"
+                  >
+                    {{ collection.name }}
+                  </button>
+                }
+              </div>
             }
-          </span>
-          <button
-            appButton
-            variant="ghost"
-            size="sm"
-            type="button"
-            class="tune__reset"
-            [disabled]="savingPrefs()"
-            (click)="resetPreferences()"
-          >
-            Reset to defaults
-          </button>
-        </div>
-      </section>
+            @if (dismissedCount() > 0) {
+              <div class="discover__settings-row">
+                <span class="discover__settings-text">
+                  {{ dismissedCount() }}
+                  {{ dismissedCount() === 1 ? 'book is' : 'books are' }} marked “Not for me”.
+                </span>
+                <button
+                  appButton
+                  variant="link"
+                  size="sm"
+                  type="button"
+                  [disabled]="saving()"
+                  (click)="restoreAll()"
+                >
+                  Start over
+                </button>
+              </div>
+            }
+          </div>
+        </nostos-settings-popover>
+      }
     }
-  }
+  </header>
 
   @if (loadFailed()) {
     <nostos-empty-state
-      class="discover__state"
       error
-      message="Could not load discovery picks."
+      message="Could not load the suggestions."
       detail="Check your connection and try again."
-      (retry)="reload()"
+      (retry)="load()"
     />
-  } @else if (!loaded()) {
-    <nostos-loading-indicator class="discover__loading" label="Setting the reading table…" />
-  } @else {
-    <div
-      class="discover__content"
-      [class.discover__content--updating]="busy() && loaded()"
-      [attr.aria-busy]="busy()"
+  } @else if (!response()) {
+    <div class="discover__loading">
+      <nostos-loading-indicator [label]="loadingLabel()" />
+      <p aria-hidden="true">{{ loadingLabel() }}</p>
+    </div>
+  } @else if (!hasPicks()) {
+    <nostos-empty-state
+      icon="compass"
+      message="Nothing to follow yet."
+      detail="Nostos reads the footnotes and bibliographies of your books and suggests what they point to. Add an EPUB or a PDF, or finish a book, and the first trails appear here."
     >
-      @if (!hasPicks()) {
-        <nostos-empty-state
-          class="discover__state"
-          icon="compass"
-          message="No picks match these filters right now."
-          detail="Try loosening your tuning preferences or resetting dismissed picks."
-        >
-          <button
-            appButton
-            variant="secondary"
-            size="sm"
-            type="button"
-            [disabled]="savingPrefs()"
-            (click)="resetPreferences()"
-          >
-            Reset preferences
-          </button>
-        </nostos-empty-state>
-      } @else {
-        @if (spotlight(); as pick) {
-          <section class="spotlight" aria-labelledby="discover-spotlight-title">
-            <button
-              appIconButton
-              icon="x"
-              size="xs"
-              class="spotlight__dismiss"
-              type="button"
-              aria-label="Not for me"
-              title="Not for me"
-              [disabled]="isBusy(pick.key)"
-              (click)="dismissPick(pick)"
-            ></button>
-
+      <a appButton variant="secondary" size="sm" routerLink="/library">Go to Library</a>
+    </nostos-empty-state>
+  } @else {
+    <div class="discover__content" [class.is-turning]="turning()" [attr.aria-busy]="turning()">
+      @if (spotlight(); as pick) {
+        <article class="lead">
+          <div class="lead__cover">
             <nostos-book-cover
-              class="spotlight__cover"
-              size="lg"
+              size="fill"
+              loading="eager"
               [src]="pick.coverUrl"
               [bookTitle]="pick.title"
               [bookAuthor]="pick.author"
-              [format]="pickFormat(pick)"
               decorative
             />
-
-            <div class="spotlight__body">
-              @if (pick.signal) {
-                <p class="spotlight__signal">{{ pick.signal }}</p>
-              }
-              <h2 id="discover-spotlight-title" class="spotlight__title">{{ pick.title }}</h2>
-              @if (pick.author) {
-                <p class="spotlight__byline">{{ pick.author }}</p>
-              }
-              @let spotMeta = pickMeta(pick);
-              @if (spotMeta.hasAny) {
-                <p class="spotlight__meta">
-                  @if (spotMeta.leading) {
-                    <span>{{ spotMeta.leading }}</span>
-                  }
-                  @if (spotMeta.freeLabel) {
-                    @if (spotMeta.leading) {
-                      <span class="discover__meta-sep" aria-hidden="true"> · </span>
-                    }
-                    <span class="discover__free">{{ spotMeta.freeLabel }}</span>
-                  }
-                  @if (spotMeta.trailing) {
-                    @if (spotMeta.leading || spotMeta.freeLabel) {
-                      <span class="discover__meta-sep" aria-hidden="true"> · </span>
-                    }
-                    <span>{{ spotMeta.trailing }}</span>
-                  }
-                </p>
-              }
-              @if (pick.why) {
-                <p class="spotlight__why">{{ pick.why }}</p>
-              }
-              <div class="spotlight__actions">
-                <ng-container
-                  [ngTemplateOutlet]="pickActions"
-                  [ngTemplateOutletContext]="{ $implicit: pick, size: 'md', calm: false }"
-                ></ng-container>
-              </div>
-            </div>
-          </section>
-        }
-
-        @if (table().length > 0) {
-          <section class="discover__section" aria-labelledby="discover-table-heading">
-            <div class="discover__section-head">
-              <h2 id="discover-table-heading">More on the table</h2>
-            </div>
-            <ul class="table-grid">
-              @for (item of table(); track item.key) {
-                <li class="table-card">
-                  <button
-                    appIconButton
-                    icon="x"
-                    size="xs"
-                    class="table-card__dismiss"
-                    type="button"
-                    aria-label="Not for me"
-                    title="Not for me"
-                    [disabled]="isBusy(item.key)"
-                    (click)="dismissPick(item)"
-                  ></button>
-                  <div class="table-card__top">
-                    <nostos-book-cover
-                      class="table-card__cover"
-                      size="md"
-                      [src]="item.coverUrl"
-                      [bookTitle]="item.title"
-                      [bookAuthor]="item.author"
-                      [format]="pickFormat(item)"
-                      decorative
-                    />
-                    <div class="table-card__heading">
-                      @if (item.signal) {
-                        <p class="table-card__signal" [title]="item.signal">{{ item.signal }}</p>
-                      }
-                      <h3 class="table-card__title">{{ item.title }}</h3>
-                      @if (item.author) {
-                        <p class="table-card__author">{{ item.author }}</p>
-                      }
-                    </div>
-                  </div>
-                  @let itemMeta = pickMeta(item);
-                  @if (itemMeta.hasAny) {
-                    <p class="table-card__meta">
-                      @if (itemMeta.leading) {
-                        <span>{{ itemMeta.leading }}</span>
-                      }
-                      @if (itemMeta.freeLabel) {
-                        @if (itemMeta.leading) {
-                          <span class="discover__meta-sep" aria-hidden="true"> · </span>
-                        }
-                        <span class="discover__free">{{ itemMeta.freeLabel }}</span>
-                      }
-                      @if (itemMeta.trailing) {
-                        @if (itemMeta.leading || itemMeta.freeLabel) {
-                          <span class="discover__meta-sep" aria-hidden="true"> · </span>
-                        }
-                        <span>{{ itemMeta.trailing }}</span>
-                      }
-                    </p>
-                  }
-                  @if (item.why) {
-                    <p class="table-card__why">{{ item.why }}</p>
-                  }
-                  <div class="table-card__actions">
-                    <ng-container
-                      [ngTemplateOutlet]="pickActions"
-                      [ngTemplateOutletContext]="{ $implicit: item, size: 'sm', calm: true }"
-                    ></ng-container>
-                  </div>
-                </li>
-              }
-            </ul>
-          </section>
-        }
+          </div>
+          <div class="lead__body">
+            <p class="why">{{ pick.why }}</p>
+            <h2 class="lead__title">
+              <a routerLink="/library/discover/book" [queryParams]="bookLink(pick)">{{
+                pick.title
+              }}</a>
+            </h2>
+            <p class="byline">{{ byline(pick) }}</p>
+            @if (pick.description) {
+              <p class="lead__about">{{ pick.description }}</p>
+            }
+            @if (pick.quote) {
+              <figure class="lead__quote">
+                <blockquote appQuote size="sm" [lines]="4">{{ pick.quote }}</blockquote>
+                <figcaption>{{ pick.quoteFrom }}</figcaption>
+              </figure>
+            }
+          </div>
+        </article>
       }
 
-      @if (loaded() && preferences()?.includeShelves && waitingOnShelves().length > 0) {
-        <section class="discover__section" aria-labelledby="discover-shelves-heading">
-          <div class="discover__section-head">
-            <h2 id="discover-shelves-heading">Already waiting for you</h2>
-          </div>
-          <ul class="shelf-grid">
-            @for (item of waitingOnShelves(); track shelfKey(item)) {
-              <li class="shelf-card">
-                <div class="shelf-card__top">
+      @for (section of sections(); track section.id) {
+        <section [attr.aria-labelledby]="'discover-' + $index">
+          <h2 class="section-title" [id]="'discover-' + $index">{{ section.title }}</h2>
+          <ul class="rows">
+            @for (pick of section.picks; track pick.key) {
+              <li class="row">
+                <div class="row__cover">
                   <nostos-book-cover
-                    class="shelf-card__cover"
-                    size="sm"
-                    [src]="shelfCover(item)"
-                    [bookTitle]="item.title"
-                    [bookAuthor]="item.author"
-                    [format]="shelfFormat(item)"
+                    size="fill"
+                    [src]="pick.coverUrl"
+                    [bookTitle]="pick.title"
+                    [bookAuthor]="pick.author"
                     decorative
                   />
-                  <div class="shelf-card__heading">
-                    @if (item.originLabel) {
-                      <p class="shelf-card__origin">{{ item.originLabel }}</p>
-                    }
-                    <h3 class="shelf-card__title">{{ item.title }}</h3>
-                    @if (item.author) {
-                      <p class="shelf-card__author">{{ item.author }}</p>
-                    }
-                  </div>
                 </div>
-                @if (item.why) {
-                  <p class="shelf-card__why">{{ item.why }}</p>
-                }
-                <div class="shelf-card__actions">
-                  @if (item.kind === 'reading-list') {
-                    <button
-                      appButton
-                      variant="secondary"
-                      size="sm"
-                      type="button"
-                      [disabled]="shelfBusyId() === item.readingListEntryId"
-                      (click)="moveShelfToNext(item)"
-                    >
-                      Move to Next up
-                    </button>
-                    <a appButton variant="ghost" size="sm" routerLink="/library/to-read">
-                      View {{ toReadLabel }}
-                    </a>
-                  } @else if (item.kind === 'library' && item.bookId) {
-                    <a
-                      appButton
-                      variant="secondary"
-                      size="sm"
-                      [routerLink]="['/library', item.bookId]"
-                    >
-                      Open book
-                    </a>
+                <div class="row__body">
+                  <h3 class="row__title">
+                    <a routerLink="/library/discover/book" [queryParams]="bookLink(pick)">{{
+                      pick.title
+                    }}</a>
+                  </h3>
+                  <p class="byline">{{ byline(pick) }}</p>
+                  @if (pick.description) {
+                    <p class="row__about">{{ pick.description }}</p>
                   }
+                  <p class="why">{{ pick.why }}</p>
                 </div>
               </li>
             }
@@ -550,5 +169,17 @@
         </section>
       }
     </div>
+
+    <button
+      appButton
+      variant="secondary"
+      type="button"
+      class="discover__more"
+      [busy]="turning()"
+      [disabled]="turning()"
+      (click)="showOthers()"
+    >
+      Show other books
+    </button>
   }
 </div>

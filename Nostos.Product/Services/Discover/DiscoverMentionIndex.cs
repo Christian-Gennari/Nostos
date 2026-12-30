@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
 using Nostos.Product.BookText;
 
 namespace Nostos.Backend.Services.Discover;
@@ -16,6 +18,8 @@ public sealed record MentionReading(
     public bool Complete => Read >= Total;
 }
 
+public sealed record LeadQuote(string Text, string From);
+
 /// <summary>
 /// Remembers which books each imported book cites. The result depends only on
 /// the exact source file and the extractor, so it never goes stale; it is
@@ -24,6 +28,8 @@ public sealed record MentionReading(
 public sealed class DiscoverMentionCache
 {
     private const int MaxBooks = 2000;
+    private const int MaxQuotes = 1000;
+    private readonly ConcurrentDictionary<string, LeadQuote?> _quotes = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, IReadOnlyList<BookMention>> _books = new(StringComparer.Ordinal);
 
     public bool TryGet(string key, out IReadOnlyList<BookMention> mentions) => _books.TryGetValue(key, out mentions!);
@@ -37,6 +43,26 @@ public sealed class DiscoverMentionCache
         }
 
         _books[key] = mentions;
+    }
+
+    /// <summary>
+    /// The sentence a lead book opens with, or null when no book says anything.
+    /// The key names the exact set of the reader's books that were asked.
+    /// </summary>
+    public bool TryGetQuote(string key, IEnumerable<Guid> bookIds, out LeadQuote? quote) =>
+        _quotes.TryGetValue(QuoteKey(key, bookIds), out quote);
+
+    public void SetQuote(string key, IEnumerable<Guid> bookIds, LeadQuote? quote)
+    {
+        if (_quotes.Count >= MaxQuotes)
+            _quotes.Clear();
+        _quotes[QuoteKey(key, bookIds)] = quote;
+    }
+
+    private static string QuoteKey(string key, IEnumerable<Guid> bookIds)
+    {
+        var ids = string.Concat(bookIds.Order().Select(id => id.ToString("N")));
+        return $"{key}:{Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(ids)))}";
     }
 }
 
