@@ -18,1355 +18,283 @@ using Xunit;
 
 namespace Nostos.Backend.Tests.Endpoints;
 
-public sealed class DiscoverEndpointTests : IClassFixture<LibraryEndpointFactory>
+public sealed class DiscoverEndpointTests : IClassFixture<LibraryEndpointFactory>, IAsyncLifetime
 {
+    private const string Arendt = "Hannah Arendt, The Human Condition (Chicago: University of Chicago Press, 1958), p. 7. ";
+    private const string MacIntyre = "Alasdair MacIntyre, After Virtue (London: Duckworth, 1981), p. 12. ";
+    private const string Murdoch = "Iris Murdoch, The Sovereignty of Good (London: Routledge, 1970), p. 3. ";
+
     private readonly LibraryEndpointFactory _factory;
+    private readonly FakeBookTextIndex _index = new();
+    private readonly FakeDiscoverCatalog _catalog = new();
 
     public DiscoverEndpointTests(LibraryEndpointFactory factory) => _factory = factory;
 
+    public Task InitializeAsync() => _factory.ResetStateAsync();
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
     [Fact]
-    public async Task Default_get_on_empty_library_returns_fresh_start_picks_and_defaults()
+    public async Task An_empty_library_suggests_nothing_and_says_so()
     {
-        await _factory.ResetStateAsync();
+        await using var app = CreateApp();
+
+        var response = await Get(app);
+
+        response.Spotlight.Should().BeNull();
+        response.Sections.Should().BeEmpty();
+        response.Table.Should().BeEmpty();
+        response.LibraryBookCount.Should().Be(0);
+        response.Progress.Should().Be(new DiscoverProgressDto(0, 0, false));
+    }
+
+    [Fact]
+    public async Task Leads_with_the_book_that_most_of_the_readers_books_cite()
+    {
+        var sources = await SeedBookAsync("Sources of the Self", "Charles Taylor", finished: true);
+        var ethics = await SeedBookAsync("Postmodern Ethics", "Zygmunt Bauman");
+        _index.Add(sources, Arendt + MacIntyre);
+        _index.Add(ethics, "H. Arendt, The Human Condition (New York: Anchor Books, 1959). " + Murdoch);
+        _catalog.Add("The Human Condition", "Hannah Arendt", "What people do when they act together.", "https://covers.openlibrary.org/b/id/1-L.jpg", 1958);
+        await using var app = CreateApp();
+
+        var response = await Get(app);
+
+        response.Progress.Should().Be(new DiscoverProgressDto(2, 2, false));
+        var lead = response.Spotlight!;
+        lead.Title.Should().Be("The Human Condition");
+        lead.Author.Should().Be("Hannah Arendt");
+        lead.Why.Should().Be("Cited in Sources of the Self and Postmodern Ethics.");
+        lead.Signal.Should().Be("Cited in 2 of your books");
+        lead.PublishedDate.Should().Be("1958");
+        lead.LengthLabel.Should().Be("240 pages");
+        lead.Description.Should().Be("What people do when they act together.");
+        lead.CoverUrl.Should().Be("/api/discover/cover?title=The%20Human%20Condition&author=Hannah%20Arendt");
+
+        var cited = response.Sections!.Single(section => section.Id == "cited");
+        cited.Picks.Select(pick => pick.Title).Should().Equal("After Virtue", "The Sovereignty of Good");
+        cited.Picks[0].Why.Should().Be("Cited in Sources of the Self, which you have finished.");
+        response.Table.Should().BeEquivalentTo(cited.Picks, "older apps read the table");
+    }
+
+    [Fact]
+    public async Task Never_suggests_what_the_reader_has_saved_or_dismissed()
+    {
+        var source = await SeedBookAsync("Sources of the Self", "Charles Taylor");
+        await SeedBookAsync("Arendt - The Human Condition", "Unknown");
+        await SeedReadingListAsync("After Virtue", "Alasdair MacIntyre");
+        _index.Add(source, Arendt + MacIntyre + Murdoch);
         await using var app = CreateApp();
         using var client = app.CreateClient();
 
-        var response = await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover");
+        var before = await Get(app);
+        before.Spotlight!.Title.Should().Be("The Sovereignty of Good");
+        before.Sections.Should().BeEmpty();
 
-        response.Should().NotBeNull();
-        var body = response!;
-        body.Mood.Should().Be("all");
-        body.LibraryBookCount.Should().Be(0);
-        body.UsingLibrarySignals.Should().BeFalse();
-        body.Preferences.Should().BeEquivalentTo(
-            new DiscoverPreferencesDto(
-                UseLibrary: true,
-                UseNotes: true,
-                IncludeShelves: true,
-                InstantOnly: false,
-                IncludeAudio: true,
-                ExcludedCollectionIds: [],
-                DismissedCount: 0));
-        body.Spotlight.Should().NotBeNull();
-        body.Spotlight!.RecommendedBy.Should().Be("Discover · Fresh start");
-        body.Spotlight.IsInstantDownload.Should().BeFalse();
-        body.Spotlight.SourceLabel.Should().BeEmpty();
-        body.Table.Should().HaveCount(6);
-        body.Table.Should().OnlyContain(p => p.RecommendedBy == "Discover · Fresh start");
-        body.WaitingOnShelves.Should().BeEmpty();
-        body.Collections.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task Get_uses_library_signals_collections_shelves_and_reading_list_cross_reference()
-    {
-        await _factory.ResetStateAsync();
-
-        var favoritesId = await SeedCollectionAsync("Favorites");
-        var old = DateTime.UtcNow.AddDays(-10);
-
-        var clarkeBookId = await SeedBookAsync(
-            "Jonathan Strange & Mr Norrell",
-            "Susanna Clarke",
-            favorite: true,
-            rating: 5,
-            finished: true,
-            categories: "Fantasy, Historical",
-            description: "English magic and a long winter.",
-            collectionId: favoritesId,
-            createdAt: old);
-        await SeedTopicAsync(clarkeBookId, "Architecture");
-
-        // Owned catalog book: never recommended again.
-        await SeedBookAsync(
-            "The Wind in the Willows",
-            "Kenneth Grahame",
-            progressPercent: 50,
-            createdAt: old.AddHours(1));
-
-        var unreadId = await SeedBookAsync(
-            "Unopened Book",
-            "Test Author",
-            progressPercent: 0,
-            createdAt: old.AddDays(1),
-            coverFileName: "unread-cover.jpg");
-
-        var someday = await SeedReadingListAsync(
-            "Middlemarch",
-            "George Eliot",
-            why: "A long winter read.",
-            createdAt: old);
-        var next = await SeedReadingListAsync(
-            "Piranesi",
-            "Susanna Clarke",
-            nextPosition: 0,
-            createdAt: old);
-
-        await using var app = CreateApp();
-        using var client = app.CreateClient();
-
-        var body = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=0"))!;
-
-        body.UsingLibrarySignals.Should().BeTrue();
-        body.LibraryBookCount.Should().Be(3);
-        body.Collections.Should().ContainSingle(c => c.Name == "Favorites")
-            .Which.Should().Match<DiscoverCollectionOptionDto>(c => c.Id == favoritesId && c.BookCount == 1);
-
-        body.Spotlight.Should().NotBeNull();
-        body.Spotlight!.Title.Should().Be("Piranesi");
-        body.Spotlight.RecommendedBy.Should().Be("Discover · Around your library");
-        body.Spotlight.Signal.Should().Be("Because you loved Jonathan Strange & Mr Norrell");
-        body.Spotlight.ReadingListEntryId.Should().Be(next.Id);
-        body.Spotlight.ReadingListTier.Should().Be("next");
-
-        body.Table.Should().Contain(p => p.Signal == "From your notes on Architecture");
-        var allPicks = new[] { body.Spotlight }.Concat(body.Table).ToList();
-        allPicks.Should().NotContain(p => p.Title == "The Wind in the Willows",
-            "owned books are never recommended");
-
-        body.WaitingOnShelves.Should().ContainSingle(
-                s => s.Kind == "reading-list"
-                    && s.Title == "Middlemarch"
-                    && s.ReadingListEntryId == someday.Id
-                    && s.OriginLabel == "Someday in To read")
-            .Which.Why.Should().Be("A long winter read.");
-
-        var libraryShelf = body.WaitingOnShelves
-            .Should().ContainSingle(s => s.Kind == "library" && s.Title == "Unopened Book")
-            .Subject;
-        libraryShelf.BookId.Should().Be(unreadId);
-        libraryShelf.OriginLabel.Should().Be("Not started in library");
-        libraryShelf.Why.Should().Be("Waiting on your shelf whenever you want a fresh start.");
-        libraryShelf.CoverUrl.Should().Be($"/api/books/{unreadId}/cover");
-        libraryShelf.CoverVersion.Should().NotBeNullOrWhiteSpace();
-        libraryShelf.Format.Should().Be("Ebook");
-        body.WaitingOnShelves.Should().HaveCount(2);
-    }
-
-    [Fact]
-    public async Task Fresh_start_ignores_library_signals_and_can_hide_shelves()
-    {
-        await _factory.ResetStateAsync();
-        await SeedBookAsync(
-            "Jonathan Strange & Mr Norrell",
-            "Susanna Clarke",
-            favorite: true,
-            rating: 5);
-        await SeedReadingListAsync("Middlemarch", "George Eliot", why: "Later.");
-
-        await using var app = CreateApp();
-        using var client = app.CreateClient();
-
-        var before = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=0"))!;
-        before.UsingLibrarySignals.Should().BeTrue();
-        before.WaitingOnShelves.Should().NotBeEmpty();
-
-        var update = await client.PutAsJsonAsync(
-            "/api/discover/preferences",
-            new UpdateDiscoverPreferencesDto(UseLibrary: false, IncludeShelves: false));
-        update.StatusCode.Should().Be(HttpStatusCode.OK);
-        var prefs = (await update.Content.ReadFromJsonAsync<DiscoverPreferencesDto>())!;
-        prefs.UseLibrary.Should().BeFalse();
-        prefs.IncludeShelves.Should().BeFalse();
-        prefs.UseNotes.Should().BeTrue("an omitted preference is left unchanged");
-
-        var after = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=0"))!;
-        after.UsingLibrarySignals.Should().BeFalse();
-        after.LibraryBookCount.Should().Be(1);
-        after.Preferences.UseLibrary.Should().BeFalse();
-        after.WaitingOnShelves.Should().BeEmpty();
-        after.Spotlight.Should().NotBeNull();
-        after.Spotlight!.RecommendedBy.Should().Be("Discover · Fresh start");
-        after.Spotlight.Signal.Should().NotContain("Jonathan Strange");
-        after.Table.Should().OnlyContain(p => p.RecommendedBy == "Discover · Fresh start");
-    }
-
-    [Fact]
-    public async Task Excluded_collections_remove_books_from_signals_and_unread_shelves()
-    {
-        await _factory.ResetStateAsync();
-        var hidden = await SeedCollectionAsync("Hidden");
-        var visible = await SeedCollectionAsync("Visible");
-
-        await SeedBookAsync(
-            "Jonathan Strange & Mr Norrell",
-            "Susanna Clarke",
-            collectionId: hidden,
-            favorite: true,
-            rating: 5,
-            createdAt: DateTime.UtcNow.AddDays(-3));
-        var visibleBookId = await SeedBookAsync(
-            "Unread Visible",
-            "Another Author",
-            collectionId: visible,
-            createdAt: DateTime.UtcNow.AddDays(-2));
-
-        await using var app = CreateApp();
-        using var client = app.CreateClient();
-
-        var update = await client.PutAsJsonAsync(
-            "/api/discover/preferences",
-            new UpdateDiscoverPreferencesDto(ExcludedCollectionIds: [hidden]));
-        update.StatusCode.Should().Be(HttpStatusCode.OK);
-        var prefs = (await update.Content.ReadFromJsonAsync<DiscoverPreferencesDto>())!;
-        prefs.ExcludedCollectionIds.Should().BeEquivalentTo([hidden]);
-
-        var body = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=0"))!;
-        body.LibraryBookCount.Should().Be(1);
-        body.UsingLibrarySignals.Should().BeTrue();
-        body.Collections.Should().Contain(c => c.Id == hidden && c.BookCount == 1);
-        body.WaitingOnShelves.Should().ContainSingle(
-            s => s.Kind == "library" && s.BookId == visibleBookId);
-        body.WaitingOnShelves.Should().NotContain(s => s.Title == "Jonathan Strange & Mr Norrell");
-
-        var allPicks = new[] { body.Spotlight! }.Concat(body.Table).ToList();
-        allPicks.Should().NotContain(p => p.Signal.Contains("Jonathan Strange", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task Instant_only_returns_only_provider_backed_picks()
-    {
-        await _factory.ResetStateAsync();
-        await using var app = CreateApp(StandardProviders());
-        using var client = app.CreateClient();
-
-        var update = await client.PutAsJsonAsync(
-            "/api/discover/preferences",
-            new UpdateDiscoverPreferencesDto(InstantOnly: true));
-        update.StatusCode.Should().Be(HttpStatusCode.OK);
-
-        var body = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=0"))!;
-        body.Preferences.InstantOnly.Should().BeTrue();
-        body.Spotlight.Should().NotBeNull();
-        body.Spotlight!.IsInstantDownload.Should().BeTrue();
-        body.Spotlight.ProviderId.Should().NotBeNull();
-        body.Spotlight.Key.Should().StartWith($"provider:{body.Spotlight.ProviderId}:");
-        body.Table.Should().NotBeEmpty();
-
-        var allPicks = new[] { body.Spotlight }.Concat(body.Table).ToList();
-        allPicks.Should().OnlyContain(
-            p => p.IsInstantDownload && p.ProviderId != null && p.ExternalId != null);
-        allPicks.Should().Contain(p => p.SourceLabel == "Project Gutenberg");
-        allPicks.Should().Contain(p => p.SourceLabel == "LibriVox");
-
-        var timeMachine = allPicks.Single(p => p.Title == "The Time Machine");
-        timeMachine.Key.Should().Be("provider:gutenberg:g1");
-        timeMachine.CoverUrl.Should().Be("/api/providers/gutenberg/items/g1/cover");
-        timeMachine.FormatLabel.Should().Be("Ebook");
-        timeMachine.LengthLabel.Should().Be("~118 pages");
-
-        var windInTheWillows = allPicks.Single(p => p.Title == "The Wind in the Willows");
-        windInTheWillows.Key.Should().Be("provider:librivox:a1");
-        windInTheWillows.MediaKind.Should().Be("audiobook");
-        windInTheWillows.LengthLabel.Should().Be("7h 12m audio");
-    }
-
-    [Fact]
-    public async Task Include_audio_false_filters_audiobook_picks()
-    {
-        await _factory.ResetStateAsync();
-        await using var app = CreateApp(StandardProviders());
-        using var client = app.CreateClient();
-
-        var before = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=0"))!;
-        var beforePicks = new[] { before.Spotlight! }.Concat(before.Table).ToList();
-        beforePicks.Should().Contain(
-            p => p.Key == "provider:librivox:a1" && p.IsInstantDownload,
-            "a provider copy replaces the editorial edition and prefers instant download");
-        beforePicks.Should().NotContain(p => p.Key == "editorial:wind-in-the-willows");
-
-        var audioMood = (await client.GetFromJsonAsync<DiscoverResponseDto>(
-            "/api/discover?mood=audio&seed=0"))!;
-        audioMood.Mood.Should().Be("audio");
-        audioMood.Spotlight.Should().NotBeNull();
-        new[] { audioMood.Spotlight! }.Concat(audioMood.Table)
-            .Should().OnlyContain(p => p.MediaKind == "audiobook");
-
-        var update = await client.PutAsJsonAsync(
-            "/api/discover/preferences",
-            new UpdateDiscoverPreferencesDto(IncludeAudio: false));
-        update.StatusCode.Should().Be(HttpStatusCode.OK);
-
-        var audioAfter = (await client.GetFromJsonAsync<DiscoverResponseDto>(
-            "/api/discover?mood=audio&seed=0"))!;
-        audioAfter.Preferences.IncludeAudio.Should().BeFalse();
-        audioAfter.Spotlight.Should().BeNull();
-        audioAfter.Table.Should().BeEmpty();
-
-        var allMoodAfter = (await client.GetFromJsonAsync<DiscoverResponseDto>(
-            "/api/discover?seed=0"))!;
-        allMoodAfter.Spotlight.Should().NotBeNull();
-        var picks = new[] { allMoodAfter.Spotlight! }.Concat(allMoodAfter.Table).ToList();
-        picks.Should().OnlyContain(p => p.MediaKind != "audiobook");
-        picks.Should().NotContain(p => p.Key == "editorial:wind-in-the-willows");
-    }
-
-    [Fact]
-    public async Task Dismiss_removes_a_pick_increments_count_and_rejects_blank_key()
-    {
-        await _factory.ResetStateAsync();
-        await using var app = CreateApp();
-        using var client = app.CreateClient();
-
-        var before = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=0"))!;
-        var key = before.Spotlight!.Key;
-
-        var blank = await client.PostAsJsonAsync(
-            "/api/discover/dismiss",
-            new DiscoverDismissRequestDto("   "));
-        blank.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-
-        var dismissed = await client.PostAsJsonAsync(
-            "/api/discover/dismiss",
-            new DiscoverDismissRequestDto(key));
-        dismissed.StatusCode.Should().Be(HttpStatusCode.NoContent);
-
-        var duplicate = await client.PostAsJsonAsync(
-            "/api/discover/dismiss",
-            new DiscoverDismissRequestDto(key));
-        duplicate.StatusCode.Should().Be(HttpStatusCode.NoContent);
-
-        var after = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=0"))!;
+        (await client.PostAsJsonAsync("/api/discover/dismiss", new { key = before.Spotlight.Key }))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var after = await Get(app);
+        after.Spotlight.Should().BeNull();
         after.Preferences.DismissedCount.Should().Be(1);
-        after.Spotlight.Should().NotBeNull();
-        var picks = new[] { after.Spotlight! }.Concat(after.Table).ToList();
-        picks.Should().NotContain(p => p.Key == key);
+
+        (await client.PostAsJsonAsync("/api/discover/restore", new { key = before.Spotlight.Key }))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await Get(app)).Spotlight!.Title.Should().Be("The Sovereignty of Good");
+
+        (await client.PostAsJsonAsync("/api/discover/dismiss", new { key = "  " }))
+            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
     [Fact]
-    public async Task Reset_restores_defaults_and_clears_dismissed_count()
+    public async Task Leaves_out_a_book_only_one_source_names_and_no_catalogue_knows()
     {
-        await _factory.ResetStateAsync();
+        var source = await SeedBookAsync("Sources of the Self", "Charles Taylor");
+        _index.Add(source, Arendt + Murdoch);
+        _catalog.Strict = true;
+        _catalog.Add("The Sovereignty of Good", "Iris Murdoch");
+        await using var app = CreateApp();
+
+        var response = await Get(app);
+
+        response.Spotlight!.Title.Should().Be("The Sovereignty of Good");
+        response.Sections.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_shelf_left_out_no_longer_leads_anywhere_and_reset_brings_it_back()
+    {
+        var shelf = await SeedCollectionAsync("Course books");
+        var source = await SeedBookAsync("Sources of the Self", "Charles Taylor", collectionId: shelf);
+        _index.Add(source, Arendt);
         await using var app = CreateApp();
         using var client = app.CreateClient();
+        (await Get(app)).Collections.Should().ContainSingle().Which.BookCount.Should().Be(1);
 
-        var initial = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=0"))!;
-        var dismissedKey = initial.Spotlight!.Key;
+        await client.PutAsJsonAsync("/api/discover/preferences", new { excludedCollectionIds = new[] { shelf } });
+        (await Get(app)).Spotlight.Should().BeNull();
 
-        var update = await client.PutAsJsonAsync(
-            "/api/discover/preferences",
-            new UpdateDiscoverPreferencesDto(
-                UseLibrary: false,
-                UseNotes: false,
-                IncludeShelves: false,
-                InstantOnly: true,
-                IncludeAudio: false,
-                ExcludedCollectionIds: [Guid.NewGuid()]));
-        update.StatusCode.Should().Be(HttpStatusCode.OK);
-
-        var dismiss = await client.PostAsJsonAsync(
-            "/api/discover/dismiss",
-            new DiscoverDismissRequestDto(dismissedKey));
-        dismiss.StatusCode.Should().Be(HttpStatusCode.NoContent);
-
-        var reset = await client.PostAsync("/api/discover/reset", null);
-        reset.StatusCode.Should().Be(HttpStatusCode.OK);
-        var prefs = (await reset.Content.ReadFromJsonAsync<DiscoverPreferencesDto>())!;
-        prefs.UseLibrary.Should().BeTrue();
-        prefs.UseNotes.Should().BeTrue();
-        prefs.IncludeShelves.Should().BeTrue();
-        prefs.InstantOnly.Should().BeFalse();
-        prefs.IncludeAudio.Should().BeTrue();
-        prefs.ExcludedCollectionIds.Should().BeEmpty();
-        prefs.DismissedCount.Should().Be(0);
-
-        var after = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=0"))!;
-        after.Preferences.UseLibrary.Should().BeTrue();
-        after.Preferences.UseNotes.Should().BeTrue();
-        after.Preferences.IncludeShelves.Should().BeTrue();
-        after.Preferences.InstantOnly.Should().BeFalse();
-        after.Preferences.IncludeAudio.Should().BeTrue();
-        after.Preferences.ExcludedCollectionIds.Should().BeEmpty();
-        after.Preferences.DismissedCount.Should().Be(0);
-        after.Spotlight!.Key.Should().Be(dismissedKey);
+        var reset = await (await client.PostAsync("/api/discover/reset", null)).Content.ReadFromJsonAsync<DiscoverPreferencesDto>();
+        reset!.ExcludedCollectionIds.Should().BeEmpty();
+        (await Get(app)).Spotlight.Should().NotBeNull();
     }
 
     [Fact]
-    public async Task Seed_rotation_changes_spotlight_and_order_deterministically()
+    public async Task Topics_shelves_notes_and_authors_each_lead_to_their_own_books()
     {
-        await _factory.ResetStateAsync();
-        await using var app = CreateApp();
-        using var client = app.CreateClient();
-
-        var first = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=0"))!;
-        var firstAgain = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=0"))!;
-        var rotated = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=1"))!;
-        var rotatedAgain = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=1"))!;
-
-        firstAgain.Spotlight!.Key.Should().Be(first.Spotlight!.Key);
-        firstAgain.Table.Select(p => p.Key).Should().Equal(first.Table.Select(p => p.Key));
-        rotatedAgain.Spotlight!.Key.Should().Be(rotated.Spotlight!.Key);
-        rotatedAgain.Table.Select(p => p.Key).Should().Equal(rotated.Table.Select(p => p.Key));
-        rotated.Spotlight!.Key.Should().NotBe(first.Spotlight!.Key);
-        rotated.Table.Select(p => p.Key).Should().NotEqual(first.Table.Select(p => p.Key));
-    }
-
-    [Fact]
-    public async Task Provider_failure_does_not_fail_discover()
-    {
-        await _factory.ResetStateAsync();
-        await using var app = CreateApp(new FailingProvider("broken", "Broken Source"));
-        using var client = app.CreateClient();
-
-        var body = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=0"))!;
-
-        body.Spotlight.Should().NotBeNull();
-        body.Spotlight!.Title.Should().Be("Piranesi");
-        body.Spotlight.RecommendedBy.Should().Be("Discover · Fresh start");
-    }
-
-    [Fact]
-    public async Task Unread_library_books_produce_shelf_signals_not_read_signals()
-    {
-        await _factory.ResetStateAsync();
-        var old = DateTime.UtcNow.AddDays(-5);
-        await SeedBookAsync(
-            "The Rings of Saturn",
-            "W. G. Sebald",
-            categories: "Nature, Essays, Walking",
-            description: "A slow walk through ruins, memory and the English coast.",
-            createdAt: old);
-
-        await using var app = CreateApp();
-        using var client = app.CreateClient();
-        var body = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=0"))!;
-
-        var picks = new[] { body.Spotlight! }.Concat(body.Table).ToList();
-        picks.Should().NotBeEmpty();
-        var ringsSignals = picks
-            .Where(p => p.Signal.Contains("The Rings of Saturn", StringComparison.Ordinal))
-            .ToList();
-        ringsSignals.Should().NotBeEmpty("an unread book still informs categories and keywords");
-        ringsSignals.Should().OnlyContain(
-            p => p.Signal == "Beside The Rings of Saturn on your shelf");
-        picks.Should().NotContain(
-            p => p.Signal.Contains("Because you read The Rings of Saturn", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task Finished_and_favorite_books_use_finished_and_loved_signals()
-    {
-        await _factory.ResetStateAsync();
-        var old = DateTime.UtcNow.AddDays(-5);
-        await SeedBookAsync(
-            "A Swim in a Pond in the Rain",
-            "George Saunders",
-            finished: true,
-            progressPercent: 100,
-            categories: "Writing, Essays",
-            description: "Russian short stories and the craft of reading.",
-            createdAt: old);
-        await SeedBookAsync(
-            "Piranesi",
-            "Susanna Clarke",
-            favorite: true,
-            rating: 5,
-            categories: "Fantasy, Wonder",
-            description: "A strange house of statues, tides and wonder.",
-            createdAt: old.AddHours(1));
-
-        await using var app = CreateApp();
-        using var client = app.CreateClient();
-        var body = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=0"))!;
-
-        var picks = new[] { body.Spotlight! }.Concat(body.Table).ToList();
-        var swimSignals = picks
-            .Where(p => p.Signal.Contains("A Swim in a Pond in the Rain", StringComparison.Ordinal))
-            .ToList();
-        swimSignals.Should().NotBeEmpty();
-        swimSignals.Should().OnlyContain(
-            p => p.Signal == "Because you finished A Swim in a Pond in the Rain");
-
-        var piranesiSignals = picks
-            .Where(p => p.Signal.Contains("Piranesi", StringComparison.Ordinal))
-            .ToList();
-        piranesiSignals.Should().NotBeEmpty();
-        piranesiSignals.Should().OnlyContain(p => p.Signal == "Because you loved Piranesi");
-        picks.Should().NotContain(p => p.Signal.StartsWith("Because you read", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task Reading_library_book_uses_while_you_read_signal()
-    {
-        await _factory.ResetStateAsync();
-        await SeedBookAsync(
-            "Half Read Essays",
-            "Test Author",
-            progressPercent: 40,
-            categories: "Essays, Nature",
-            description: "Coastal walking essays.");
-
-        await using var app = CreateApp();
-        using var client = app.CreateClient();
-        var body = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=0"))!;
-
-        var picks = new[] { body.Spotlight! }.Concat(body.Table).ToList();
-        var signals = picks
-            .Where(p => p.Signal.Contains("Half Read Essays", StringComparison.Ordinal))
-            .ToList();
-        signals.Should().NotBeEmpty();
-        signals.Should().OnlyContain(p => p.Signal == "While you read Half Read Essays");
-    }
-
-    [Fact]
-    public async Task Books_shown_waiting_on_shelves_are_not_repeated_in_picks()
-    {
-        await _factory.ResetStateAsync();
-        var old = DateTime.UtcNow.AddDays(-5);
-        var livingMountain = await SeedReadingListAsync(
-            "The Living Mountain",
-            "Nan Shepherd",
-            createdAt: old);
-        await SeedReadingListAsync(
-            "Dept. of Speculation",
-            "Jenny Offill",
-            createdAt: old.AddMinutes(1));
-        await SeedBookAsync(
-            "Mountain Notebook",
-            "Test Author",
-            categories: "Mountains",
-            createdAt: old);
-
-        await using var app = CreateApp();
-        using var client = app.CreateClient();
-        var body = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=0"))!;
-
-        body.WaitingOnShelves.Should().ContainSingle(
-            s => s.Title == "The Living Mountain"
-                && s.ReadingListEntryId == livingMountain.Id);
-        body.WaitingOnShelves.Should().ContainSingle(
-            s => s.Title == "Dept. of Speculation");
-
-        var picks = new[] { body.Spotlight! }.Concat(body.Table).ToList();
-        picks.Should().NotBeEmpty();
-        picks.Should().NotContain(
-            p => p.Title == "The Living Mountain",
-            "a book already shown in Waiting on shelves must not appear in Spotlight or Table");
-        picks.Should().NotContain(p => p.Title == "Dept. of Speculation");
-    }
-
-    [Fact]
-    public async Task Next_up_books_not_on_shelves_keep_their_reading_list_metadata()
-    {
-        await _factory.ResetStateAsync();
-        var old = DateTime.UtcNow.AddDays(-5);
-        var next = await SeedReadingListAsync(
-            "Piranesi",
-            "Susanna Clarke",
-            nextPosition: 0,
-            createdAt: old);
-        await SeedReadingListAsync(
-            "The Living Mountain",
-            "Nan Shepherd",
-            createdAt: old.AddMinutes(1));
-
-        await using var app = CreateApp();
-        using var client = app.CreateClient();
-
-        var update = await client.PutAsJsonAsync(
-            "/api/discover/preferences",
-            new UpdateDiscoverPreferencesDto(UseLibrary: false));
-        update.StatusCode.Should().Be(HttpStatusCode.OK);
-
-        var body = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=0"))!;
-        body.WaitingOnShelves.Should().ContainSingle(s => s.Title == "The Living Mountain");
-        body.Spotlight.Should().NotBeNull();
-        body.Spotlight!.Title.Should().Be("Piranesi");
-        body.Spotlight.ReadingListEntryId.Should().Be(next.Id);
-        body.Spotlight.ReadingListTier.Should().Be("next");
-    }
-
-    [Fact]
-    public async Task Waiting_on_shelves_copy_varies_by_collection_category_and_recommender()
-    {
-        await _factory.ResetStateAsync();
-        var old = DateTime.UtcNow.AddDays(-5);
-        var quietReads = await SeedCollectionAsync("Quiet Reads");
-        await SeedReadingListAsync(
-            "Middlemarch",
-            "George Eliot",
-            recommendedBy: "Maya",
-            createdAt: old);
-        await SeedReadingListAsync(
-            "Dept. of Speculation",
-            "Jenny Offill",
-            createdAt: old.AddMinutes(1));
-        await SeedBookAsync(
-            "Collection Book",
-            "Author One",
-            collectionId: quietReads,
-            createdAt: old);
-        await SeedBookAsync(
-            "Nature Book",
-            "Author Two",
-            categories: "Nature, Essays",
-            createdAt: old.AddMinutes(1));
-
-        await using var app = CreateApp();
-        using var client = app.CreateClient();
-        var body = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=0"))!;
-
-        body.WaitingOnShelves.Should().HaveCount(4);
-        body.WaitingOnShelves.Should().ContainSingle(s => s.Title == "Middlemarch")
-            .Which.Why.Should().Be("Recommended by Maya · saved for someday.");
-        body.WaitingOnShelves.Should().ContainSingle(s => s.Title == "Dept. of Speculation")
-            .Which.Why.Should().Be("Saved to your Someday list.");
-        body.WaitingOnShelves.Should().ContainSingle(s => s.Title == "Collection Book")
-            .Which.Why.Should().Be("Waiting in Quiet Reads — ready whenever you are.");
-        body.WaitingOnShelves.Should().ContainSingle(s => s.Title == "Nature Book")
-            .Which.Why.Should().Be("A nature pick waiting on your shelf.");
-    }
-
-    [Fact]
-    public async Task Multiple_library_books_produce_varied_signals_and_moods_across_picks()
-    {
-        await _factory.ResetStateAsync();
-        var old = DateTime.UtcNow.AddDays(-5);
-        await SeedBookAsync(
-            "Scottish Coast Essays",
-            "Author A",
-            categories: "Essays, Nature",
-            description: "A slow walk along the coast, memory and essays.",
-            createdAt: old);
-        await SeedBookAsync(
-            "Piranesi",
-            "Susanna Clarke",
-            favorite: true,
-            rating: 5,
-            categories: "Fantasy",
-            description: "A strange house of statues and tides.",
-            createdAt: old.AddMinutes(1));
-        await SeedBookAsync(
-            "A Swim in a Pond in the Rain",
-            "George Saunders",
-            finished: true,
-            categories: "Writing",
-            description: "Russian short stories and the craft of reading.",
-            createdAt: old.AddMinutes(2));
-        await SeedBookAsync(
-            "Designing Data-Intensive Applications",
-            "Martin Kleppmann",
-            progressPercent: 35,
-            categories: "Technology, Software",
-            description: "Reliable data systems at scale.",
-            createdAt: old.AddMinutes(3));
-
-        await using var app = CreateApp();
-        using var client = app.CreateClient();
-        var first = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=0"))!;
-        var firstAgain = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=0"))!;
-        var rotated = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=3"))!;
-
-        var picks = new[] { first.Spotlight! }.Concat(first.Table).ToList();
-        picks.Should().HaveCount(7);
-
-        var signals = picks.Select(p => p.Signal).ToList();
-        string[] sourceTitles =
-        [
-            "Scottish Coast Essays",
-            "Piranesi",
-            "A Swim in a Pond in the Rain",
-            "Designing Data-Intensive Applications",
-        ];
-        var referenced = sourceTitles
-            .Select(title => signals.Count(s => s.Contains(title, StringComparison.Ordinal)))
-            .ToList();
-        referenced.Count(count => count > 0).Should().BeGreaterThanOrEqualTo(
-            2,
-            "more than one library book should shape the picks");
-        referenced.Should().OnlyContain(
-            count => count <= 2,
-            "soft diversity prefers at most two picks per source book");
-
-        var selectedMoods = DiscoverEditorialCatalog.Books
-            .Where(book => picks.Any(p => p.Title == book.Title))
-            .SelectMany(book => book.Moods)
-            .Distinct(StringComparer.Ordinal)
-            .ToList();
-        selectedMoods.Should().HaveCountGreaterThanOrEqualTo(
-            2,
-            "picks should spread across distinct moods");
-
-        firstAgain.Spotlight!.Key.Should().Be(first.Spotlight!.Key);
-        firstAgain.Table.Select(p => p.Key).Should().Equal(first.Table.Select(p => p.Key));
-        rotated.Spotlight!.Key.Should().NotBe(first.Spotlight!.Key);
-    }
-
-    [Fact]
-    public async Task Provider_search_filters_noisy_multi_volume_titles_and_keeps_clean_items()
-    {
-        await _factory.ResetStateAsync();
-        var provider = new FakeProvider(
-            "gutenberg",
-            "Project Gutenberg",
-            ProviderCapabilities.EbookAcquisition,
-            [
-                ProviderBook(
-                    "gutenberg",
-                    "origen",
-                    ProviderMediaKind.Ebook,
-                    "The writings of Origen, Vol. 1 (of 2)",
-                    "Origen",
-                    description: "Ancient theological writings."),
-                ProviderBook(
-                    "gutenberg",
-                    "complete-works",
-                    ProviderMediaKind.Ebook,
-                    "Complete Works of Plato, Volume 2",
-                    "Plato"),
-                ProviderBook(
-                    "gutenberg",
-                    "long-archival",
-                    ProviderMediaKind.Ebook,
-                    "A very long archival title that goes on and on about many subjects and includes an extended subtitle well beyond ninety characters",
-                    "Anonymous"),
-                ProviderBook(
-                    "gutenberg",
-                    "g1",
-                    ProviderMediaKind.Ebook,
-                    "The Time Machine",
-                    "H. G. Wells",
-                    description: "A time traveller journeys to the year 802,701."),
-                ProviderBook(
-                    "gutenberg",
-                    "g2",
-                    ProviderMediaKind.Ebook,
-                    "The Yellow Wallpaper",
-                    "Charlotte Perkins Gilman"),
-            ]);
-
-        await using var app = CreateApp(provider);
-        using var client = app.CreateClient();
-
-        var update = await client.PutAsJsonAsync(
-            "/api/discover/preferences",
-            new UpdateDiscoverPreferencesDto(InstantOnly: true));
-        update.StatusCode.Should().Be(HttpStatusCode.OK);
-
-        var body = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=0"))!;
-        var picks = new[] { body.Spotlight! }.Concat(body.Table).ToList();
-
-        picks.Should().Contain(p => p.Title == "The Time Machine");
-        picks.Should().Contain(p => p.Title == "The Yellow Wallpaper");
-        picks.Should().NotContain(p => p.Title.StartsWith("The writings of Origen", StringComparison.Ordinal));
-        picks.Should().NotContain(p => p.Title.StartsWith("Complete Works", StringComparison.Ordinal));
-        picks.Should().NotContain(p => p.Title.StartsWith("A very long archival", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task Provider_items_use_clean_description_and_status_aware_library_signal()
-    {
-        await _factory.ResetStateAsync();
-        var old = DateTime.UtcNow.AddDays(-5);
-        await SeedBookAsync(
-            "Jonathan Strange & Mr Norrell",
-            "Susanna Clarke",
-            favorite: true,
-            rating: 5,
-            createdAt: old);
-
-        var provider = new FakeProvider(
-            "gutenberg",
-            "Project Gutenberg",
-            ProviderCapabilities.EbookAcquisition,
-            [
-                ProviderBook(
-                    "gutenberg",
-                    "grace-adieu",
-                    ProviderMediaKind.Ebook,
-                    "The Ladies of Grace Adieu",
-                    "Susanna Clarke",
-                    description: "<p>A luminous collection of short stories set in the world of <em>Jonathan Strange &amp; Mr Norrell</em>.</p><p>Each tale is told with wit and quiet magic, and every page glows with the same strange warmth that made the novel so beloved by readers everywhere.</p>"),
-            ]);
-
-        await using var app = CreateApp(provider);
-        using var client = app.CreateClient();
-
-        var body = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=0"))!;
-        var picks = new[] { body.Spotlight! }.Concat(body.Table).ToList();
-
-        var editorialPick = picks.Should()
-            .ContainSingle(p => p.Key == "editorial:piranesi").Subject;
-        editorialPick.SourceLabel.Should().BeEmpty();
-        editorialPick.Signal.Should().Be("Because you loved Jonathan Strange & Mr Norrell");
-
-        var providerPick = picks.Should()
-            .ContainSingle(p => p.Key == "provider:gutenberg:grace-adieu").Subject;
-        providerPick.SourceLabel.Should().Be("Project Gutenberg");
-        providerPick.Why.Should().Be(
-            "A luminous collection of short stories set in the world of Jonathan Strange & Mr Norrell.");
-        providerPick.Why.Length.Should().BeLessThanOrEqualTo(160);
-        providerPick.Why.Should().NotContain("<");
-        providerPick.Signal.Should().Be("Because you loved Jonathan Strange & Mr Norrell");
-
-        picks.Should().OnlyContain(
-            p => !p.Signal.Contains("Because you liked", StringComparison.Ordinal));
-        body.Spotlight!.IsInstantDownload.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task Provider_description_keeps_short_first_sentence_or_trims_on_clean_word_boundary()
-    {
-        await _factory.ResetStateAsync();
-        var provider = new FakeProvider(
-            "gutenberg",
-            "Project Gutenberg",
-            ProviderCapabilities.EbookAcquisition,
-            [
-                ProviderBook(
-                    "gutenberg",
-                    "two-treatises",
-                    ProviderMediaKind.Ebook,
-                    "Two Treatises of Government",
-                    "John Locke",
-                    description: "A foundational work of political philosophy defends the natural rights of the individual, freedom of conscience, and resistance to tyranny through a careful account of property, family, and lawful government."),
-                ProviderBook(
-                    "gutenberg",
-                    "short-sentence",
-                    ProviderMediaKind.Ebook,
-                    "A Short Political Essay",
-                    "John Locke",
-                    description: "First published in 1689, Two Treatises of Government is a foundational work of political philosophy. It argues for natural rights, individual freedom, and the consent of the governed, and it defends resistance to tyranny."),
-            ]);
-
-        await using var app = CreateApp(provider);
-        using var client = app.CreateClient();
-
-        var update = await client.PutAsJsonAsync(
-            "/api/discover/preferences",
-            new UpdateDiscoverPreferencesDto(InstantOnly: true));
-        update.StatusCode.Should().Be(HttpStatusCode.OK);
-
-        var body = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=0"))!;
-        var picks = new[] { body.Spotlight! }.Concat(body.Table).ToList();
-
-        var trimmed = picks.Single(p => p.Key == "provider:gutenberg:two-treatises");
-        trimmed.Why.Should().EndWith("…");
-        trimmed.Why.Should().NotContain("...");
-        trimmed.Why.Should().NotContain(", and…");
-        trimmed.Why.Should().NotContain(" and…");
-        trimmed.Why.Should().Be("A foundational work of political philosophy defends the natural rights of the individual, freedom of conscience…");
-
-        var sentence = picks.Single(p => p.Key == "provider:gutenberg:short-sentence");
-        sentence.Why.Should().Be(
-            "First published in 1689, Two Treatises of Government is a foundational work of political philosophy.");
-        sentence.Why.Should().NotContain("…");
-    }
-
-    [Fact]
-    public async Task Spotlight_prefers_curated_pick_while_table_blends_instant_downloads()
-    {
-        await _factory.ResetStateAsync();
-        var provider = new FakeProvider(
-            "gutenberg",
-            "Project Gutenberg",
-            ProviderCapabilities.EbookAcquisition,
-            [
-                ProviderBook("gutenberg", "g1", ProviderMediaKind.Ebook, "The Time Machine", "H. G. Wells"),
-                ProviderBook("gutenberg", "g2", ProviderMediaKind.Ebook, "The Yellow Wallpaper", "Charlotte Perkins Gilman"),
-                ProviderBook("gutenberg", "g3", ProviderMediaKind.Ebook, "The Island of Doctor Moreau", "H. G. Wells"),
-                ProviderBook("gutenberg", "g4", ProviderMediaKind.Ebook, "The Invisible Man", "H. G. Wells"),
-            ]);
-
-        await using var app = CreateApp(provider);
-        using var client = app.CreateClient();
-
-        var body = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=0"))!;
-        body.Spotlight.Should().NotBeNull();
-        body.Spotlight!.IsInstantDownload.Should().BeFalse(
-            "curated picks win Spotlight when both editorial and bare provider picks exist");
-        body.Spotlight.SourceLabel.Should().BeEmpty();
-
-        var table = body.Table;
-        table.Should().Contain(p => p.Key == "provider:gutenberg:g1");
-        table.Should().Contain(p => p.Key == "provider:gutenberg:g2");
-        table.Should().Contain(p => p.Key == "provider:gutenberg:g3");
-        table.Where(p => p.IsInstantDownload).Should().HaveCount(3);
-        table.Where(p => p.IsInstantDownload).Should().OnlyContain(
-            p => string.IsNullOrEmpty(p.Why));
-        table.Should().Contain(p => !p.IsInstantDownload);
-
-        var update = await client.PutAsJsonAsync(
-            "/api/discover/preferences",
-            new UpdateDiscoverPreferencesDto(InstantOnly: true));
-        update.StatusCode.Should().Be(HttpStatusCode.OK);
-
-        var instantOnly = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?seed=0"))!;
-        instantOnly.Spotlight.Should().NotBeNull();
-        instantOnly.Spotlight!.IsInstantDownload.Should().BeTrue();
-        instantOnly.Spotlight.ProviderId.Should().Be("gutenberg");
-        instantOnly.Table.Should().OnlyContain(p => p.IsInstantDownload);
-    }
-
-    [Fact]
-    public async Task Short_mood_excludes_long_provider_novels_and_keeps_short_collections()
-    {
-        await _factory.ResetStateAsync();
-        await SeedBookAsync(
-            "The Magic Mountain",
-            "Thomas Mann",
-            favorite: true,
-            rating: 5,
-            finished: true);
-
-        var standardEbooks = new FakeProvider(
-            "standard-ebooks",
-            "Standard Ebooks",
-            ProviderCapabilities.EbookAcquisition,
-            [
-                ProviderBook(
-                    "standard-ebooks",
-                    "thomas-mann~buddenbrooks",
-                    ProviderMediaKind.Ebook,
-                    "Buddenbrooks",
-                    "Thomas Mann",
-                    categories: "Germany--Fiction, Domestic fiction, Families--Fiction, Fiction",
-                    description: "A sweeping multi-generational novel following four generations of a merchant family."),
-                ProviderBook(
-                    "standard-ebooks",
-                    "thomas-mann~short-fiction",
-                    ProviderMediaKind.Ebook,
-                    "Short Fiction",
-                    "Thomas Mann",
-                    categories: "Fiction, Shorts",
-                    description: "A collection of Thomas Mann's shorter fiction and novellas."),
-                ProviderBook(
-                    "standard-ebooks",
-                    "short-novella",
-                    ProviderMediaKind.Ebook,
-                    "A Brief Novella",
-                    "Stefan Zweig",
-                    pageCount: 120,
-                    description: "A taut novella set on an ocean liner."),
-                ProviderBook(
-                    "standard-ebooks",
-                    "massive-epic",
-                    ProviderMediaKind.Ebook,
-                    "A Massive Epic",
-                    "Leo Tolstoy",
-                    pageCount: 750,
-                    categories: "Shorts",
-                    description: "Explicit page counts above 250 must be rejected even if tagged Shorts."),
-            ]);
-
-        var librivox = new FakeProvider(
-            "librivox",
-            "LibriVox",
-            ProviderCapabilities.AudiobookAcquisition,
-            [
-                ProviderBook(
-                    "librivox",
-                    "brief-audio",
-                    ProviderMediaKind.Audiobook,
-                    "Brief Stories",
-                    "Anton Chekhov",
-                    duration: "02:15:00",
-                    description: "Three concise stories read aloud."),
-                ProviderBook(
-                    "librivox",
-                    "long-audio",
-                    ProviderMediaKind.Audiobook,
-                    "The Wind in the Willows",
-                    "Kenneth Grahame",
-                    duration: "07:12:00",
-                    description: "A full-length pastoral classic."),
-                ProviderBook(
-                    "librivox",
-                    "epic-audio",
-                    ProviderMediaKind.Audiobook,
-                    "War and Peace",
-                    "Leo Tolstoy",
-                    duration: "61:05:00",
-                    description: "An unabridged recording exceeding 24 hours."),
-            ]);
-
-        await using var app = CreateApp(standardEbooks, librivox);
-        using var client = app.CreateClient();
-
-        // Mixed editorial + provider response (the exact user-reported scenario).
-        var mixed = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?mood=short&seed=0"))!;
-        var mixedPicks = new[] { mixed.Spotlight! }.Concat(mixed.Table).ToList();
-        mixedPicks.Should().NotContain(p => p.Title == "Buddenbrooks");
-        mixedPicks.Should().NotContain(p => p.Title == "A Massive Epic");
-        mixedPicks.Should().NotContain(p => p.Title == "The Wind in the Willows");
-        mixedPicks.Should().NotContain(p => p.Title == "War and Peace");
-        mixedPicks.Should().Contain(p => p.Key == "provider:standard-ebooks:thomas-mann~short-fiction");
-
-        // Instant-only short mood confirms every short provider item is accepted and all long ones are filtered.
-        var update = await client.PutAsJsonAsync(
-            "/api/discover/preferences",
-            new UpdateDiscoverPreferencesDto(InstantOnly: true));
-        update.StatusCode.Should().Be(HttpStatusCode.OK);
-
-        var instant = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?mood=short&seed=0"))!;
-        var instantKeys = new[] { instant.Spotlight! }.Concat(instant.Table).Select(p => p.Key).ToList();
-        instantKeys.Should().BeEquivalentTo([
-            "provider:standard-ebooks:thomas-mann~short-fiction",
-            "provider:standard-ebooks:short-novella",
-            "provider:librivox:brief-audio",
-        ]);
-    }
-
-    [Fact]
-    public async Task Audio_length_formats_durations_over_24_hours()
-    {
-        await _factory.ResetStateAsync();
-        var librivox = new FakeProvider(
-            "librivox",
-            "LibriVox",
-            ProviderCapabilities.AudiobookAcquisition,
-            [
-                ProviderBook(
-                    "librivox",
-                    "long-recording",
-                    ProviderMediaKind.Audiobook,
-                    "Les Miserables",
-                    "Victor Hugo",
-                    duration: "25:10:00",
-                    description: "An unabridged LibriVox recording."),
-            ]);
-
-        await using var app = CreateApp(librivox);
-        using var client = app.CreateClient();
-
-        var update = await client.PutAsJsonAsync(
-            "/api/discover/preferences",
-            new UpdateDiscoverPreferencesDto(InstantOnly: true));
-        update.StatusCode.Should().Be(HttpStatusCode.OK);
-
-        var body = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?mood=audio&seed=0"))!;
-        body.Spotlight.Should().NotBeNull();
-        body.Spotlight!.Key.Should().Be("provider:librivox:long-recording");
-        body.Spotlight.LengthLabel.Should().Be("25h 10m audio");
-    }
-
-    [Fact]
-    public async Task Short_mood_with_instant_only_reserves_curated_query_when_library_author_only_has_long_novels()
-    {
-        await _factory.ResetStateAsync();
-        await SeedBookAsync(
-            "The Magic Mountain",
-            "Thomas Mann",
-            favorite: true,
-            rating: 5,
-            finished: true);
-
-        var provider = new FakeProvider(
-            "standard-ebooks",
-            "Standard Ebooks",
-            ProviderCapabilities.EbookAcquisition,
-            query => query.Query.Contains("Thomas Mann", StringComparison.OrdinalIgnoreCase)
-                ? [
-                    ProviderBook(
-                        "standard-ebooks",
-                        "thomas-mann~buddenbrooks",
-                        ProviderMediaKind.Ebook,
-                        "Buddenbrooks",
-                        "Thomas Mann",
-                        categories: "Germany--Fiction, Domestic fiction, Fiction"),
-                ]
-                : [
-                    ProviderBook(
-                        "standard-ebooks",
-                        "franz-kafka~the-metamorphosis",
-                        ProviderMediaKind.Ebook,
-                        "The Metamorphosis",
-                        "Franz Kafka",
-                        categories: "Fiction, Shorts",
-                        description: "Gregor Samsa wakes to find himself transformed into a monstrous insect."),
-                ]);
-
-        await using var app = CreateApp(provider);
-        using var client = app.CreateClient();
-
-        var update = await client.PutAsJsonAsync(
-            "/api/discover/preferences",
-            new UpdateDiscoverPreferencesDto(InstantOnly: true));
-        update.StatusCode.Should().Be(HttpStatusCode.OK);
-
-        var body = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?mood=short&seed=0"))!;
-        provider.RecordedQueries.Should().Contain(q => q.Contains("Thomas Mann", StringComparison.OrdinalIgnoreCase));
-        provider.RecordedQueries.Should().Contain(q => !q.Contains("Thomas Mann", StringComparison.OrdinalIgnoreCase));
-
-        var picks = new[] { body.Spotlight! }.Concat(body.Table).ToList();
-        picks.Should().NotContain(p => p.Title == "Buddenbrooks");
-        picks.Should().ContainSingle(p => p.Key == "provider:standard-ebooks:franz-kafka~the-metamorphosis");
-    }
-
-    [Fact]
-    public async Task Essays_mood_filters_provider_items_to_nonfiction_and_excludes_novels()
-    {
-        await _factory.ResetStateAsync();
-        var provider = new FakeProvider(
-            "standard-ebooks",
-            "Standard Ebooks",
-            ProviderCapabilities.EbookAcquisition,
-            [
-                ProviderBook(
-                    "standard-ebooks",
-                    "thomas-mann~buddenbrooks",
-                    ProviderMediaKind.Ebook,
-                    "Buddenbrooks",
-                    "Thomas Mann",
-                    categories: "Germany--Fiction, Domestic fiction, Fiction"),
-                ProviderBook(
-                    "standard-ebooks",
-                    "philosophical-novel",
-                    ProviderMediaKind.Ebook,
-                    "The Brothers Karamazov",
-                    "Fyodor Dostoevsky",
-                    categories: "Philosophy--Fiction, Fiction"),
-                ProviderBook(
-                    "standard-ebooks",
-                    "michel-de-montaigne~essays",
-                    ProviderMediaKind.Ebook,
-                    "Essays",
-                    "Michel de Montaigne",
-                    categories: "Essays, Nonfiction, Philosophy",
-                    description: "Candid, wide-ranging reflections on human nature."),
-            ]);
-
-        await using var app = CreateApp(provider);
-        using var client = app.CreateClient();
-
-        var update = await client.PutAsJsonAsync(
-            "/api/discover/preferences",
-            new UpdateDiscoverPreferencesDto(InstantOnly: true));
-        update.StatusCode.Should().Be(HttpStatusCode.OK);
-
-        var body = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?mood=essays&seed=0"))!;
-        var keys = new[] { body.Spotlight! }.Concat(body.Table).Select(p => p.Key).ToList();
-        keys.Should().Equal("provider:standard-ebooks:michel-de-montaigne~essays");
-    }
-
-    [Fact]
-    public async Task Atmospheric_mood_filters_provider_items_to_atmospheric_genres()
-    {
-        await _factory.ResetStateAsync();
-        var provider = new FakeProvider(
-            "standard-ebooks",
-            "Standard Ebooks",
-            ProviderCapabilities.EbookAcquisition,
-            [
-                ProviderBook(
-                    "standard-ebooks",
-                    "thomas-mann~buddenbrooks",
-                    ProviderMediaKind.Ebook,
-                    "Buddenbrooks",
-                    "Thomas Mann",
-                    categories: "Germany--Fiction, Domestic fiction, Fiction"),
-                ProviderBook(
-                    "standard-ebooks",
-                    "henry-james~the-turn-of-the-screw",
-                    ProviderMediaKind.Ebook,
-                    "The Turn of the Screw",
-                    "Henry James",
-                    categories: "Gothic fiction, Ghost stories, Horror tales",
-                    description: "A governess at an isolated country estate grows convinced the children are haunted."),
-            ]);
-
-        await using var app = CreateApp(provider);
-        using var client = app.CreateClient();
-
-        var update = await client.PutAsJsonAsync(
-            "/api/discover/preferences",
-            new UpdateDiscoverPreferencesDto(InstantOnly: true));
-        update.StatusCode.Should().Be(HttpStatusCode.OK);
-
-        var body = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?mood=atmospheric&seed=0"))!;
-        var keys = new[] { body.Spotlight! }.Concat(body.Table).Select(p => p.Key).ToList();
-        keys.Should().Equal("provider:standard-ebooks:henry-james~the-turn-of-the-screw");
-    }
-
-    [Fact]
-    public async Task Filtered_mood_prefers_distinct_source_books_before_repeating_one()
-    {
-        await _factory.ResetStateAsync();
-        await SeedBookAsync(
-            "Meaning in Life and Why It Matters",
-            "Susan Wolf",
-            categories: "philosophy, meaning, ethics, existentialism",
-            favorite: true,
-            rating: 5,
-            finished: true);
-        await SeedBookAsync(
-            "Nausea",
-            "Jean-Paul Sartre",
-            categories: "literature, modernism, consciousness, city",
-            favorite: true,
-            rating: 5,
-            finished: true);
-        await SeedBookAsync(
-            "The Waves",
-            "Virginia Woolf",
-            categories: "memory, time, sea, solitude",
-            favorite: true,
-            rating: 5,
-            finished: true);
-
-        await using var app = CreateApp();
-        using var client = app.CreateClient();
-
-        var body = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?mood=short&seed=0"))!;
-        var picks = new[] { body.Spotlight! }.Concat(body.Table).ToList();
-        picks.Count.Should().BeGreaterThanOrEqualTo(3);
-
-        // Spotlight and the first table pick should not repeat the exact same
-        // source book when other distinct sources matched the mood.
-        picks[0].Signal.Should().NotBe(picks[1].Signal);
-    }
-
-    [Fact]
-    public async Task Audio_mood_with_audio_disabled_skips_provider_queries()
-    {
-        await _factory.ResetStateAsync();
-        var provider = new FakeProvider(
-            "librivox",
-            "LibriVox",
-            ProviderCapabilities.AudiobookAcquisition,
-            [
-                ProviderBook(
-                    "librivox",
-                    "audio-1",
-                    ProviderMediaKind.Audiobook,
-                    "The Odyssey",
-                    "Homer",
-                    duration: "08:00:00"),
-            ]);
-
-        await using var app = CreateApp(provider);
-        using var client = app.CreateClient();
-
-        var update = await client.PutAsJsonAsync(
-            "/api/discover/preferences",
-            new UpdateDiscoverPreferencesDto(IncludeAudio: false));
-        update.StatusCode.Should().Be(HttpStatusCode.OK);
-
-        var body = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?mood=audio&seed=0"))!;
-        provider.RecordedQueries.Should().BeEmpty();
-        body.Spotlight.Should().BeNull();
-        body.Table.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task Provider_description_ignores_abbreviations_and_keeps_short_two_sentence_blurbs()
-    {
-        await _factory.ResetStateAsync();
-        var provider = new FakeProvider(
-            "standard-ebooks",
-            "Standard Ebooks",
-            ProviderCapabilities.EbookAcquisition,
-            [
-                ProviderBook(
-                    "standard-ebooks",
-                    "mr-darcy",
-                    ProviderMediaKind.Ebook,
-                    "Pride and Prejudice",
-                    "Jane Austen",
-                    description:
-                        "When Elizabeth Bennet meets the proud Mr. Darcy in Regency Hertfordshire, both must overcome first impressions. " +
-                        "Their sparring unfolds across country balls, family scandals, and letters that slowly reveal each character."),
-                ProviderBook(
-                    "standard-ebooks",
-                    "two-short",
-                    ProviderMediaKind.Ebook,
-                    "A Brief Tale",
-                    "W. G. Author",
-                    description:
-                        "A quiet story of winter. It follows one traveller across an empty coast before nightfall. " +
-                        "Later chapters expand into a long chronicle of towns, ferries, archives, and letters written over thirty years."),
-            ]);
-
-        await using var app = CreateApp(provider);
-        using var client = app.CreateClient();
-
-        var update = await client.PutAsJsonAsync(
-            "/api/discover/preferences",
-            new UpdateDiscoverPreferencesDto(InstantOnly: true));
-        update.StatusCode.Should().Be(HttpStatusCode.OK);
-
-        var body = (await client.GetFromJsonAsync<DiscoverResponseDto>("/api/discover?mood=all&seed=0"))!;
-        var picks = new[] { body.Spotlight! }.Concat(body.Table).ToList();
-
-        var darcy = picks.Single(p => p.Key == "provider:standard-ebooks:mr-darcy");
-        darcy.Why.Should().Be(
-            "When Elizabeth Bennet meets the proud Mr. Darcy in Regency Hertfordshire, both must overcome first impressions.");
-
-        var twoShort = picks.Single(p => p.Key == "provider:standard-ebooks:two-short");
-        twoShort.Why.Should().Be(
-            "A quiet story of winter. It follows one traveller across an empty coast before nightfall.");
-    }
-
-    // ------------------------------------------------------------------
-    // Host and provider helpers
-    // ------------------------------------------------------------------
-
-    /// <summary>
-    /// A deterministic host with only the providers named here. Passing none
-    /// replaces every real provider with an empty registry, so tests never
-    /// reach the network.
-    /// </summary>
-    private WebApplicationFactory<Program> CreateApp(params IContentProvider[] providers) =>
-        _factory.WithWebHostBuilder(builder =>
+        var shelf = await SeedCollectionAsync("Moral philosophy");
+        var source = await SeedBookAsync("Sources of the Self", "Charles Taylor", collectionId: shelf);
+        var novel = await SeedBookAsync("Emma", "Jane Austen", finished: true);
+        // Enough books that the first section does not take them all.
+        for (var i = 0; i < 7; i++)
         {
-            builder.ConfigureServices(services =>
-            {
-                services.RemoveAll<IContentProvider>();
-                services.RemoveAll<IProviderRegistry>();
-                foreach (var provider in providers)
-                    services.AddSingleton<IContentProvider>(provider);
-                services.AddSingleton<IProviderRegistry, ProviderRegistry>();
-            });
-        });
+            var name = "ABCDEFG"[i];
+            var filler = $"John Writer{(char)('a' + i)}, Common Book {name}x (London: Routledge, 1970). ";
+            _index.Add(source, filler + filler);
+            _index.Add(source, filler);
+        }
+        _index.Add(source, "On friendship, nobody is better than Iris Murdoch, The Sovereignty of Good (London: Routledge, 1970).");
+        _index.Add(source, MacIntyre);
+        await SeedTopicAsync(source, "friendship", 2);
+        await SeedNoteAsync(novel, "Sontag makes a similar point in On Photography (1977).");
+        _catalog.Add("On Photography", "Susan Sontag");
+        _catalog.AddAuthor("Jane Austen", "Emma", "Persuasion", "Mansfield Park", "Sanditon");
+        await using var app = CreateApp();
 
-    private static IContentProvider[] StandardProviders() =>
-    [
-        new FakeProvider(
-            "gutenberg",
-            "Project Gutenberg",
-            ProviderCapabilities.EbookAcquisition,
+        var sections = (await Get(app)).Sections!.ToDictionary(section => section.Id);
+
+        var topic = sections["topic:friendship"];
+        topic.Title.Should().Be("From your notes on friendship");
+        topic.Picks.Should().ContainSingle().Which.Why
+            .Should().Be("Sources of the Self cites it where it writes about friendship.");
+        sections["notes"].Picks.Should().ContainSingle().Which.Should().Match<DiscoverPickDto>(pick =>
+            pick.Author == "Susan Sontag" && pick.Why == "You named it in a note in Emma.");
+        sections.Values.Single(section => section.Id.StartsWith("collection:")).Title.Should().Be("From your shelf Moral philosophy");
+        sections["authors"].Picks.Select(pick => pick.Title).Should().Equal("Persuasion", "Mansfield Park");
+        sections["authors"].Picks[0].Why.Should().Be("You finished Emma.");
+        sections.Values.SelectMany(section => section.Picks).Select(pick => pick.Key).Should().OnlyHaveUniqueItems();
+    }
+
+    [Fact]
+    public async Task Says_when_details_are_still_on_their_way()
+    {
+        var source = await SeedBookAsync("Sources of the Self", "Charles Taylor");
+        _index.Add(source, Arendt);
+        _catalog.Busy = true;
+        await using var app = CreateApp();
+
+        var response = await Get(app);
+
+        response.Progress!.DetailsPending.Should().BeTrue();
+        response.Spotlight!.CoverUrl.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Reads_each_book_once_and_another_page_shows_other_books()
+    {
+        var source = await SeedBookAsync("Sources of the Self", "Charles Taylor");
+        for (var i = 0; i < 14; i++)
+            _index.Add(source, $"John Writer{(char)('a' + i)}, Common Book {(char)('A' + i)}x (London: Routledge, 1970). ");
+        await using var app = CreateApp();
+
+        var first = await Get(app);
+        var searches = _index.Searches;
+        var again = await Get(app);
+        var next = await Get(app, 1);
+
+        _index.Searches.Should().Be(searches, "what a file cites does not change");
+        Titles(again).Should().Equal(Titles(first));
+        Titles(next).Should().NotIntersectWith(Titles(first));
+    }
+
+    [Fact]
+    public async Task A_book_opens_with_what_the_reader_and_their_books_say_about_it()
+    {
+        var taylor = await SeedBookAsync("Sources of the Self", "Charles Taylor");
+        var han = await SeedBookAsync("Vita Contemplativa", "Byung-Chul Han");
+        var other = await SeedBookAsync("Eichmann in Jerusalem", "Hannah Arendt");
+        _index.Add(taylor, Arendt, "Notes");
+        _index.Add(han, "In The Human Condition, Arendt presents human action first and foremost in its greatness and dignity.");
+        var note = await SeedNoteAsync(han, "Compare Arendt in The Human Condition on beginning something new.");
+        _catalog.Add("The Human Condition", "Hannah Arendt", "What people do when they act together.", null, 1958);
+        await using var app = CreateApp();
+        using var client = app.CreateClient();
+
+        var book = (await client.GetFromJsonAsync<DiscoverBookDto>(
+            "/api/discover/book?title=The%20Human%20Condition&author=Hannah%20Arendt"))!;
+
+        book.Book.Why.Should().Be("Vita Contemplativa and Sources of the Self name this one.");
+        book.Book.OwnedBookId.Should().BeNull();
+        book.PageCount.Should().Be(240);
+        book.Description.Should().Be("What people do when they act together.");
+        book.Notes.Should().ContainSingle().Which.Should().Match<DiscoverNoteDto>(n => n.NoteId == note && n.Kind == "note");
+        book.Passages.Select(passage => (passage.BookTitle, passage.IsReference)).Should().Equal(
+            ("Vita Contemplativa", false), ("Sources of the Self", true));
+        book.Passages[0].Location.Should().Be("p. 12");
+        book.Passages[0].ReaderPath.Should().Be($"/read/{han:D}?sourcePage=12&sourcePageLabel=12");
+        book.SameAuthor.Should().ContainSingle().Which.BookId.Should().Be(other);
+
+        var saved = await SeedReadingListAsync("The human condition", "Arendt, Hannah", nextPosition: 0);
+        var again = (await client.GetFromJsonAsync<DiscoverBookDto>(
+            "/api/discover/book?title=The%20Human%20Condition&author=Hannah%20Arendt"))!;
+        again.Book.ReadingListEntryId.Should().Be(saved.Id);
+        again.Book.ReadingListTier.Should().Be("next");
+
+        (await client.GetAsync("/api/discover/book?title=Only")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.GetAsync("/api/discover/cover?title=The%20Human%20Condition&author=Hannah%20Arendt"))
+            .StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Copies_are_only_of_that_book()
+    {
+        await using var app = CreateApp(new FakeProvider(
+            "gutenberg", "Project Gutenberg", ProviderCapabilities.EbookAcquisition,
             [
-                ProviderBook(
-                    "gutenberg",
-                    "g1",
-                    ProviderMediaKind.Ebook,
-                    "The Time Machine",
-                    "H. G. Wells",
-                    pageCount: 118,
-                    publishedDate: "1895",
-                    withCover: true),
-                ProviderBook(
-                    "gutenberg",
-                    "g2",
-                    ProviderMediaKind.Ebook,
-                    "The Yellow Wallpaper",
-                    "Charlotte Perkins Gilman",
-                    pageCount: 64,
-                    publishedDate: "1892"),
-            ]),
-        new FakeProvider(
-            "librivox",
-            "LibriVox",
-            ProviderCapabilities.AudiobookAcquisition,
-            [
-                ProviderBook(
-                    "librivox",
-                    "a1",
-                    ProviderMediaKind.Audiobook,
-                    "The Wind in the Willows",
-                    "Kenneth Grahame",
-                    duration: "07:12:00",
-                    publishedDate: "1908"),
-                ProviderBook(
-                    "librivox",
-                    "a2",
-                    ProviderMediaKind.Audiobook,
-                    "Persuasion",
-                    "Jane Austen",
-                    duration: "07:30:00",
-                    publishedDate: "1817"),
-            ]),
-    ];
+                ProviderBook("gutenberg", "1", ProviderMediaKind.Ebook, "Emma", "Jane Austen"),
+                ProviderBook("gutenberg", "2", ProviderMediaKind.Ebook, "Emma", "Someone Else"),
+                ProviderBook("gutenberg", "3", ProviderMediaKind.Ebook, "Persuasion", "Jane Austen"),
+            ]));
+        using var client = app.CreateClient();
+
+        var copies = (await client.GetFromJsonAsync<DiscoverCopiesDto>("/api/discover/copies?title=Emma&author=Jane%20Austen"))!;
+
+        copies.Copies.Should().ContainSingle().Which.Should().Match<DiscoverCopyDto>(copy =>
+            copy.ExternalId == "1" && copy.ProviderName == "Project Gutenberg" && copy.MediaKind == "ebook");
+    }
+
+    // ------------------------------------------------------------------
+    // Helpers
+    // ------------------------------------------------------------------
+
+    private static IEnumerable<string> Titles(DiscoverResponseDto response) =>
+        response.Sections!.SelectMany(section => section.Picks).Append(response.Spotlight!).Select(pick => pick.Title);
+
+    private static async Task<DiscoverResponseDto> Get(WebApplicationFactory<Program> app, int seed = 0)
+    {
+        using var client = app.CreateClient();
+        return (await client.GetFromJsonAsync<DiscoverResponseDto>($"/api/discover?seed={seed}"))!;
+    }
+
+    private WebApplicationFactory<Program> CreateApp(params IContentProvider[] providers) =>
+        _factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            services.RemoveAll<IContentProvider>();
+            services.RemoveAll<IProviderRegistry>();
+            foreach (var provider in providers)
+                services.AddSingleton<IContentProvider>(provider);
+            services.AddSingleton<IProviderRegistry, ProviderRegistry>();
+            services.AddDiscoverFakes(_index, _catalog);
+        }));
+
+    private async Task<Guid> SeedNoteAsync(Guid bookId, string content)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+        var note = new NoteModel { BookId = bookId, Content = content };
+        db.Notes.Add(note);
+        await db.SaveChangesAsync();
+        return note.Id;
+    }
 
     private static ProviderItem ProviderBook(
         string providerId,
@@ -1452,40 +380,7 @@ public sealed class DiscoverEndpointTests : IClassFixture<LibraryEndpointFactory
             Task.FromResult<ProviderAcquisitionPlan?>(null);
     }
 
-    private sealed class FailingProvider :
-        IContentProvider,
-        IProviderSearch,
-        IProviderAcquisitionPlanner,
-        IProviderDownloadPolicy
-    {
-        public FailingProvider(string id, string displayName)
-        {
-            Id = id;
-            DisplayName = displayName;
-        }
-
-        public string Id { get; }
-        public string DisplayName { get; }
-        public ProviderCapabilities Capabilities =>
-            ProviderCapabilities.Search | ProviderCapabilities.EbookAcquisition;
-        public string? RightsNotice => null;
-        public bool EnabledByDefault => true;
-        public IReadOnlyList<string> AllowedHosts => ["example.com"];
-        public long MaxBytesPerPart => 1;
-        public long MaxTotalBytes => 1;
-        public int MaxParts => 1;
-
-        public Task<ProviderSearchPage> SearchAsync(
-            ProviderSearchQuery query, CancellationToken ct) =>
-            Task.FromException<ProviderSearchPage>(
-                ProviderException.UnavailableFor(Id, "test failure"));
-
-        public Task<ProviderAcquisitionPlan?> PlanAcquisitionAsync(
-            ProviderAcquisitionRequest request, CancellationToken ct) =>
-            Task.FromResult<ProviderAcquisitionPlan?>(null);
-    }
-
-    // ------------------------------------------------------------------
+   // ------------------------------------------------------------------
     // Seed helpers
     // ------------------------------------------------------------------
 
@@ -1561,23 +456,19 @@ public sealed class DiscoverEndpointTests : IClassFixture<LibraryEndpointFactory
         return book.Id;
     }
 
-    private async Task SeedTopicAsync(Guid bookId, string topicName)
+    private async Task SeedTopicAsync(Guid bookId, string topicName, int notes)
     {
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
         var topic = new TopicModel { Topic = topicName };
-        var note = new NoteModel
-        {
-            BookId = bookId,
-            Content = "A note worth keeping.",
-        };
         db.Topics.Add(topic);
-        db.Notes.Add(note);
-        db.NoteTopics.Add(new NoteTopicModel
+        for (var i = 0; i < notes; i++)
         {
-            NoteId = note.Id,
-            TopicId = topic.Id,
-        });
+            var note = new NoteModel { BookId = bookId, Content = "A note worth keeping." };
+            db.Notes.Add(note);
+            db.NoteTopics.Add(new NoteTopicModel { NoteId = note.Id, TopicId = topic.Id });
+        }
+
         await db.SaveChangesAsync();
     }
 

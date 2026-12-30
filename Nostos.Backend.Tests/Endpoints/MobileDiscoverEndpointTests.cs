@@ -30,6 +30,8 @@ public sealed class MobileDiscoverEndpointTests
     : IClassFixture<LibraryEndpointFactory>, IAsyncLifetime
 {
     private readonly LibraryEndpointFactory _factory;
+    private readonly FakeBookTextIndex _index = new();
+    private readonly FakeDiscoverCatalog _catalog = new();
 
     public MobileDiscoverEndpointTests(LibraryEndpointFactory factory) => _factory = factory;
 
@@ -74,31 +76,11 @@ public sealed class MobileDiscoverEndpointTests
     }
 
     [Fact]
-    public async Task Get_returns_snake_case_json_and_rewrites_mobile_cover_urls()
+    public async Task Get_and_book_return_snake_case_json_with_mobile_cover_urls()
     {
-        var bookId = await SeedBookAsync(
-            "Waiting Book",
-            "Test Author",
-            coverFileName: "waiting-cover.jpg");
-        var provider = new StubProvider(
-            "gutenberg",
-            "Project Gutenberg",
-            ProviderCapabilities.EbookAcquisition,
-            [
-                ProviderBook("gutenberg", "g1", "The Time Machine", "H. G. Wells"),
-                ProviderBook("gutenberg", "g2", "The Yellow Wallpaper", "Charlotte Perkins Gilman"),
-                ProviderBook("gutenberg", "g3", "The Island of Doctor Moreau", "H. G. Wells"),
-                ProviderBook("gutenberg", "g4", "The Invisible Man", "H. G. Wells"),
-            ]);
-
-        await using var app = CreateApp([provider]);
+        await SeedCitationsAsync();
+        await using var app = CreateApp();
         var mobile = AuthedClient(app, SeedMobileDevice("discover-get-owner", "mobile"));
-
-        // Instant-only makes every pick a provider item carrying cover artwork.
-        var update = await mobile.PutAsync(
-            "/mobile/v1/discover/preferences",
-            JsonBody("""{"instant_only":true}"""));
-        update.StatusCode.Should().Be(HttpStatusCode.OK);
 
         var response = await mobile.GetAsync("/mobile/v1/discover?seed=0");
 
@@ -108,29 +90,30 @@ public sealed class MobileDiscoverEndpointTests
         using var document = JsonDocument.Parse(body);
         var root = document.RootElement;
         AssertAllPropertyNamesAreSnakeCase(root);
+        const string cover = "/mobile/v1/discover/cover?title=The%20Human%20Condition&author=Hannah%20Arendt";
+        root.GetProperty("spotlight").GetProperty("cover_url").GetString().Should().Be(cover);
+        root.GetProperty("progress").GetProperty("books_total").GetInt32().Should().Be(1);
+        root.GetProperty("sections")[0].GetProperty("picks")[0].GetProperty("title").GetString().Should().Be("After Virtue");
+        root.GetProperty("table")[0].GetProperty("title").GetString().Should().Be("After Virtue");
+        body.Should().NotContain("/api/");
 
-        var spotlight = root.GetProperty("spotlight");
-        var spotlightCover = spotlight.GetProperty("cover_url").GetString();
-        spotlightCover.Should().NotBeNull();
-        spotlightCover!.Should().StartWith("/mobile/v1/discover/providers/gutenberg/items/")
-            .And.EndWith("/cover");
+        var book = await mobile.GetFromJsonAsync<JsonElement>(
+            "/mobile/v1/discover/book?title=The%20Human%20Condition&author=Hannah%20Arendt");
+        AssertAllPropertyNamesAreSnakeCase(book);
+        book.GetProperty("book").GetProperty("cover_url").GetString().Should().Be(cover);
+        book.GetProperty("passages")[0].GetProperty("is_reference").GetBoolean().Should().BeTrue();
+        (await mobile.GetAsync("/mobile/v1/discover/book?title=Only")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await mobile.GetFromJsonAsync<JsonElement>("/mobile/v1/discover/copies?title=Emma&author=Jane%20Austen"))
+            .GetProperty("copies").GetArrayLength().Should().Be(0);
+    }
 
-        var table = root.GetProperty("table").EnumerateArray().ToList();
-        table.Should().NotBeEmpty();
-        table.Select(pick => pick.GetProperty("cover_url").GetString())
-            .Should().OnlyContain(url =>
-                url != null
-                && url.StartsWith("/mobile/v1/discover/providers/gutenberg/items/", StringComparison.Ordinal)
-                && url.EndsWith("/cover", StringComparison.Ordinal));
-
-        var shelves = root.GetProperty("waiting_on_shelves").EnumerateArray().ToList();
-        shelves.Should().ContainSingle();
-        shelves[0].GetProperty("title").GetString().Should().Be("Waiting Book");
-        shelves[0].GetProperty("cover_url").GetString()
-            .Should().Be($"/mobile/v1/books/{bookId:D}/cover");
-
-        body.Should().NotContain("/api/books/");
-        body.Should().NotContain("/api/providers/");
+    private async Task SeedCitationsAsync()
+    {
+        var source = await SeedBookAsync("Sources of the Self", "Charles Taylor", coverFileName: null);
+        const string arendt = "Hannah Arendt, The Human Condition (Chicago: University of Chicago Press, 1958), p. 7. ";
+        _index.Add(source, arendt);
+        _index.Add(source, arendt + "Alasdair MacIntyre, After Virtue (London: Duckworth, 1981), p. 12.");
+        _catalog.Add("The Human Condition", "Hannah Arendt", cover: "https://covers.openlibrary.org/b/id/1-L.jpg");
     }
 
     [Fact]
@@ -173,6 +156,7 @@ public sealed class MobileDiscoverEndpointTests
     [Fact]
     public async Task Dismiss_rejects_blank_key_and_hides_the_pick()
     {
+        await SeedCitationsAsync();
         await using var app = CreateApp();
         var mobile = AuthedClient(app, SeedMobileDevice("discover-dismiss-owner", "mobile"));
 
@@ -207,11 +191,19 @@ public sealed class MobileDiscoverEndpointTests
             .Should().NotContain(dismissedKey);
         after.GetProperty("preferences").GetProperty("dismissed_count")
             .GetInt32().Should().Be(1);
+
+        (await mobile.PostAsync(
+            "/mobile/v1/discover/restore",
+            JsonBody(JsonSerializer.Serialize(new { key = dismissedKey }))))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await mobile.GetFromJsonAsync<JsonElement>("/mobile/v1/discover?seed=0"))
+            .GetProperty("spotlight").GetProperty("key").GetString().Should().Be(dismissedKey);
     }
 
     [Fact]
     public async Task Reset_restores_defaults_and_clears_dismissed_count()
     {
+        await SeedCitationsAsync();
         await using var app = CreateApp();
         var mobile = AuthedClient(app, SeedMobileDevice("discover-reset-owner", "mobile"));
 
@@ -333,18 +325,25 @@ public sealed class MobileDiscoverEndpointTests
                 foreach (var provider in providers ?? [])
                     services.AddSingleton<IContentProvider>(provider);
                 services.AddSingleton<IProviderRegistry, ProviderRegistry>();
+                services.AddDiscoverFakes(_index, _catalog);
                 configureServices?.Invoke(services);
             }));
 
     private static IEnumerable<Func<HttpClient, Task<HttpResponseMessage>>> Requests()
     {
         yield return client => client.GetAsync("/mobile/v1/discover?seed=0");
+        yield return client => client.GetAsync("/mobile/v1/discover/book?title=Emma&author=Austen");
+        yield return client => client.GetAsync("/mobile/v1/discover/copies?title=Emma&author=Austen");
+        yield return client => client.GetAsync("/mobile/v1/discover/cover?title=Emma&author=Austen");
+        yield return client => client.PostAsync(
+            "/mobile/v1/discover/restore",
+            JsonBody("""{"key":"book:austen|emma"}"""));
         yield return client => client.PutAsync(
             "/mobile/v1/discover/preferences",
             JsonBody("""{"use_library":false}"""));
         yield return client => client.PostAsync(
             "/mobile/v1/discover/dismiss",
-            JsonBody("""{"key":"editorial:piranesi"}"""));
+            JsonBody("""{"key":"book:austen|emma"}"""));
         yield return client => client.PostAsync("/mobile/v1/discover/reset", null);
         yield return client => client.GetAsync(
             "/mobile/v1/discover/providers/unknown/items/missing/cover");
@@ -383,22 +382,6 @@ public sealed class MobileDiscoverEndpointTests
 
     private static StringContent JsonBody(string json) =>
         new(json, Encoding.UTF8, "application/json");
-
-    private static ProviderItem ProviderBook(
-        string providerId,
-        string externalId,
-        string title,
-        string author) =>
-        new(
-            ProviderId: providerId,
-            ExternalId: externalId,
-            MediaKind: ProviderMediaKind.Ebook,
-            Metadata: new ProviderMetadata(Title: title, Author: author),
-            Assets: [],
-            Cover: new ProviderCover(
-                new Uri($"https://covers.example.com/{externalId}.png"),
-                "image/png",
-                ".png"));
 
     private HttpClient AuthedClient(WebApplicationFactory<Program> app, string token)
     {

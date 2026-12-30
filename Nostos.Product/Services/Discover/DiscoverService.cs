@@ -384,14 +384,22 @@ internal sealed class DiscoverService(
         public IReadOnlySet<string> Surnames { get; } =
             candidates.Select(candidate => BookCitationExtractor.SurnameOf(candidate.Book.Author)).ToHashSet(StringComparer.Ordinal);
 
-        public DiscoverPickDto? Lead(int page)
-        {
-            var shared = candidates.Where(candidate => candidate.Sources.Count > 1).ToList();
-            var from = shared.Count > 0 ? shared : candidates;
-            return from.Count == 0 ? null : Take(from[page * (SectionSize + 1) % from.Count]);
-        }
+        /// <summary>What several of the reader's books agree on, then the rest; a page takes the next few.</summary>
+        private readonly List<DiscoverCandidate> _cited =
+            candidates.OrderBy(candidate => candidate.Sources.Count > 1 ? 0 : 1).ToList();
 
-        public IReadOnlyList<DiscoverPickDto> Cited(int page) => Next(candidates, page);
+        public DiscoverPickDto? Lead(int page) =>
+            _cited.Count == 0 ? null : Take(_cited[page * (SectionSize + 1) % _cited.Count]);
+
+        public IReadOnlyList<DiscoverPickDto> Cited(int page)
+        {
+            var start = page * (SectionSize + 1) + 1;
+            return Enumerable.Range(0, Math.Min(SectionSize, _cited.Count))
+                .Select(i => _cited[(start + i) % _cited.Count])
+                .Where(candidate => !_used.Contains(candidate.Book.Key))
+                .ToList()
+                .ConvertAll(candidate => Take(candidate));
+        }
 
         public IReadOnlyList<DiscoverPickDto> From(Guid collectionId, int page) =>
             Next(candidates

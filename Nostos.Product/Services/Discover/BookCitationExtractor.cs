@@ -33,7 +33,7 @@ public static partial class BookCitationExtractor
     private const string Initials = @"(?:" + Upper + @"\.[ \-]?){1,3}";
     private const string Particle = @"(?:(?:de|von|van|der|den|la|le|du|di|da|al|ibn|of|ter|zu)\s)";
     private const string OneName =
-        @"(?:(?:" + Word + "|" + Initials + @")\s?){1,3}" + Particle + "{0,2}" + Word;
+        @"(?:" + Word + @"\s|" + Initials + @"\s?){1,3}" + Particle + "{0,2}" + Word;
     private const string PlainName = OneName + "(?:,? (?:and|&) " + OneName + ")?";
     private const string InvertedName =
         Particle + "{0,2}" + Word + "(?:[ -]" + Word + ")?, (?:" + Word + "|" + Initials
