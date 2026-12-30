@@ -1154,6 +1154,45 @@ public sealed class LibraryServiceTests : IClassFixture<SqliteTestFixture>
     }
 
     [Fact]
+    public async Task An_added_edition_joins_the_named_book_even_beside_one_of_its_own_type()
+    {
+        var h = Harness();
+        var book = await CreateBookAsync(h, CreateRequest("physical", "The Idiot", Author: "Dostoevsky"));
+
+        var added = (LibraryCreateOrMatchResultDto)(await h.Service.CreateOrMatchBookAsync(
+            CreateRequest("physical", "The Idiot", Author: "Dostoevsky", EditionOfBookId: book.Id),
+            strictConfirmation: false)).Data!;
+
+        added.Outcome.Should().Be("created", "the person said it is another edition, not this one");
+        added.Book!.WorkId.Should().Be(book.WorkId);
+        added.Book.EditionCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task An_added_edition_with_a_known_isbn_links_that_book_instead_of_copying_it()
+    {
+        var h = Harness();
+        var book = await CreateBookAsync(h, CreateRequest("ebook", "The Idiot", Author: "Dostoevsky"));
+        var paper = await CreateBookAsync(h,
+            CreateRequest("physical", "Idioten", Author: "Dostojevskij", Isbn: "9780141183848"));
+
+        var added = (LibraryCreateOrMatchResultDto)(await h.Service.CreateOrMatchBookAsync(
+            CreateRequest("physical", "The Idiot", Author: "Dostoevsky", Isbn: "9780141183848",
+                EditionOfBookId: book.Id),
+            strictConfirmation: false)).Data!;
+
+        added.Outcome.Should().Be("matched");
+        added.BookId.Should().Be(paper.Id);
+        added.Book!.WorkId.Should().Be(book.WorkId);
+        added.Book.EditionCount.Should().Be(2);
+        (await CountBooksAsync(h)).Should().Be(2);
+    }
+
+    private static async Task<BookDto> CreateBookAsync(TestHarness h, LibraryCreateBookRequest request) =>
+        ((LibraryCreateOrMatchResultDto)(await h.Service.CreateOrMatchBookAsync(
+            request, strictConfirmation: false)).Data!).Book!;
+
+    [Fact]
     public async Task A_local_file_resumes_the_matching_edition_that_is_still_waiting_for_one()
     {
         var h = Harness();
@@ -2590,7 +2629,8 @@ public sealed class LibraryServiceTests : IClassFixture<SqliteTestFixture>
         string? Key = null,
         IReadOnlyList<Guid>? CollectionIds = null,
         bool FileUploadExpected = false,
-        bool FileAttached = false) =>
+        bool FileAttached = false,
+        Guid? EditionOfBookId = null) =>
         new(Client, Key ?? $"k-{Guid.NewGuid():N}", type, title,
             Subtitle: Subtitle,
             Author: Author,
@@ -2601,7 +2641,8 @@ public sealed class LibraryServiceTests : IClassFixture<SqliteTestFixture>
             ForceCreate: ForceCreate,
             CollectionIds: CollectionIds,
             FileUploadExpected: FileUploadExpected,
-            FileAttached: FileAttached);
+            FileAttached: FileAttached,
+            EditionOfBookId: EditionOfBookId);
 
     private async Task<int> CountBooksAsync(TestHarness h)
     {

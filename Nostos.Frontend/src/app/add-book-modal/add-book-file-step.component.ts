@@ -40,6 +40,8 @@ import type { AddBookIntentKind } from './book-form';
 export class AddBookFileStepComponent {
   readonly awaitingLocalFile = input(false);
   readonly isEditMode = input(false);
+  /** The sheet adds one known book, so adding a batch of files is not offered. */
+  readonly singleBook = input(false);
   readonly flowIntent = input.required<AddBookIntentKind>();
   readonly seededFromSource = input(false);
   readonly seededSourceName = input('the source');

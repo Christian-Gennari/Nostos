@@ -218,7 +218,12 @@ public record CreateBookDto(
     bool FileAttached = false,
     // APPENDED (#1926). The Open Library work record's first_publish_date,
     // when a lookup found one; null when the work record is missing or has none.
-    string? FirstPublished = null
+    string? FirstPublished = null,
+    // The person is adding another edition of this book from its page. The new
+    // row joins that book's work whatever its title says, and an edition of the
+    // same type never stands in for it. An ISBN or ASIN the library already has
+    // still resolves to that book, which then joins the work.
+    Guid? EditionOfBookId = null
 );
 
 public record UpdateBookDto(

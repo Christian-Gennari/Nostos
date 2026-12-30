@@ -252,6 +252,8 @@ export interface CreateBookDto {
    * file becomes another edition of the same work.
    */
   fileAttached?: boolean;
+  /** Adds the book as another edition of this one, whatever its title says. */
+  editionOfBookId?: string;
 
   // Initial Metadata
   rating?: number;

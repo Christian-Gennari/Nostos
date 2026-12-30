@@ -51,7 +51,8 @@ Create a new book.
   "subtitle": "string?",
   "isbn": "string?",
   "publisher": "string?",
-  "collectionIds": ["guid", "..."]
+  "collectionIds": ["guid", "..."],
+  "editionOfBookId": "guid?"
   // ... all metadata fields
 }
 ```
@@ -61,6 +62,10 @@ Create a new book.
 normalized-identity match was found (`outcome: matched`). Legacy permissive
 mode: ambiguity creates rather than asking — the strict confirmation flow is
 used only by Ask Nostos.
+
+`editionOfBookId` adds the book as another edition of that book: both share one
+work. An exact ISBN match is joined to it instead of being created twice. An
+unknown id gives `404 book_not_found`.
 
 ### `PUT /api/books/{id}`
 

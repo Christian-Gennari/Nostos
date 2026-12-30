@@ -142,11 +142,40 @@ public sealed class LibraryService : ILibraryService, ILibraryChangesetService
     // Book commands (exact-once)
     // ------------------------------------------------------------------
 
-    public Task<LibraryCommandResultDto> CreateOrMatchBookAsync(
+    public async Task<LibraryCommandResultDto> CreateOrMatchBookAsync(
         LibraryCreateBookRequest request,
         bool strictConfirmation,
-        CancellationToken ct = default) =>
-        _books.CreateOrMatchAsync(request, strictConfirmation, ct);
+        CancellationToken ct = default)
+    {
+        var result = await _books.CreateOrMatchAsync(request, strictConfirmation, ct);
+
+        // "Add an edition" that names a book the library already has by ISBN or
+        // ASIN: that book is the edition, so it joins the work. Linking is a
+        // no-op when it is already there.
+        if (request.EditionOfBookId is { } editionOfId
+            && result.Data is LibraryCreateOrMatchResultDto { Outcome: "matched", BookId: { } matchedId }
+            && matchedId != editionOfId)
+        {
+            var linked = await _works.LinkAsync(
+                new LibraryLinkWorkRequest(
+                    request.ClientId,
+                    $"{request.IdempotencyKey}-link",
+                    matchedId,
+                    editionOfId),
+                ct);
+            if (linked.Data is LibraryErrorDto)
+                return linked;
+            var book = await _reads.GetBookAsync(matchedId, ct);
+            if (book.Data is BookDto dto)
+                return result with
+                {
+                    Data = new LibraryCreateOrMatchResultDto("matched", matchedId, dto),
+                    StateVersion = linked.StateVersion,
+                };
+        }
+
+        return result;
+    }
 
     public Task<LibraryCommandResultDto> UpdateBookAsync(
         LibraryUpdateBookRequest request,

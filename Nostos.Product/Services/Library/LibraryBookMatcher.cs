@@ -145,7 +145,36 @@ internal static class LibraryBookMatcher
             return new LibraryMatchDecision(LibraryMatchKind.Failure,
                 Reply: "Only audiobooks use ASIN.", ErrorCode: "invalid_book_identity");
 
-        // 3. Title/author resolution. forceCreate bypasses ambiguity; exact
+        // 3. "Add an edition" of a named book: the person has said which book this
+        //    is, so title and author decide nothing. Only an edition of the same
+        //    type that still waits for its file takes the file that is on its way.
+        if (request.EditionOfBookId is { } editionOfId)
+        {
+            var workId = await db.Books.AsNoTracking()
+                .Where(b => b.Id == editionOfId)
+                .Select(b => (Guid?)b.WorkId)
+                .SingleOrDefaultAsync(ct);
+            if (workId is null)
+                return new LibraryMatchDecision(LibraryMatchKind.Failure,
+                    Reply: LibraryReplyFormatter.BookNotFound, ErrorCode: "book_not_found");
+
+            if (request.FileUploadExpected || request.FileAttached)
+            {
+                var siblings = await db.Books.AsNoTracking()
+                    .Where(b => b.WorkId == workId)
+                    .OrderBy(b => b.CreatedAt)
+                    .Select(BookReadShapes.WithoutLocations)
+                    .ToListAsync(ct);
+                var awaitingFile = siblings.FirstOrDefault(b =>
+                    IsOfType(b, identity.Type) && IsAwaitingFile(b));
+                if (awaitingFile is not null)
+                    return new LibraryMatchDecision(LibraryMatchKind.Matched, Matched: awaitingFile);
+            }
+
+            return new LibraryMatchDecision(LibraryMatchKind.Create, TargetWorkId: workId);
+        }
+
+        // 4. Title/author resolution. forceCreate bypasses ambiguity; exact
         //    identifier matches above always win over forceCreate. Exact
         //    matching requires BOTH title and author: title-only requests
         //    yield candidates below, never an automatic match.
@@ -166,10 +195,7 @@ internal static class LibraryBookMatcher
             {
                 targetWorkId = exact[0].WorkId;
 
-                var sameTypeEdition = exact.FirstOrDefault(b =>
-                    (identity.Type == "audiobook" && b is AudioBookModel) ||
-                    (identity.Type == "ebook" && b is EBookModel) ||
-                    (identity.Type == "physical" && b is PhysicalBookModel));
+                var sameTypeEdition = exact.FirstOrDefault(b => IsOfType(b, identity.Type));
 
                 if (sameTypeEdition != null)
                 {
@@ -181,9 +207,7 @@ internal static class LibraryBookMatcher
                         // add being resumed). An edition that already has its
                         // own file keeps it: the new file becomes another
                         // edition of the same work, never a replacement.
-                        var awaitingFile = sameTypeCandidates.FirstOrDefault(b =>
-                            !b.FileDetails.HasFile &&
-                            b.Status is not (BookStatus.Downloading or BookStatus.Transcoding));
+                        var awaitingFile = sameTypeCandidates.FirstOrDefault(IsAwaitingFile);
                         if (awaitingFile != null)
                             return new LibraryMatchDecision(LibraryMatchKind.Matched, Matched: awaitingFile);
                     }
@@ -230,7 +254,7 @@ internal static class LibraryBookMatcher
             }
         }
 
-        // 4. No safe match: create (requires valid identifier, title+author,
+        // 5. No safe match: create (requires valid identifier, title+author,
         //    or explicit forceCreate; a bare title in strict mode needs more
         //    information).
         if (strictConfirmation
@@ -245,4 +269,16 @@ internal static class LibraryBookMatcher
 
         return new LibraryMatchDecision(LibraryMatchKind.Create, TargetWorkId: targetWorkId);
     }
+
+    private static bool IsOfType(BookModel book, string type) => type switch
+    {
+        "audiobook" => book is AudioBookModel,
+        "ebook" => book is EBookModel,
+        "physical" => book is PhysicalBookModel,
+        _ => false,
+    };
+
+    private static bool IsAwaitingFile(BookModel book) =>
+        !book.FileDetails.HasFile &&
+        book.Status is not (BookStatus.Downloading or BookStatus.Transcoding);
 }

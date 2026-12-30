@@ -329,6 +329,8 @@ export class BookDetail implements OnInit, OnDestroy {
   });
   readonly hiddenNoteCount = computed(() => this.filteredNotes().length - this.visibleNotes().length);
   showMetadataModal = signal(false);
+  /** The Add book sheet, open to add another edition of this book. */
+  readonly showAddEdition = signal(false);
   showDeleteConfirm = signal(false);
   pendingStatus = signal<'notstarted' | 'reading' | 'finished' | null>(null);
   deleting = signal(false);
@@ -1460,6 +1462,16 @@ export class BookDetail implements OnInit, OnDestroy {
   }
   closeMetadataModal() {
     this.showMetadataModal.set(false);
+  }
+
+  openAddEdition(): void {
+    if (this.store.book()) this.showAddEdition.set(true);
+  }
+
+  /** The book stays on screen; its switcher and cover stack pick up the new edition. */
+  onEditionAdded(): void {
+    const id = this.store.book()?.id;
+    if (id) this.store.refreshInBackground(id);
   }
 
   onBookUpdated(updatedBook: Book): void {

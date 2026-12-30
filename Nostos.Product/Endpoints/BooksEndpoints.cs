@@ -125,7 +125,8 @@ public static class BooksEndpoints
                     Rating: dto.Rating, IsFavorite: dto.IsFavorite,
                     PersonalReview: dto.PersonalReview, FinishedAt: dto.FinishedAt,
                     FileUploadExpected: dto.FileUploadExpected,
-                    FileAttached: dto.FileAttached);
+                    FileAttached: dto.FileAttached,
+                    EditionOfBookId: dto.EditionOfBookId);
 
                 var result = await library.CreateOrMatchBookAsync(request, strictConfirmation: false, ct);
                 if (LibraryHttpMapper.MapError(result) is { } error)
