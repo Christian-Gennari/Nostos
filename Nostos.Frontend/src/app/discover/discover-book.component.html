@@ -1,0 +1,169 @@
+<div class="page">
+  <a appButton variant="ghost" size="sm" class="back-link" routerLink="/library/discover">
+    <nostos-icon name="arrow-left" [size]="14" />
+    <span>Discover</span>
+  </a>
+
+  <header class="head">
+    <div class="head__cover">
+      <nostos-book-cover
+        size="fill"
+        loading="eager"
+        [src]="pick()?.coverUrl"
+        [bookTitle]="title()"
+        [bookAuthor]="author()"
+        decorative
+      />
+    </div>
+    <div class="head__body">
+      <h1 class="head__title">{{ title() }}</h1>
+      <p class="head__author">{{ author() }}</p>
+      @if (facts()) {
+        <p class="quiet">{{ facts() }}</p>
+      }
+      @if (pick()?.why; as why) {
+        <p class="head__why">{{ why }}</p>
+      }
+    </div>
+    <div class="head__actions">
+      @if (pick()?.ownedBookId; as bookId) {
+        <a appButton variant="primary" [routerLink]="['/library', bookId]">Open in Library</a>
+      } @else {
+        @if (saved()) {
+          <a appButton variant="secondary" routerLink="/library/to-read">
+            <nostos-icon name="check" [size]="13" aria-hidden="true" />
+            <span>In {{ toReadLabel }}</span>
+          </a>
+        } @else {
+          <button appButton variant="primary" type="button" [disabled]="busy()" (click)="save()">
+            Add to {{ toReadLabel }}
+          </button>
+        }
+        <button
+          appButton
+          variant="secondary"
+          type="button"
+          [busy]="finding()"
+          [disabled]="finding()"
+          (click)="find()"
+        >
+          Find a copy
+        </button>
+        <button
+          appButton
+          variant="ghost"
+          type="button"
+          [disabled]="busy() || !pick()"
+          (click)="notForMe()"
+        >
+          Not for me
+        </button>
+      }
+    </div>
+    <div class="head__status" role="status">
+      @if (noFreeCopy()) {
+        <p class="quiet">No free copy was found. The book is probably still under copyright.</p>
+        <button appButton variant="link" type="button" (click)="addYourself()">
+          Add your own copy
+        </button>
+      }
+    </div>
+  </header>
+
+  @if (loadFailed()) {
+    <nostos-empty-state
+      error
+      message="Could not load this book."
+      detail="Check your connection and try again."
+      (retry)="reload()"
+    />
+  } @else if (loading()) {
+    <nostos-loading-indicator class="loading" label="Looking in your books and notes…" />
+  } @else if (details(); as details) {
+    @if (details.notes.length > 0) {
+      <section aria-labelledby="book-wrote">
+        <h2 id="book-wrote">What you wrote</h2>
+        @for (note of details.notes; track note.noteId) {
+          <figure class="said">
+            <blockquote appQuote>{{ note.text }}</blockquote>
+            <figcaption>
+              <a [routerLink]="['/brain/notes', note.noteId]">
+                {{ note.kind === 'note' ? 'Your note' : 'Your highlight' }} in {{ note.bookTitle }}
+              </a>
+            </figcaption>
+          </figure>
+        }
+      </section>
+    }
+
+    @if (said().length > 0 || cited().length > 0) {
+      <section aria-labelledby="book-said">
+        <h2 id="book-said">What your books say about it</h2>
+        @for (passage of said(); track passage.readerPath) {
+          <figure class="said">
+            <blockquote appQuote>{{ passage.text }}</blockquote>
+            <figcaption>
+              <a [routerLink]="link(passage.readerPath)">
+                {{ source(passage) }}
+              </a>
+            </figcaption>
+          </figure>
+        }
+        @if (cited().length > 0) {
+          <p class="cited">
+            {{ said().length > 0 ? 'Also cited in' : 'Cited in' }}
+            @for (passage of cited(); track passage.readerPath; let last = $last) {
+              <a [routerLink]="link(passage.readerPath)"
+                >{{ passage.bookTitle }}{{ pageOf(passage) }}</a
+              >{{ last ? '.' : ' · ' }}
+            }
+          </p>
+        }
+      </section>
+    }
+
+    <section aria-labelledby="book-about">
+      <h2 id="book-about">About the book</h2>
+      @for (paragraph of paragraphs(); track $index) {
+        <p class="prose">{{ paragraph }}</p>
+      } @empty {
+        <p class="quiet">No description is available for this book.</p>
+      }
+      @if (details.descriptionUrl; as url) {
+        <p class="quiet">
+          <a [href]="url" target="_blank" rel="noopener noreferrer">{{
+            details.descriptionSource
+          }}</a>
+        </p>
+      } @else if (details.catalogUrl; as url) {
+        <p class="quiet">
+          <a [href]="url" target="_blank" rel="noopener noreferrer">See it on Open Library</a>
+        </p>
+      }
+    </section>
+
+    @if (details.sameAuthor.length > 0) {
+      <section aria-labelledby="book-author">
+        <h2 id="book-author">You have by {{ author() }}</h2>
+        <ul class="owned">
+          @for (book of details.sameAuthor; track book.bookId) {
+            <li>
+              <a [routerLink]="['/library', book.bookId]">{{ book.title }}</a>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+  }
+</div>
+
+@defer (when findRequested()) {
+  <app-add-book-modal
+    [isOpen]="findOpen()"
+    [collections]="collections()"
+    [sourceFirst]="!noFreeCopy()"
+    [prefill]="prefill()"
+    (closeModal)="findOpen.set(false)"
+    (bookCreated)="onAdded($event)"
+  />
+}

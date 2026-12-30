@@ -843,6 +843,45 @@ collection still has child collections.
 
 ---
 
+## Discover — `/api/discover`
+
+Books the reader does not have, that their own books, notes and authors lead to.
+Nostos reads the publication notes in the indexed text of the reader's books; no
+AI model is asked. Descriptions, covers and page counts come from Wikipedia and
+Open Library, which receive only the title and author of a suggested book.
+
+### `GET /api/discover?seed=`
+
+One page of suggestions (`DiscoverResponseDto`); another `seed` gives other books.
+`sections` are ordered from the strongest reason to the weakest. A first visit
+reads the library within a time limit, so ask again while
+`progress.booksRead < progress.booksTotal` or `progress.detailsPending`.
+
+### `GET /api/discover/book?title=&author=`
+
+One suggested book (`DiscoverBookDto`): the reader's notes that name it, the
+passages in their books that name it, a description, and other books they have by
+its author. `400` without both parameters.
+
+### `GET /api/discover/copies?title=&author=`
+
+Free editions of exactly this book in the enabled content providers.
+
+### `GET /api/discover/cover?title=&author=`
+
+The cover, or `404` when no catalogue has one.
+
+### `PUT /api/discover/preferences`
+
+Collections whose books are not followed (`excludedCollectionIds`).
+
+### `POST /api/discover/dismiss`, `/restore`, `/reset`
+
+`dismiss` and `restore` take `{ "key": "book:…" }` and answer `204`; `reset`
+clears the preferences and brings every dismissed book back.
+
+---
+
 ## Reading List — `/api/reading-list`
 
 Books the user wants to read, whether or not they own them yet, implemented by

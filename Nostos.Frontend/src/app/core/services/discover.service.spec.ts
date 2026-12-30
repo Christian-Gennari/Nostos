@@ -2,31 +2,35 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
-import { DiscoverPreferences, DiscoverResponse } from '../dtos/discover.dtos';
+import { DiscoverPick, DiscoverResponse } from '../dtos/discover.dtos';
 import { DiscoverService } from './discover.service';
 
-const PREFS: DiscoverPreferences = {
-  useLibrary: true,
-  useNotes: true,
-  includeShelves: true,
-  instantOnly: false,
-  includeAudio: true,
-  excludedCollectionIds: [],
-  dismissedCount: 0,
-};
+const pick = (title: string): DiscoverPick => ({
+  key: `book:author|${title}`,
+  title,
+  author: 'An Author',
+  isbn: null,
+  publishedDate: null,
+  lengthLabel: null,
+  why: 'Cited in two of your books',
+  recommendedBy: 'Your books',
+  coverUrl: null,
+  readingListEntryId: null,
+  readingListTier: null,
+  ownedBookId: null,
+});
 
-function response(): DiscoverResponse {
-  return {
-    preferences: PREFS,
-    mood: 'short',
-    libraryBookCount: 4,
-    usingLibrarySignals: true,
-    spotlight: null,
-    table: [],
-    waitingOnShelves: [],
-    collections: [],
-  };
-}
+const response = (): DiscoverResponse => ({
+  preferences: { excludedCollectionIds: [], dismissedCount: 0 },
+  libraryBookCount: 4,
+  spotlight: pick('Lead'),
+  sections: [
+    { id: 'cited', title: 'Your books keep citing these', picks: [pick('One'), pick('Two')] },
+    { id: 'notes', title: 'You wrote about these', picks: [pick('Alone')] },
+  ],
+  collections: [],
+  progress: { booksRead: 4, booksTotal: 4, detailsPending: false },
+});
 
 describe('DiscoverService', () => {
   let service: DiscoverService;
@@ -42,58 +46,54 @@ describe('DiscoverService', () => {
 
   afterEach(() => http.verify());
 
-  it('loads picks for a mood and seed', () => {
-    let received: DiscoverResponse | undefined;
-    service.get('short', 3).subscribe((value) => (received = value));
-
-    const request = http.expectOne(
-      (candidate) =>
-        candidate.url === '/api/discover' &&
-        candidate.params.get('mood') === 'short' &&
-        candidate.params.get('seed') === '3',
-    );
-    expect(request.request.method).toBe('GET');
-    const body = response();
-    request.flush(body);
-    expect(received).toEqual(body);
+  it('asks for one page of suggestions by seed', () => {
+    service.get(3).subscribe();
+    const request = http.expectOne((r) => r.url === '/api/discover');
+    expect(request.request.params.get('seed')).toBe('3');
+    request.flush(response());
   });
 
-  it('saves a preference patch', () => {
-    let received: DiscoverPreferences | undefined;
-    service.updatePreferences({ instantOnly: true, excludedCollectionIds: ['c1'] }).subscribe(
-      (value) => (received = value),
-    );
-
-    const request = http.expectOne('/api/discover/preferences');
-    expect(request.request.method).toBe('PUT');
-    expect(request.request.body).toEqual({
-      instantOnly: true,
-      excludedCollectionIds: ['c1'],
-    });
-    const updated = { ...PREFS, instantOnly: true, excludedCollectionIds: ['c1'] };
-    request.flush(updated);
-    expect(received).toEqual(updated);
+  it('addresses a book by its title and author', () => {
+    service.book('Either/Or', 'Søren Kierkegaard').subscribe();
+    const request = http.expectOne((r) => r.url === '/api/discover/book');
+    expect(request.request.params.get('title')).toBe('Either/Or');
+    expect(request.request.params.get('author')).toBe('Søren Kierkegaard');
+    request.flush({});
   });
 
-  it('dismisses one pick by key', () => {
-    let completed = false;
-    service.dismiss('pick-7').subscribe({ complete: () => (completed = true) });
+  it('knows a book from the list the reader came from', () => {
+    expect(service.known('One', 'An Author')).toBeNull();
+    service.visit = { seed: 0, response: response(), scrollTop: 0 };
+    expect(service.known('One', 'An Author')?.key).toBe('book:author|One');
+    expect(service.known('Lead', 'An Author')?.key).toBe('book:author|Lead');
+    expect(service.known('One', 'Someone Else')).toBeNull();
+  });
 
+  it('takes a dismissed book, and a section it empties, out of the kept page', () => {
+    service.visit = { seed: 0, response: response(), scrollTop: 0 };
+    service.dismiss('book:author|Alone').subscribe();
     const request = http.expectOne('/api/discover/dismiss');
-    expect(request.request.method).toBe('POST');
-    expect(request.request.body).toEqual({ key: 'pick-7' });
+    expect(request.request.body).toEqual({ key: 'book:author|Alone' });
     request.flush(null);
-    expect(completed).toBe(true);
+
+    expect(service.visit?.response.sections.map((section) => section.id)).toEqual(['cited']);
+    expect(service.visit?.response.preferences.dismissedCount).toBe(1);
   });
 
-  it('resets preferences with an empty body', () => {
-    let received: DiscoverPreferences | undefined;
-    service.reset().subscribe((value) => (received = value));
+  it('forgets the kept page when a book is brought back', () => {
+    service.visit = { seed: 0, response: response(), scrollTop: 0 };
+    service.restore('book:author|One').subscribe();
+    http.expectOne('/api/discover/restore').flush(null);
+    expect(service.visit).toBeNull();
+  });
 
-    const request = http.expectOne('/api/discover/reset');
-    expect(request.request.method).toBe('POST');
-    expect(request.request.body).toEqual({});
-    request.flush(PREFS);
-    expect(received).toEqual(PREFS);
+  it('writes and resets preferences', () => {
+    service.updatePreferences({ excludedCollectionIds: ['a'] }).subscribe();
+    const put = http.expectOne('/api/discover/preferences');
+    expect(put.request.method).toBe('PUT');
+    expect(put.request.body).toEqual({ excludedCollectionIds: ['a'] });
+    put.flush({});
+    service.reset().subscribe();
+    http.expectOne('/api/discover/reset').flush({});
   });
 });
