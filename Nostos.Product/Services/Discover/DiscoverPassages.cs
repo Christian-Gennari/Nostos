@@ -74,7 +74,18 @@ internal static class DiscoverPassages
         // A bibliography line opens with the name turned round: "MacIntyre, A. (1985)."
         || Regex.IsMatch(sentence, @"^\W*\p{Lu}[\p{L}'’-]+, (?:\p{Lu}\.[ -]?)+", RegexOptions.CultureInvariant, Timeout)
         || Regex.Count(sentence, @"\b(?:1[5-9]|20)\d\d\b", RegexOptions.None, Timeout) > 2
-        || sentence.Length < 60;
+        || sentence.Length < 60
+        || IsList(sentence);
+
+    /// <summary>
+    /// A table of contents or a publisher's list of titles: nearly every longer
+    /// word is a name or part of a title, which no sentence of prose is.
+    /// </summary>
+    private static bool IsList(string sentence)
+    {
+        var words = Regex.Matches(sentence, @"\p{L}{4,}", RegexOptions.CultureInvariant, Timeout);
+        return words.Count >= 10 && words.Count(word => char.IsUpper(word.Value[0])) > words.Count * 0.8;
+    }
 
     private static int SentenceStart(string text, int at)
     {

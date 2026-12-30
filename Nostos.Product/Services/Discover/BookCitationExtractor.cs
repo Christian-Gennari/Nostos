@@ -23,7 +23,7 @@ public sealed record CitedBook(string Key, string Author, string Title, string? 
 public static partial class BookCitationExtractor
 {
     /// <summary>Raised when the patterns change, so cached results are read again.</summary>
-    public const int Version = 1;
+    public const int Version = 2;
 
     private const int MaxLead = 260;
     private const int TimeoutMs = 250;
@@ -105,6 +105,9 @@ public static partial class BookCitationExtractor
 
     [GeneratedRegex(@"’(?!\p{L})", RegexOptions.CultureInvariant, TimeoutMs)]
     private static partial Regex ClosingQuote();
+
+    [GeneratedRegex(@"^.*\b(?:See|Cf|Compare|Contrast|Quoted)\b\.? (?=\S+ \S)", RegexOptions.CultureInvariant, TimeoutMs)]
+    private static partial Regex RunIn();
 
     [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant, TimeoutMs)]
     private static partial Regex Whitespace();
@@ -350,7 +353,8 @@ public static partial class BookCitationExtractor
             return last.Length < 2 || first.Length == 0 ? null : $"{first} {last}";
         }
 
-        name = StripLeadWords(name);
+        // "… and Antichrist See Walter Kaufmann": the end of the sentence before runs into the name.
+        name = StripLeadWords(RunIn().Replace(name, string.Empty));
         // "Philosophy of Religion and R. M. Adams" is a heading run into a name.
         return name.Contains(' ', StringComparison.Ordinal)
             && !(name.Contains(" of ", StringComparison.Ordinal) && name.Contains(" and ", StringComparison.Ordinal)) ? name : null;
