@@ -34,10 +34,15 @@
   display: none;
 }
 
+/* The time of day, kept quiet so the current book is the title of the page. */
 .home__title {
   min-width: 0;
-  font-family: var(--font-reading);
-  letter-spacing: -0.015em;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  font-weight: var(--fw-medium);
+  line-height: 1.4;
 }
 
 .home__links {
@@ -435,7 +440,7 @@
     display: grid;
     grid-template-columns: auto 1fr auto;
     align-items: center;
-    row-gap: 1rem;
+    row-gap: 0.5rem;
     column-gap: 0.75rem;
     min-height: 0;
   }
@@ -476,8 +481,6 @@
   .home__title {
     grid-column: 1 / -1;
     grid-row: 2;
-    font-size: 1.65rem;
-    line-height: 1.18;
   }
 
   .home-current {
