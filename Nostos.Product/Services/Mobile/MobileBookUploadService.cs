@@ -54,7 +54,7 @@ public sealed class MobileBookUploadService(
 {
     private const string MetaFileName = "meta.json";
     private const string DataFileName = "data";
-    private const string ResultFileName = "complete.json";
+    private const string ResultsDirectoryName = "mobile-upload-results";
     private static readonly TimeSpan ResultLifetime = TimeSpan.FromDays(2);
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> Locks = new();
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -103,12 +103,14 @@ public sealed class MobileBookUploadService(
         Guid uploadId,
         CancellationToken ct)
     {
+        if (ReadResult(ownerKey, bookId, uploadId) is { } finished)
+            return new MobileUploadSession(
+                uploadId, bookId, finished.FileName, finished.Bytes, finished.Bytes, finished.Sha256);
+
         var (meta, dataPath) = ReadSession(ownerKey, uploadId);
         if (meta.BookId != bookId)
             throw NotFound();
-        var offset = ReadResult(ownerKey, uploadId) is not null
-            ? meta.TotalBytes
-            : File.Exists(dataPath) ? new FileInfo(dataPath).Length : 0;
+        var offset = File.Exists(dataPath) ? new FileInfo(dataPath).Length : 0;
         await Task.CompletedTask;
         return new MobileUploadSession(uploadId, bookId, meta.FileName, meta.TotalBytes, offset, meta.Sha256);
     }
@@ -209,11 +211,11 @@ public sealed class MobileBookUploadService(
         await gate.WaitAsync(ct);
         try
         {
+            if (ReadResult(ownerKey, bookId, uploadId) is { } finished)
+                return finished;
             var (meta, dataPath) = ReadSession(ownerKey, uploadId);
             if (meta.BookId != bookId)
                 throw NotFound();
-            if (ReadResult(ownerKey, uploadId) is { } finished)
-                return finished;
 
             var length = File.Exists(dataPath) ? new FileInfo(dataPath).Length : 0;
             if (length != meta.TotalBytes)
@@ -254,7 +256,8 @@ public sealed class MobileBookUploadService(
             }
 
             var response = await CommitAsync(ownerKey, bookId, uploadId, meta, dataPath, sha, work);
-            await KeepResultAsync(ownerKey, uploadId, dataPath, response);
+            await KeepResultAsync(ownerKey, uploadId, response);
+            DeleteSession(ownerKey, uploadId);
             return response;
         }
         finally
@@ -469,54 +472,62 @@ public sealed class MobileBookUploadService(
         return (meta, Path.Combine(dir, DataFileName));
     }
 
-    private MobileUploadCompleteResponse? ReadResult(string ownerKey, Guid uploadId)
+    private MobileUploadCompleteResponse? ReadResult(string ownerKey, Guid bookId, Guid uploadId)
     {
-        var path = Path.Combine(SessionDirectory(ownerKey, uploadId), ResultFileName);
+        var path = ResultPath(ownerKey, uploadId);
         if (!File.Exists(path))
             return null;
         try
         {
-            return JsonSerializer.Deserialize<MobileUploadCompleteResponse>(
+            var result = JsonSerializer.Deserialize<MobileUploadCompleteResponse>(
                 File.ReadAllText(path),
                 JsonOptions);
+            return Guid.TryParse(result?.BookId, out var id) && id == bookId ? result : null;
         }
-        catch (JsonException)
+        catch (Exception exception) when (exception is JsonException or IOException)
         {
             return null;
         }
     }
 
     /// <summary>
-    /// Leaves the small answer in place of the staged bytes, and clears the
-    /// answers this owner no longer needs.
+    /// Keeps the small answer outside the session folders: a host may count
+    /// those as open uploads, and a finished one must free its place. Clears
+    /// answers nobody needs any more. The file is already published here, so a
+    /// failure to write the answer must not fail the upload.
     /// </summary>
     private async Task KeepResultAsync(
         string ownerKey,
         Guid uploadId,
-        string dataPath,
         MobileUploadCompleteResponse response)
     {
-        var dir = SessionDirectory(ownerKey, uploadId);
-        var path = Path.Combine(dir, ResultFileName);
-        var temp = path + ".tmp";
-        await File.WriteAllTextAsync(temp, JsonSerializer.Serialize(response, JsonOptions));
-        File.Move(temp, path, overwrite: true);
         try
         {
-            File.Delete(dataPath);
-        }
-        catch (IOException)
-        {
-        }
+            var path = ResultPath(ownerKey, uploadId);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var temp = path + ".tmp";
+            await File.WriteAllTextAsync(temp, JsonSerializer.Serialize(response, JsonOptions));
+            File.Move(temp, path, overwrite: true);
 
-        var keepUntil = DateTime.UtcNow - ResultLifetime;
-        foreach (var other in Directory.EnumerateDirectories(Path.GetDirectoryName(dir)!))
+            var keepUntil = DateTime.UtcNow - ResultLifetime;
+            foreach (var old in Directory.EnumerateFiles(
+                Path.Combine(scratch.Root, ResultsDirectoryName), "*", SearchOption.AllDirectories))
+            {
+                if (File.GetLastWriteTimeUtc(old) < keepUntil)
+                    File.Delete(old);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            var result = Path.Combine(other, ResultFileName);
-            if (File.Exists(result) && File.GetLastWriteTimeUtc(result) < keepUntil)
-                DeleteDirectory(other);
         }
     }
+
+    private string ResultPath(string ownerKey, Guid uploadId) =>
+        Path.Combine(
+            scratch.Root,
+            ResultsDirectoryName,
+            OwnerToken(ownerKey),
+            uploadId.ToString("N") + ".json");
 
     private void DeleteSession(string ownerKey, Guid uploadId) =>
         DeleteDirectory(SessionDirectory(ownerKey, uploadId));

@@ -13,6 +13,7 @@ using Nostos.Backend.Services;
 using Nostos.Backend.Services.Carrel;
 using Nostos.Backend.Services.Notes;
 using Nostos.Backend.Tests.Support;
+using Nostos.Product.Storage;
 using Nostos.Shared.Dtos;
 using Xunit;
 
@@ -616,6 +617,12 @@ public sealed class MobileAudiobookCaptureEndpointTests : IClassFixture<LibraryE
             $"/mobile/v1/books/{book}/file/uploads/{uploadId}");
         finishedStatus.GetProperty("complete").GetBoolean().Should().BeTrue();
         finishedStatus.GetProperty("offset").GetInt64().Should().Be(epub.Length);
+        // A host may count session folders as open uploads, so a finished one goes.
+        Directory.EnumerateDirectories(
+                Path.Combine(_factory.Services.GetRequiredService<IProductScratchStorage>().Root, "mobile-uploads"),
+                Guid.Parse(uploadId).ToString("N"),
+                SearchOption.AllDirectories)
+            .Should().BeEmpty("a finished upload frees its place");
 
         var revisionAfter = (await mobile.GetFromJsonAsync<JsonElement>("/mobile/v1/library/revision"))
             .GetProperty("revision").GetString();
