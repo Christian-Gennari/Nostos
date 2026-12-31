@@ -8,10 +8,6 @@
   margin: 0;
 }
 
-.entry-assistant {
-  padding: 0 2px;
-}
-
 /* Turn activity */
 .pending-row {
   display: flex;
@@ -23,7 +19,7 @@
 
 .turn-activity {
   color: var(--color-text-muted);
-  font-size: 0.82rem;
+  font-size: 0.9375rem;
   line-height: 1.45;
 }
 

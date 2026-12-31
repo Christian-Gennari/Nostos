@@ -4,6 +4,8 @@
   [entry]="entry"
   class="entry"
   [class.entry-user]="entry.kind === 'user'"
+  [class.entry-user-long]="entry.kind === 'user' && entry.text.length > headingLimit"
+  [class.is-sheet]="sheet()"
   [class.entry-assistant]="entry.kind === 'assistant'"
   [class.entry-error]="entry.kind === 'error'"
   (evidenceSelected)="evidenceSelected.emit($event)"

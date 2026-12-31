@@ -1,7 +1,8 @@
 # Ask Nostos Empty State — Design Brief
 
 **Issue:** [#1589](https://github.com/Christian-Gennari/Nostos/issues/1589) (follows #1579, #1559; part of #1464)  
-**Status:** Decided — implementing **Direction A (Composer-led)**.
+**Status:** Decided — implementing **Direction A (Composer-led)**.  
+**Later change:** [#2075](https://github.com/Christian-Gennari/Nostos/issues/2075) kept this empty state and reworked the panel around it. The compact panel now stands on the dock at the dock's width, and the expanded view is a 760 px reading sheet. The widths named below are the ones of the time.
 
 ---
 

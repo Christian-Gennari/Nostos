@@ -15,10 +15,13 @@ import {
   output,
   signal,
 } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { Router } from '@angular/router';
 
+import { ToastService } from '../../core/services/toast.service';
 import { ButtonComponent } from '../button/button.component';
 import { NostosIconComponent } from '../icon/nostos-icon.component';
+import { IconButtonComponent } from '../icon-button/icon-button.component';
 import { NostosDatePipe } from '../pipes/nostos-date.pipe';
 import { AssistantAllowanceService } from './assistant-allowance.service';
 import { AssistantChangesetCardComponent } from './changeset-card/assistant-changeset-card.component';
@@ -45,10 +48,14 @@ import {
   citesSources as entryCitesSources,
   evidenceLabel,
   formatCitationNumbers,
-  sourceExcerpt,
-  sourceLabel,
+  sourceRow,
   type EntrySourceDisplay,
+  type EntrySourceItem,
+  type SourceRow,
 } from './assistant-sources';
+
+/** Source rows shown before "Show n more". */
+const SOURCES_AT_REST = 3;
 
 /** What each action the assistant performs reads as on its result chip (issue #1748). */
 const ACTION_LABELS: Record<string, string> = {
@@ -67,7 +74,9 @@ const ACTION_LABELS: Record<string, string> = {
   selector: '[appAssistantEntry]',
   standalone: true,
   imports: [
+    NgTemplateOutlet,
     ButtonComponent,
+    IconButtonComponent,
     NostosIconComponent,
     NostosDatePipe,
     AssistantMarkdownPipe,
@@ -82,6 +91,7 @@ export class AssistantEntryComponent {
   private readonly assistantService = inject(AssistantService);
   private readonly allowance = inject(AssistantAllowanceService);
   private readonly router = inject(Router, { optional: true });
+  private readonly toast = inject(ToastService);
 
   readonly entry = input.required<AssistantEntry>();
 
@@ -106,7 +116,25 @@ export class AssistantEntryComponent {
     return replyForChangeset(entry.text, changeset?.changeset ?? null);
   });
 
+  /** An answer is worth keeping; the sentence above a change card is not. */
+  readonly canCopy = computed(() => {
+    const entry = this.entry();
+    return entry.kind === 'assistant'
+      && !!this.replyText()
+      && !(entry.artifacts ?? []).some((artifact) => artifact.kind === 'changeset');
+  });
+
   readonly sourceView = computed(() => buildEntrySourceView(this.entry()));
+  /** A long answer's sources stay short until asked: the answer is the point. */
+  readonly showAllSources = signal(false);
+  readonly hiddenSources = computed(() => {
+    const total = this.sourceView().items.length;
+    return this.showAllSources() || total <= SOURCES_AT_REST + 1 ? 0 : total - SOURCES_AT_REST;
+  });
+  readonly visibleSources = computed(() => {
+    const items = this.sourceView().items;
+    return this.hiddenSources() ? items.slice(0, SOURCES_AT_REST) : items;
+  });
   readonly citesSources = computed(() => entryCitesSources(this.entry()));
   readonly previews = computed(() => citationPreviews(this.entry()));
 
@@ -170,6 +198,20 @@ export class AssistantEntryComponent {
     });
   }
 
+  /** The answer as text to keep elsewhere: its words, without the citation markers. */
+  copyReply(): void {
+    const text = this.replyText().replace(/[ \t]*\[\^\d+\]/g, '').trim();
+    const clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
+    if (!clipboard) {
+      this.toast.error('Copying is not available in this browser');
+      return;
+    }
+    clipboard.writeText(text).then(
+      () => this.toast.success('Answer copied'),
+      () => this.toast.error('Could not copy the answer'),
+    );
+  }
+
   /** A click on a citation marker opens its source, as the sources row does. */
   onReplyClick(event: MouseEvent): void {
     const link = (event.target as Element | null)?.closest?.('a.assistant-cite-link');
@@ -184,28 +226,19 @@ export class AssistantEntryComponent {
     return evidenceLabel(evidence);
   }
 
-  sourceExcerpt(excerpt: string | null | undefined): string {
-    return sourceExcerpt(excerpt);
+  sourceRow(item: EntrySourceItem): SourceRow {
+    return sourceRow(item);
   }
 
-  sourceLabel(source: AssistantSourceReferenceDto): string {
-    return sourceLabel(source);
+  canOpenItem(item: EntrySourceItem): boolean {
+    return item.kind === 'evidence'
+      ? canOpenEvidence(item.evidence, !!this.router)
+      : canOpenSource(item.source, !!this.router);
   }
 
-  canOpenEvidence(evidence: AssistantEvidenceReferenceDto): boolean {
-    return canOpenEvidence(evidence, !!this.router);
-  }
-
-  canOpenSource(source: AssistantSourceReferenceDto): boolean {
-    return canOpenSource(source, !!this.router);
-  }
-
-  openEvidence(evidence: AssistantEvidenceReferenceDto): void {
-    this.evidenceSelected.emit(evidence);
-  }
-
-  openSource(source: AssistantSourceReferenceDto): void {
-    this.sourceSelected.emit(source);
+  openItem(item: EntrySourceItem): void {
+    if (item.kind === 'evidence') this.evidenceSelected.emit(item.evidence);
+    else this.sourceSelected.emit(item.source);
   }
 
   showProposalArtifact(artifact: AssistantTurnArtifact): boolean {

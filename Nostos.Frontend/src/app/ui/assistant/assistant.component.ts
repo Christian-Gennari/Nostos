@@ -30,7 +30,6 @@ import { AssistantAllowanceService } from './assistant-allowance.service';
 import type { AssistantFailureAction } from './assistant-failure';
 import { canOpenEvidence } from './assistant-sources';
 import { readerSourceQueryParams, type ReaderSourceParams } from '../../core/reader-link';
-import { IconTileComponent } from '../icon-tile/icon-tile.component';
 import { ASSISTANT_LAUNCHER_ATTR, AssistantLauncherService } from './assistant-launcher.service';
 import { AssistantTranscriptComponent } from './assistant-transcript.component';
 import { AssistantComposerComponent } from './assistant-composer.component';
@@ -138,6 +137,11 @@ export function capabilityDoors(context: AssistantContext): CapabilityDoor[] {
  */
 const FOLLOW_THRESHOLD_PX = 32;
 
+/** The compact panel takes the dock's width inside this range. */
+const DOCK_PANEL_MIN_PX = 460;
+const DOCK_PANEL_MAX_PX = 640;
+const DOCK_PANEL_MARGIN_PX = 16;
+
 /** True when the OS asks for reduced motion; the transcript then jumps, never glides. */
 function prefersReducedMotion(): boolean {
   return (
@@ -170,7 +174,6 @@ function prefersReducedMotion(): boolean {
   selector: 'app-assistant',
   standalone: true,
   imports: [
-    IconTileComponent,
     NostosIconComponent,
     ButtonComponent,
     IconButtonComponent,
@@ -306,6 +309,13 @@ export class AssistantComponent {
   readonly viewportHeightCss = signal('100dvh');
   readonly viewportTopCss = signal('0px');
 
+  /**
+   * Where the compact panel stands over the dock: centred on it and as wide,
+   * within a readable range. Null until measured; the stylesheet then centres
+   * the panel on the window.
+   */
+  readonly dockPlacement = signal<{ left: string; width: string } | null>(null);
+
   readonly isOpen = computed(() => this.assistant.isOpen());
   /** True when the conversation has no turns or pending follow-up prompts yet. */
   readonly isEmpty = computed(
@@ -366,6 +376,23 @@ export class AssistantComponent {
         this.keepReviewCardsInView();
         this.followEnd();
       },
+    });
+
+    // The dock moves with the page it belongs to (a sidebar, the Studio's
+    // panes) and resizes with its contents, so an open panel follows it.
+    afterRenderEffect((onCleanup) => {
+      const dock = this.launcher.dockElement();
+      this.assistant.context().route;
+      if (!this.isOpen() || !dock) return;
+      const place = () => this.placeOverDock(dock);
+      place();
+      window.addEventListener('resize', place);
+      const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
+      observer?.observe(dock);
+      onCleanup(() => {
+        window.removeEventListener('resize', place);
+        observer?.disconnect();
+      });
     });
 
     // Feature surfaces (for example a selected reader passage) request an
@@ -538,6 +565,21 @@ export class AssistantComponent {
       this.transcript()?.host.nativeElement.focus({ preventScroll: true });
       this.followEnd();
     });
+  }
+
+  private placeOverDock(dock: HTMLElement): void {
+    const rect = dock.getBoundingClientRect();
+    if (rect.width === 0) return;
+    const room = document.documentElement.clientWidth - 2 * DOCK_PANEL_MARGIN_PX;
+    const width = Math.min(
+      room,
+      Math.max(DOCK_PANEL_MIN_PX, Math.min(DOCK_PANEL_MAX_PX, rect.width)),
+    );
+    const centred = rect.left + rect.width / 2 - width / 2;
+    const left = Math.max(DOCK_PANEL_MARGIN_PX, Math.min(centred, DOCK_PANEL_MARGIN_PX + room - width));
+    const next = { left: `${Math.round(left)}px`, width: `${Math.round(width)}px` };
+    const current = this.dockPlacement();
+    if (current?.left !== next.left || current.width !== next.width) this.dockPlacement.set(next);
   }
 
   /** One deferred pass that teardown clears, so it cannot run on a dead view. */

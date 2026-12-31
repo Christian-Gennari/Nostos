@@ -18,171 +18,101 @@
 <blockquote class="entry-text">{{ entry().text }}</blockquote>
 }
 
-@if (sourceView(); as view) {
-  @if (view.items.length) {
-  <div class="entry-sources" data-testid="assistant-entry-sources">
-    @for (display of view.items; track display.key) {
-      @if (display.kind === 'group') {
-      <div class="entry-source-group-wrap">
-        <button
-          appButton
-          variant="ghost"
-          size="sm"
-          type="button"
-          class="entry-source entry-source-group"
-          (click)="toggleSourceGroup(entry().id, display.bookId)"
-          [attr.aria-expanded]="isSourceGroupExpanded(entry().id, display.bookId)"
-          [attr.aria-controls]="sourceGroupId(entry().id, display.bookId)"
-          data-testid="assistant-source-group"
-        >
-          @if (citesSources()) {
-          <span class="entry-source-number">{{ sourceGroupNumbers(display) }}</span>
-          }
-          <nostos-icon name="book-open" [size]="12"></nostos-icon>
-          <span>{{ display.bookTitle }} · {{ display.items.length }} passages</span>
-        </button>
+@if (sourceView().items.length) {
+<div class="entry-sources" data-testid="assistant-entry-sources">
+  @for (display of visibleSources(); track display.key) {
+    @if (display.kind === 'group') {
+    <div class="entry-source-group-wrap">
+      <button
+        type="button"
+        class="entry-source entry-source-group"
+        (click)="toggleSourceGroup(entry().id, display.bookId)"
+        [attr.aria-expanded]="isSourceGroupExpanded(entry().id, display.bookId)"
+        [attr.aria-controls]="sourceGroupId(entry().id, display.bookId)"
+        data-testid="assistant-source-group"
+      >
+        @if (citesSources()) {
+        <span class="entry-source-number">{{ sourceGroupNumbers(display) }}</span>
+        }
+        <span class="entry-source-copy">
+          <span class="entry-source-head">
+            <span class="entry-source-title">{{ display.bookTitle }}</span>
+            <span class="entry-source-place"> · {{ display.items.length }} passages</span>
+          </span>
+        </span>
+        <nostos-icon name="caret-down" [size]="12" class="entry-source-caret"></nostos-icon>
+      </button>
 
-        @if (isSourceGroupExpanded(entry().id, display.bookId)) {
-        <div
-          class="entry-source-list"
-          [id]="sourceGroupId(entry().id, display.bookId)"
-          role="list"
-        >
-          @for (item of display.items; track item.key) {
-          <div class="entry-source-list-row" role="listitem">
-            @if (item.kind === 'evidence') {
-              @if (canOpenEvidence(item.evidence)) {
-              <button
-                appButton
-                variant="ghost"
-                size="sm"
-                type="button"
-                class="entry-source entry-source-item"
-                (click)="openEvidence(item.evidence)"
-                [attr.title]="item.evidence.excerpt"
-                data-testid="assistant-source-item"
-              >
-                @if (citesSources()) {
-                <span class="entry-source-number">{{ item.number }}</span>
-                }
-                <nostos-icon name="book-open" [size]="12"></nostos-icon>
-                <span class="entry-source-label">{{ evidenceLabel(item.evidence) }}</span>
-                @if (sourceExcerpt(item.evidence.excerpt); as excerpt) {
-                <span class="entry-source-excerpt">{{ excerpt }}</span>
-                }
-              </button>
-              } @else {
-              <span
-                class="entry-source-status"
-                [attr.title]="item.evidence.excerpt"
-                data-testid="assistant-source-item"
-              >
-                @if (citesSources()) {
-                <span class="entry-source-number">{{ item.number }}</span>
-                }
-                <span class="entry-source-label">Source · {{ evidenceLabel(item.evidence) }}</span>
-                @if (sourceExcerpt(item.evidence.excerpt); as excerpt) {
-                <span class="entry-source-excerpt">{{ excerpt }}</span>
-                }
-              </span>
-              }
-            } @else {
-              @if (canOpenSource(item.source)) {
-              <button
-                appButton
-                variant="ghost"
-                size="sm"
-                type="button"
-                class="entry-source entry-source-item"
-                (click)="openSource(item.source)"
-                [attr.title]="item.source.excerpt"
-                data-testid="assistant-source-item"
-              >
-                <nostos-icon name="book-open" [size]="12"></nostos-icon>
-                <span class="entry-source-label">{{ sourceLabel(item.source) }}</span>
-                @if (sourceExcerpt(item.source.excerpt); as excerpt) {
-                <span class="entry-source-excerpt">{{ excerpt }}</span>
-                }
-              </button>
-              } @else {
-              <span
-                class="entry-source-status"
-                [attr.title]="item.source.excerpt"
-                data-testid="assistant-source-item"
-              >
-                <span class="entry-source-label">Source · {{ sourceLabel(item.source) }}</span>
-                @if (sourceExcerpt(item.source.excerpt); as excerpt) {
-                <span class="entry-source-excerpt">{{ excerpt }}</span>
-                }
-              </span>
-              }
-            }
-          </div>
-          }
+      @if (isSourceGroupExpanded(entry().id, display.bookId)) {
+      <div
+        class="entry-source-list"
+        [id]="sourceGroupId(entry().id, display.bookId)"
+        role="list"
+      >
+        @for (item of display.items; track item.key) {
+        <div class="entry-source-list-row" role="listitem">
+          <ng-container [ngTemplateOutlet]="sourceItem" [ngTemplateOutletContext]="{ item, grouped: true }" />
         </div>
         }
       </div>
-      } @else {
-        @if (display.item.kind === 'evidence') {
-          @if (canOpenEvidence(display.item.evidence)) {
-          <button
-            appButton
-            variant="ghost"
-            size="sm"
-            type="button"
-            class="entry-source"
-            (click)="openEvidence(display.item.evidence)"
-            [attr.title]="display.item.evidence.excerpt"
-            data-testid="assistant-source-item"
-          >
-            @if (citesSources()) {
-            <span class="entry-source-number">{{ display.item.number }}</span>
-            }
-            <nostos-icon name="book-open" [size]="12"></nostos-icon>
-            <span>{{ evidenceLabel(display.item.evidence) }}</span>
-          </button>
-          } @else {
-          <span
-            class="entry-source-status"
-            [attr.title]="display.item.evidence.excerpt"
-            data-testid="assistant-source-item"
-          >
-            @if (citesSources()) {
-            <span class="entry-source-number">{{ display.item.number }}</span>
-            }
-            Source · {{ evidenceLabel(display.item.evidence) }}
-          </span>
-          }
-        } @else {
-          @if (canOpenSource(display.item.source)) {
-          <button
-            appButton
-            variant="ghost"
-            size="sm"
-            type="button"
-            class="entry-source"
-            (click)="openSource(display.item.source)"
-            [attr.title]="display.item.source.excerpt"
-            data-testid="assistant-source-item"
-          >
-            <nostos-icon name="book-open" [size]="12"></nostos-icon>
-            <span>{{ sourceLabel(display.item.source) }}</span>
-          </button>
-          } @else {
-          <span
-            class="entry-source-status"
-            [attr.title]="display.item.source.excerpt"
-            data-testid="assistant-source-item"
-          >
-            Source · {{ sourceLabel(display.item.source) }}
-          </span>
-          }
-        }
       }
+    </div>
+    } @else {
+    <ng-container [ngTemplateOutlet]="sourceItem" [ngTemplateOutletContext]="{ item: display.item, grouped: false }" />
     }
-  </div>
   }
+  @if (hiddenSources(); as hidden) {
+  <button
+    appButton
+    variant="link"
+    type="button"
+    class="entry-sources-more"
+    (click)="showAllSources.set(true)"
+    data-testid="assistant-sources-more"
+  >Show {{ hidden }} more</button>
+  }
+</div>
 }
+
+<!-- One source. A grouped passage does not repeat its book: the row above
+     names it, so its own words lead. -->
+<ng-template #sourceItem let-item="item" let-grouped="grouped">
+  @if (canOpenItem(item)) {
+  <button
+    type="button"
+    class="entry-source entry-source-item"
+    (click)="openItem(item)"
+    data-testid="assistant-source-item"
+  >
+    <ng-container [ngTemplateOutlet]="sourceBody" [ngTemplateOutletContext]="{ item, grouped }" />
+  </button>
+  } @else {
+  <span class="entry-source entry-source-status" data-testid="assistant-source-item">
+    <ng-container [ngTemplateOutlet]="sourceBody" [ngTemplateOutletContext]="{ item, grouped }" />
+  </span>
+  }
+</ng-template>
+
+<ng-template #sourceBody let-item="item" let-grouped="grouped">
+  @let row = sourceRow(item);
+  @if (citesSources() && item.kind === 'evidence') {
+  <span class="entry-source-number">{{ item.number }}</span>
+  }
+  <span class="entry-source-copy">
+    @if (!grouped || !row.excerpt) {
+    <span class="entry-source-head">
+      <span class="entry-source-title">{{ row.title }}</span>
+      @if (row.location) {<span class="entry-source-place"> · {{ row.location }}</span>}
+    </span>
+    }
+    @if (row.excerpt && row.excerpt !== row.title) {
+    <span class="entry-source-excerpt">{{ row.excerpt }}</span>
+    }
+    @if (grouped && row.excerpt && row.location) {
+    <span class="entry-source-place">{{ row.location }}</span>
+    }
+  </span>
+</ng-template>
 
 @if (entry().suggestions?.length) {
 <div class="assistant-suggestions" data-testid="assistant-suggestions">
@@ -298,4 +228,17 @@
   @if (entry().anchorLabel) { <span class="entry-anchor">{{ entry().anchorLabel }}</span> }
   @if (entry().meta) { <span class="entry-status">{{ entry().meta }}</span> }
 </footer>
+}
+@if (canCopy()) {
+<button
+  appIconButton
+  icon="copy"
+  [glyphSize]="16"
+  type="button"
+  class="entry-copy"
+  (click)="copyReply()"
+  aria-label="Copy answer"
+  title="Copy answer"
+  data-testid="assistant-copy-answer"
+></button>
 }

@@ -241,6 +241,12 @@ test.describe('a 20-step review at 390 px', () => {
     expect(labelOffset).toBeLessThan(40);
     expect(await distanceToEnd(page)).toBeGreaterThan(0);
 
+    // Only the transcript scrolls. A panel that can scroll itself loses its
+    // header above the screen (issue #2075).
+    expect(
+      await page.getByTestId('assistant-panel').evaluate((panel) => panel.scrollHeight - panel.clientHeight),
+    ).toBeLessThanOrEqual(1);
+
     await card.getByTestId('assistant-changeset-details-toggle').click();
     await expect(card.getByTestId('assistant-changeset-details')).toBeVisible();
     await expect.poll(() => withinTranscript(page, label)).toBe(true);
