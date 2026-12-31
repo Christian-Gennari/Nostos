@@ -125,6 +125,24 @@ localStorage.clear();
     expect(TestBed.inject(LibraryPreferencesService).assistantVoiceEnabled()).toBe(true);
   });
 
+  it('offers reading page photos with AI, off, once Ask Nostos is on', async () => {
+    const toggle = () =>
+      fixture.nativeElement.querySelector('[data-testid="page-photos-to-ai-toggle"]') as HTMLInputElement | null;
+    await configure({ available: true });
+    const preferences = TestBed.inject(LibraryPreferencesService);
+    preferences.setAssistantEnabled(false);
+    fixture.detectChanges();
+    expect(toggle()).toBeNull();
+
+    preferences.setAssistantEnabled(true);
+    fixture.detectChanges();
+    expect(toggle()!.checked).toBe(false);
+    toggle()!.checked = true;
+    toggle()!.dispatchEvent(new Event('change'));
+    expect(preferences.pagePhotosToAi()).toBe(true);
+    preferences.setPagePhotosToAi(false);
+  });
+
   it('shows the included allowance only when the host meters managed usage', async () => {
     await configure({ managedUsageAvailable: false });
     expect(fixture.nativeElement.querySelector('[data-testid="managed-ai-usage-card"]')).toBeNull();

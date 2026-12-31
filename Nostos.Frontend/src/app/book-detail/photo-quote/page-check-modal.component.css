@@ -1,0 +1,24 @@
+.page-check-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  color: var(--color-text-main);
+}
+
+.page-check-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  padding: 0.9rem 1.25rem 1rem;
+}
+
+.page-check-photo {
+  max-height: 45dvh;
+  overflow: auto;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+}
+
+.page-check-photo img {
+  display: block;
+  width: 100%;
+}

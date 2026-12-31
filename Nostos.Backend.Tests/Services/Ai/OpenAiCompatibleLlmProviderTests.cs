@@ -25,6 +25,21 @@ public sealed class OpenAiCompatibleLlmProviderTests
     private const string TokenValue = "test-token-not-a-real-secret";
 
     [Fact]
+    public void A_picture_goes_beside_the_words_as_a_data_url()
+    {
+        var body = OpenAiCompatibleChatCompletions.BuildRequestBody(
+            new LlmCompletionRequest(
+                [LlmMessage.System("Read."), LlmMessage.User("This page", new LlmImage("image/jpeg", "AAAA"))], [], 10),
+            Model);
+
+        var messages = JsonDocument.Parse(body).RootElement.GetProperty("messages");
+        messages[0].GetProperty("content").GetString().Should().Be("Read.");
+        var parts = messages[1].GetProperty("content");
+        parts[0].GetProperty("text").GetString().Should().Be("This page");
+        parts[1].GetProperty("image_url").GetProperty("url").GetString().Should().Be("data:image/jpeg;base64,AAAA");
+    }
+
+    [Fact]
     public async Task Sends_stream_false_explicitly_and_the_frozen_model_id_verbatim()
     {
         var handler = new StubHttpMessageHandler();

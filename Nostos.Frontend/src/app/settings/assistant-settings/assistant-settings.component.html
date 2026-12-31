@@ -66,6 +66,24 @@
               </label>
             </div>
           }
+
+          @if (assistantAvailable() && assistantEnabled()) {
+            <div class="setting-row">
+              <div class="setting-label">
+                <span class="label-text">Read page photos with AI</span>
+                <span class="label-desc">When a page you photograph is not in one of your ebooks, the photo goes to {{ managedAi() ? 'the AI provider Nostos uses' : 'your AI provider' }} to be read. Nostos does not keep the photo.</span>
+              </div>
+              <label appSwitch>
+                <input
+                  type="checkbox"
+                  [checked]="pagePhotosToAi()"
+                  (change)="setPagePhotosToAi($event)"
+                  aria-label="Read page photos with AI"
+                  data-testid="page-photos-to-ai-toggle"
+                >
+              </label>
+            </div>
+          }
         </div>
       </section>
 

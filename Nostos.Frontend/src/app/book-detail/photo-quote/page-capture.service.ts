@@ -3,6 +3,7 @@ import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
 import { Note } from '../../core/dtos/note.dtos';
+import { LibraryPreferencesService } from '../../core/services/library-preferences.service';
 import { NotesService } from '../../core/services/notes.service';
 import { ToastService } from '../../core/services/toast.service';
 import { OcrWord, PageOcrService, printedPage, selectionText } from './page-ocr';
@@ -18,6 +19,8 @@ export type PageCaptureOutcome =
 interface PageCaptureResponse {
   outcome: PageCaptureOutcome;
   note: Note | null;
+  /** The quote was read from the photo, not taken from an edition. */
+  readFromPhoto?: boolean;
 }
 
 /** A photographed page being read on the device while the person speaks. */
@@ -34,9 +37,16 @@ export interface PageCaptureJob {
   words: string;
   spoken: boolean;
   page: number | null;
-  state: 'working' | 'needs-you';
+  /** `check`: saved, but its words come from the photo and nobody compared them yet. */
+  state: 'working' | 'needs-you' | 'check';
   /** Why it needs the person, in one sentence. */
   reason: string;
+  /** Reading the photo with AI could still work, and the person has not turned that on. */
+  photoCouldHelp: boolean;
+  /** What was asked, to ask it again. */
+  request: PageCaptureRequest;
+  /** The saved note, in `check`. */
+  note?: Note;
 }
 
 export interface PageCaptureRequest {
@@ -59,10 +69,20 @@ const REASONS: Record<Exclude<PageCaptureOutcome, 'saved'>, string> = {
   passage_unclear: 'Nostos could not tell which passage you meant.',
 };
 
+/** The page is in no edition here, so only the photo itself holds the passage. */
+const NOT_IN_AN_EDITION: readonly PageCaptureOutcome[] = ['page_not_found', 'no_digital_edition', 'text_not_ready'];
+
+const NO_TEXT = 'No text could be read from the photo.';
+
+/** How long a photo waits in memory to be compared with its saved quote. */
+const CHECK_FOR_MS = 24 * 60 * 60 * 1000;
+
 /**
  * One photo and a few words, saved while the person reads on (issue #2078).
- * The photo is read on the device; only its text and the person's words are
- * sent. App-wide, so a capture finishes when the book page is left.
+ * The photo is read on the device, and its text and the person's words are
+ * sent. The photo itself follows only when no edition holds the page and the
+ * person turned that on (issue #2079). It is never stored: it lives in this
+ * page's memory until the quote is checked. App-wide, so a capture finishes when the book page is left.
  *
  * What was said is never dropped: a capture that cannot be placed waits as
  * `needs-you` until the person picks the passage or discards it.
@@ -73,6 +93,7 @@ export class PageCaptureService {
   private readonly ocr = inject(PageOcrService);
   private readonly notes = inject(NotesService);
   private readonly toast = inject(ToastService);
+  private readonly preferences = inject(LibraryPreferencesService);
 
   readonly jobs = signal<readonly PageCaptureJob[]>([]);
 
@@ -99,6 +120,8 @@ export class PageCaptureService {
       page: request.typedPage ?? (request.paper ? request.currentPage : null),
       state: 'working',
       reason: '',
+      photoCouldHelp: false,
+      request,
     };
     this.jobs.update((jobs) => [...jobs, job]);
     const update = (change: Partial<PageCaptureJob>) => {
@@ -115,36 +138,82 @@ export class PageCaptureService {
       words = [];
     }
 
-    if (words.length === 0) {
-      this.handBack(request.bookId, update, 'No text could be read from the photo.');
-      return;
-    }
-
     // The number on the page itself beats the place the book was left at.
-    if (request.paper && request.typedPage === null) {
-      update({ page: printedPage(words, request.currentPage, request.pageCount) ?? request.currentPage });
-    }
+    const printed = request.paper
+      ? (request.typedPage ?? printedPage(words, request.currentPage, request.pageCount))
+      : null;
+    update({ page: printed ?? job.page });
 
-    try {
-      const response = await firstValueFrom(
+    const idempotencyKey = crypto.randomUUID();
+    const send = (change: { page: number | null; photo?: string }) =>
+      firstValueFrom(
         this.http.post<PageCaptureResponse>(`/api/books/${request.bookId}/page-captures`, {
           pageText: selectionText(words, 0, words.length - 1).slice(0, 20_000),
           words: job.words,
-          page: job.page,
           spoken: request.spoken,
           clientId: 'web',
-          idempotencyKey: crypto.randomUUID(),
+          idempotencyKey,
+          ...change,
         }),
       );
-      if (response.outcome === 'saved' && response.note) {
-        this.discard(job);
-        this.saved(request.bookId, response.note);
-      } else {
-        this.handBack(request.bookId, update, REASONS[response.outcome as keyof typeof REASONS] ?? REASONS.passage_unclear);
+
+    let photoSent = false;
+    try {
+      let response = words.length > 0 ? await send({ page: job.page }) : null;
+      if (!response || NOT_IN_AN_EDITION.includes(response.outcome)) {
+        if (!this.preferences.pagePhotosToAi()) {
+          update({ photoCouldHelp: true });
+          this.handBack(request.bookId, update, response ? reasonFor(response.outcome) : NO_TEXT);
+          return;
+        }
+        photoSent = true;
+        // Only a page that was read or typed: the model can see the number itself.
+        response = await send({ page: printed, photo: await this.ocr.forAi(reading.photo) });
       }
+      if (response.outcome !== 'saved' || !response.note) {
+        this.handBack(request.bookId, update, reasonFor(response.outcome));
+        return;
+      }
+      if (response.readFromPhoto) {
+        update({ state: 'check', note: response.note });
+        const waiting = job;
+        setTimeout(() => this.discard(waiting), CHECK_FOR_MS);
+      } else {
+        this.discard(job);
+      }
+      this.saved(request.bookId, response.note, job);
     } catch {
-      this.handBack(request.bookId, update, 'Nostos could not reach the AI service.');
+      this.handBack(
+        request.bookId,
+        update,
+        photoSent ? 'The AI service could not read the photo.' : 'Nostos could not reach the AI service.',
+      );
     }
+  }
+
+  /** The person turns on reading photos with AI, from a capture that needs it. */
+  readWithAi(job: PageCaptureJob): void {
+    this.preferences.setPagePhotosToAi(true);
+    this.discard(job);
+    void this.capture(job.reading, job.request);
+  }
+
+  /** The person compared the quote with the photo. The photo is let go here. */
+  checked(job: PageCaptureJob, quote: string): void {
+    const note = job.note;
+    if (!note || quote.trim() === (note.selectedText ?? '').trim()) {
+      this.discard(job);
+      return;
+    }
+    this.notes
+      .update(note.id, { content: note.content, selectedText: quote.trim(), baseUpdatedAt: note.updatedAt })
+      .subscribe({
+        next: () => {
+          this.discard(job);
+          this.touch(job.bookId);
+        },
+        error: () => this.toast.error('Could not change the quote. Try again from the note itself.'),
+      });
   }
 
   /** The person finished it by hand, or let it go. */
@@ -158,13 +227,16 @@ export class PageCaptureService {
     this.toast.info('Your photo quote needs you. It is waiting on the book’s page.');
   }
 
-  private saved(bookId: string, note: Note): void {
+  private saved(bookId: string, note: Note, job: PageCaptureJob): void {
     this.touch(bookId);
     this.toast.success(`Saved: “${opening(note.selectedText ?? note.content)}”`, {
       label: 'Undo',
       run: () =>
         this.notes.delete(note.id).subscribe({
-          next: () => this.touch(bookId),
+          next: () => {
+            this.discard(job);
+            this.touch(bookId);
+          },
           error: () => this.toast.error('Could not remove the quote. Try again.'),
         }),
     });
@@ -173,6 +245,10 @@ export class PageCaptureService {
   private touch(bookId: string): void {
     this.changed.update((last) => ({ bookId, count: (last?.count ?? 0) + 1 }));
   }
+}
+
+function reasonFor(outcome: PageCaptureOutcome): string {
+  return REASONS[outcome as keyof typeof REASONS] ?? REASONS.passage_unclear;
 }
 
 /** The first words of a quote, enough to recognise it by. */

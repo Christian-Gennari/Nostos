@@ -56,6 +56,7 @@ interface PendingWorkAction {
 import { AddBookModal } from '../add-book-modal/add-book-modal.component';
 import { EditionsModal, LinkCandidate, WorkMember } from './editions-modal/editions-modal.component';
 import { PhotoQuote, PhotoQuoteModal } from './photo-quote/photo-quote-modal.component';
+import { PageCheckModal } from './photo-quote/page-check-modal.component';
 import { PageCaptureModal, PageCaptureWords } from './photo-quote/page-capture-modal.component';
 import { PageCaptureJob, PageCaptureService, PageReading } from './photo-quote/page-capture.service';
 import { AssistantStatusService } from '../ui/assistant/assistant-status.service';
@@ -197,6 +198,7 @@ interface StatusConfirmCopy {
     EditionsModal,
     PhotoQuoteModal,
     PageCaptureModal,
+    PageCheckModal,
     ConfirmModal,
     ProgressComponent,
     BookCoverComponent,
@@ -387,7 +389,7 @@ export class BookDetail implements OnInit, OnDestroy {
     this.destroyRef.onDestroy(() => this.pageCaptures.shownBook.set(null));
     let waiting = 0;
     effect(() => {
-      const now = this.pageCaptureJobs().filter((job) => job.state === 'needs-you').length;
+      const now = this.pageCaptureJobs().filter((job) => job.state !== 'working').length;
       if (now > waiting) {
         afterNextRender(
           () => document.querySelector('.page-capture-job:has(button)')?.scrollIntoView?.({ block: 'center' }),
@@ -1009,6 +1011,18 @@ export class BookDetail implements OnInit, OnDestroy {
 
   discardCapture(job: PageCaptureJob): void {
     this.pageCaptures.discard(job);
+  }
+
+  /** The capture whose quote is being compared with its photo. */
+  readonly checkingCapture = signal<PageCaptureJob | null>(null);
+
+  captureChecked(job: PageCaptureJob, quote: string): void {
+    this.checkingCapture.set(null);
+    this.pageCaptures.checked(job, quote);
+  }
+
+  readCaptureWithAi(job: PageCaptureJob): void {
+    this.pageCaptures.readWithAi(job);
   }
 
   private openPhotoQuote(reading: PageReading, words: string): void {

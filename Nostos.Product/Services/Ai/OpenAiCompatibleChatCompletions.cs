@@ -157,7 +157,15 @@ public static class OpenAiCompatibleChatCompletions
         var payload = new JsonObject
         {
             ["role"] = message.Role,
-            ["content"] = message.Content,
+            ["content"] = message.Image is { } image
+                ? new JsonArray(
+                    new JsonObject { ["type"] = "text", ["text"] = message.Content ?? string.Empty },
+                    new JsonObject
+                    {
+                        ["type"] = "image_url",
+                        ["image_url"] = new JsonObject { ["url"] = $"data:{image.MediaType};base64,{image.Base64}" },
+                    })
+                : message.Content,
         };
 
         if (!string.IsNullOrWhiteSpace(message.ToolCallId))

@@ -112,6 +112,96 @@ public sealed class PageCaptureEndpointTests : IClassFixture<LibraryEndpointFact
         provider.CallCount.Should().Be(0);
     }
 
+    private static readonly string Photo = Convert.ToBase64String([0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3]);
+
+    [Theory]
+    [InlineData(BookTextPageFindStatus.NotFound)]
+    [InlineData(BookTextPageFindStatus.NoDigitalEdition)]
+    [InlineData(BookTextPageFindStatus.TextNotReady)]
+    public async Task With_the_photo_a_page_in_no_edition_is_read_from_it(BookTextPageFindStatus status)
+    {
+        var provider = new FakeLlmProvider().CallsTool(
+            "keep_quote", """{"found":true,"quote":"Oh, the babe!","page":21,"thought":"Mockery."}""");
+        using var host = CreateHost(provider, new BookTextPageFindResult(status));
+        using var client = host.CreateClient();
+        var book = await CreateBookAsync(client);
+
+        var response = await PostAsync(client, book, new { pageText = "", words = Words, photo = Photo });
+
+        var result = (await response.Content.ReadFromJsonAsync<PageCaptureResponse>())!;
+        result.Outcome.Should().Be("saved");
+        result.ReadFromPhoto.Should().BeTrue();
+        result.Note!.SelectedText.Should().Be("Oh, the babe!");
+        result.Note.Content.Should().Be("Mockery.");
+        result.Note.SourceAnchorValue.Should().Be("21");
+        result.Note.AnchorVerified.Should().BeFalse();
+        provider.LastRequest.Messages[1].Image.Should().Be(new LlmImage("image/jpeg", Photo));
+    }
+
+    [Fact]
+    public async Task A_page_found_in_an_edition_never_sends_the_photo_on()
+    {
+        var provider = new FakeLlmProvider().CallsTool(
+            "keep_passage", """{"found":true,"first":2,"last":2,"thought":""}""");
+        using var host = CreateHost(provider);
+        using var client = host.CreateClient();
+        var book = await CreateBookAsync(client);
+
+        var response = await PostAsync(client, book, new { pageText = "rough text", words = Words, photo = Photo });
+
+        (await response.Content.ReadFromJsonAsync<PageCaptureResponse>())!.ReadFromPhoto.Should().BeFalse();
+        provider.LastRequest.Messages.Should().OnlyContain(message => message.Image == null);
+    }
+
+    [Fact]
+    public async Task A_quote_read_from_the_photo_that_an_edition_holds_becomes_the_editions_text()
+    {
+        const string read = "Oh, the babe, oh the pure and innocent child";
+        const string exact = "Oh, the babe! Oh, the pure and innocent child!";
+        var provider = new FakeLlmProvider().CallsTool(
+            "keep_quote", $$"""{"found":true,"quote":"{{read}}","page":0,"thought":""}""");
+        using var host = CreateHost(
+            provider, new BookTextPageFindResult(BookTextPageFindStatus.NotFound), new FixedQuote(exact));
+        using var client = host.CreateClient();
+        var book = await CreateBookAsync(client);
+
+        var response = await PostAsync(client, book, new { words = Words, photo = Photo });
+
+        var result = (await response.Content.ReadFromJsonAsync<PageCaptureResponse>())!;
+        result.ReadFromPhoto.Should().BeFalse();
+        result.Note!.SelectedText.Should().Be(exact);
+    }
+
+    [Theory]
+    [InlineData("""{"found":false,"quote":"","page":0,"thought":""}""")]
+    [InlineData("""{"found":true,"quote":" ","page":0,"thought":"x"}""")]
+    public async Task A_photo_that_shows_no_such_passage_saves_nothing(string arguments)
+    {
+        using var host = CreateHost(
+            new FakeLlmProvider().CallsTool("keep_quote", arguments),
+            new BookTextPageFindResult(BookTextPageFindStatus.NoDigitalEdition));
+        using var client = host.CreateClient();
+        var book = await CreateBookAsync(client);
+
+        var response = await PostAsync(client, book, new { words = Words, photo = Photo });
+
+        (await response.Content.ReadFromJsonAsync<PageCaptureResponse>())!.Outcome.Should().Be("passage_unclear");
+    }
+
+    [Fact]
+    public async Task Only_a_jpeg_is_a_photo()
+    {
+        using var host = CreateHost(new FakeLlmProvider());
+        using var client = host.CreateClient();
+        var book = await CreateBookAsync(client);
+
+        foreach (var photo in new[] { "", "not base64!", Convert.ToBase64String("<svg/>"u8) })
+        {
+            (await PostAsync(client, book, new { pageText = "x", words = Words, photo }))
+                .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+    }
+
     [Fact]
     public async Task The_same_key_saves_one_note()
     {
@@ -166,7 +256,10 @@ public sealed class PageCaptureEndpointTests : IClassFixture<LibraryEndpointFact
         return (await response.Content.ReadFromJsonAsync<BookDto>())!.Id;
     }
 
-    private WebApplicationFactory<Program> CreateHost(FakeLlmProvider provider, BookTextPageFindResult? found = null) =>
+    private WebApplicationFactory<Program> CreateHost(
+        FakeLlmProvider provider,
+        BookTextPageFindResult? found = null,
+        IBookTextQuoteFinder? quotes = null) =>
         _factory.WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Assistant:Enabled", "true");
@@ -178,6 +271,8 @@ public sealed class PageCaptureEndpointTests : IClassFixture<LibraryEndpointFact
                 services.AddSingleton<ILlmProvider>(provider);
                 services.RemoveAll<IBookTextPageFinder>();
                 services.AddSingleton<IBookTextPageFinder>(new FixedPage(found ?? Found()));
+                if (quotes is not null)
+                    services.Replace(ServiceDescriptor.Singleton(quotes));
             });
         });
 
@@ -194,5 +289,17 @@ public sealed class PageCaptureEndpointTests : IClassFixture<LibraryEndpointFact
     {
         public Task<BookTextPageFindResult> FindAsync(Guid bookId, string recognisedText, CancellationToken ct = default) =>
             Task.FromResult(result);
+    }
+
+    private sealed class FixedQuote(string text) : IBookTextQuoteFinder
+    {
+        public Task<BookTextQuoteFindResult> FindAsync(BookTextQuoteFindRequest request, CancellationToken ct = default) =>
+            Task.FromResult(new BookTextQuoteFindResult(
+                BookTextQuoteFindStatus.Found,
+                [new BookTextQuoteCandidate(1, "ref", request.BookId, "Title", "epub", text, 9, null, 10)],
+                1));
+
+        public Task<BookTextResolvedQuote?> ResolveAsync(string quoteRef, CancellationToken ct = default) =>
+            Task.FromResult<BookTextResolvedQuote?>(new BookTextResolvedQuote(Guid.NewGuid(), text));
     }
 }

@@ -46,6 +46,7 @@ export interface PageCaptureWords {
 export class PageCaptureModal {
   readonly voice = inject(AssistantVoiceService);
   private readonly voiceWanted = inject(LibraryPreferencesService).assistantVoiceEnabled;
+  readonly photosToAi = inject(LibraryPreferencesService).pagePhotosToAi;
   private readonly server = inject(AssistantStatusService);
   /** Offered only when it works: words lost after speaking them are the worst outcome here. */
   readonly voiceEnabled = computed(() => this.voiceWanted() && this.server.voiceAvailable());

@@ -503,8 +503,16 @@
             <div class="page-capture-job" role="status" data-testid="page-capture-job">
               @if (job.state === 'working') {
               <p>Finding the passage. You can read on.</p>
+              } @else if (job.state === 'check') {
+              <p>Saved from your photo. Check the words when you have a moment. The photo is deleted after that.</p>
+              <button appButton type="button" variant="secondary" size="sm" (click)="checkingCapture.set(job)">Check the quote</button>
+              <button appButton type="button" variant="ghost" size="sm" (click)="discardCapture(job)">Skip</button>
               } @else {
               <p>{{ job.reason }} You said: “{{ job.words }}”</p>
+              @if (job.photoCouldHelp) {
+              <p>AI can read the photo instead. Your photos of pages then go to the AI provider. Nostos does not keep them.</p>
+              <button appButton type="button" variant="secondary" size="sm" (click)="readCaptureWithAi(job)">Allow and read it</button>
+              }
               <button appButton type="button" variant="secondary" size="sm" (click)="finishCaptureByHand(job)">Select the passage</button>
               <button appButton type="button" variant="ghost" size="sm" (click)="discardCapture(job)">Discard</button>
               }
@@ -1069,6 +1077,15 @@
     (byHand)="photoQuoteByHand($event)"
     (save)="capturePage($event)"
   ></app-page-capture-modal>
+  }
+
+  @if (checkingCapture(); as job) {
+  <app-page-check-modal
+    [photo]="job.reading.photo"
+    [quote]="job.note?.selectedText ?? ''"
+    (closed)="checkingCapture.set(null)"
+    (checked)="captureChecked(job, $event)"
+  ></app-page-check-modal>
   }
 
   @if (photoQuotePhoto(); as photo) {

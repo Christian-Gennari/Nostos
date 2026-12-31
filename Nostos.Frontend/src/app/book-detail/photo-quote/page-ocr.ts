@@ -168,6 +168,7 @@ export function textBounds(grey: Uint8ClampedArray, width: number, height: numbe
 }
 
 const MAX_SIDE = 2400;
+const AI_MAX_SIDE = 1800;
 
 /**
  * The photo turned upright (EXIF), scaled to a size Tesseract reads well,
@@ -217,6 +218,18 @@ export async function preparePage(photo: Blob): Promise<HTMLCanvasElement> {
 /** Reads one photographed page. Each call starts and ends its own worker. */
 @Injectable({ providedIn: 'root' })
 export class PageOcrService {
+  /** The photo as a model needs it: upright, no larger than readable, as base64 JPEG. */
+  async forAi(photo: Blob): Promise<string> {
+    const bitmap = await createImageBitmap(photo, { imageOrientation: 'from-image' });
+    const scale = Math.min(1, AI_MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    return canvas.toDataURL('image/jpeg', 0.82).split(',')[1];
+  }
+
   async read(photo: Blob, language: string, progress: (fraction: number) => void = () => {}): Promise<OcrWord[]> {
     const page = await preparePage(photo);
     // tesseract.js is CommonJS: the bundled import holds it under `default`.
