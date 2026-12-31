@@ -173,6 +173,16 @@ describe('LibraryPreferencesService', () => {
     });
   });
 
+  it('sends page photos to AI only after an explicit yes', () => {
+    localStorage.setItem(LIBRARY_PREFERENCES_STORAGE_KEY, storedPreferences({ pagePhotosToAi: 'yes' }));
+    const service = create();
+    expect(service.pagePhotosToAi()).toBe(false);
+
+    service.setPagePhotosToAi(true);
+    TestBed.flushEffects();
+    expect(JSON.parse(localStorage.getItem(LIBRARY_PREFERENCES_STORAGE_KEY) as string).pagePhotosToAi).toBe(true);
+  });
+
   it('keeps the session-only "has loaded books" flag out of storage', () => {
     const service = create();
     service.hasLoadedBooks.set(true);

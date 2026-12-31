@@ -497,7 +497,7 @@ malformed body is a `400`; an unknown `bookId` is a `404`.
 ### `POST /api/books/{bookId}/page-captures`
 
 Turns a photographed page and a few words about it into a highlight with a
-note. The client reads the photo's text on the device and sends only the text,
+note. The client reads the photo's text on the device and sends that text,
 which may be rough: it is used to find the page in the book's own text, or in
 another edition of the same work. A model then picks the sentences the words
 point at, by number. The quote is always the edition's own text. Needs AI.
@@ -513,15 +513,24 @@ Also at `/mobile/v1/books/{bookId}/page-captures`, on a server that lists the
   "page": 21,
   "spoken": true,
   "clientId": "string?",
-  "idempotencyKey": "string?"
+  "idempotencyKey": "string?",
+  "photo": "base64 JPEG, optional (at most 2 MB)"
 }
 ```
+
+`photo` is for a page no edition here holds. Send it only when the reader
+allowed that, and only after a request without it came back unplaced. The
+server passes it to the AI provider, which reads the passage from it, and never
+stores it. With a photo, `pageText` may be empty.
 
 **Response:** `200 OK`
 
 ```json
-{ "outcome": "saved", "note": { } }
+{ "outcome": "saved", "note": { }, "readFromPhoto": false }
 ```
+
+`readFromPhoto` is true when the quote is what the model read on the photo, not
+an edition's own text. Let the reader compare the two.
 
 `note` is a `NoteDto` when `outcome` is `saved`, otherwise null and nothing was
 saved: `page_not_found` (another translation, or an unreadable photo),

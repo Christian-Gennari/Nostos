@@ -28,11 +28,12 @@ public sealed record LlmMessage(
     string? Content = null,
     IReadOnlyList<LlmToolCall>? ToolCalls = null,
     string? ToolCallId = null,
-    string? ProviderState = null)
+    string? ProviderState = null,
+    LlmImage? Image = null)
 {
     public static LlmMessage System(string content) => new("system", content);
 
-    public static LlmMessage User(string content) => new("user", content);
+    public static LlmMessage User(string content, LlmImage? image = null) => new("user", content, Image: image);
 
     public static LlmMessage Assistant(
         string? content,
@@ -42,6 +43,22 @@ public sealed record LlmMessage(
 
     public static LlmMessage Tool(string toolCallId, string content) =>
         new("tool", content, null, toolCallId);
+}
+
+/// <summary>
+/// One picture beside a user message (issue #2079). Not every model can see:
+/// one that cannot refuses the call, which is an ordinary provider failure.
+/// </summary>
+public sealed record LlmImage(string MediaType, string Base64)
+{
+    /// <summary>
+    /// More input tokens than a picture of at most 2048 px costs on the models
+    /// in use, for a budget that must bound a call before it is sent.
+    /// </summary>
+    public const int InputTokenBound = 6000;
+
+    /// <summary>Never the picture itself: this ends up in logs.</summary>
+    public override string ToString() => $"LlmImage {{ {MediaType}, {Base64.Length} chars }}";
 }
 
 /// <summary>

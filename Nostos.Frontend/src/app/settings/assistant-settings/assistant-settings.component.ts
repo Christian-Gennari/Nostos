@@ -63,6 +63,9 @@ export class AssistantSettingsComponent implements OnInit {
   /** Product-level voice intent, separate from provider configuration. */
   readonly assistantVoiceEnabled = this.preferences.assistantVoiceEnabled;
 
+  /** Whether a photographed page may go to the AI provider (issue #2079). */
+  readonly pagePhotosToAi = this.preferences.pagePhotosToAi;
+
   /** Cloud failures should never direct a customer to provider plumbing. */
   readonly assistantUnavailableCopy = computed(() =>
     this.managedAi()
@@ -111,6 +114,10 @@ export class AssistantSettingsComponent implements OnInit {
   setAssistantVoiceEnabled(event: Event): void {
     const checked = (event.target as HTMLInputElement).checked;
     this.preferences.setAssistantVoiceEnabled(checked);
+  }
+
+  setPagePhotosToAi(event: Event): void {
+    this.preferences.setPagePhotosToAi((event.target as HTMLInputElement).checked);
   }
 
   loadManagedAiUsage(): void {

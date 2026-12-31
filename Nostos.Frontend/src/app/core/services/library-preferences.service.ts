@@ -29,6 +29,11 @@ export interface LibraryPreferences {
    */
   assistantVoiceEnabled: boolean;
   /**
+   * Whether a photographed page may go to the AI provider when no edition in
+   * the library holds it (issue #2079). Off until the person turns it on.
+   */
+  pagePhotosToAi?: boolean;
+  /**
    * Reading size for note body text in the Brain reader (issue #1808):
    * S (18px), M (21px, default), or L (24px).
    */
@@ -47,6 +52,7 @@ const DEFAULT_PREFERENCES: Required<LibraryPreferences> = {
   groupByWork: true,
   assistantEnabled: false,
   assistantVoiceEnabled: true,
+  pagePhotosToAi: false,
   noteTextSize: 'md',
 };
 
@@ -63,6 +69,7 @@ export class LibraryPreferencesService {
   readonly groupByWork = signal(DEFAULT_PREFERENCES.groupByWork);
   readonly assistantEnabled = signal(DEFAULT_PREFERENCES.assistantEnabled);
   readonly assistantVoiceEnabled = signal(DEFAULT_PREFERENCES.assistantVoiceEnabled);
+  readonly pagePhotosToAi = signal(DEFAULT_PREFERENCES.pagePhotosToAi);
   readonly noteTextSize = signal<NoteTextSize>(DEFAULT_PREFERENCES.noteTextSize);
   private workEditions = new Map<string, string>();
 
@@ -90,6 +97,7 @@ export class LibraryPreferencesService {
         groupByWork: this.groupByWork(),
         assistantEnabled: this.assistantEnabled(),
         assistantVoiceEnabled: this.assistantVoiceEnabled(),
+        ...(this.pagePhotosToAi() ? { pagePhotosToAi: true } : {}),
         ...(noteTextSize !== DEFAULT_PREFERENCES.noteTextSize ? { noteTextSize } : {}),
       };
 
@@ -119,6 +127,10 @@ export class LibraryPreferencesService {
 
   setAssistantVoiceEnabled(enabled: boolean): void {
     this.assistantVoiceEnabled.set(enabled);
+  }
+
+  setPagePhotosToAi(allowed: boolean): void {
+    this.pagePhotosToAi.set(allowed);
   }
 
   setNoteTextSize(size: NoteTextSize): void {
@@ -168,6 +180,7 @@ export class LibraryPreferencesService {
         groupByWork,
         assistantEnabled,
         assistantVoiceEnabled,
+        pagePhotosToAi,
         noteTextSize,
       } = value;
       if (
@@ -202,6 +215,8 @@ export class LibraryPreferencesService {
         assistantEnabled: assistantEnabled ?? DEFAULT_PREFERENCES.assistantEnabled,
         assistantVoiceEnabled:
           assistantVoiceEnabled ?? DEFAULT_PREFERENCES.assistantVoiceEnabled,
+        // Consent is only ever an explicit true.
+        pagePhotosToAi: pagePhotosToAi === true,
         noteTextSize: noteTextSize ?? DEFAULT_PREFERENCES.noteTextSize,
       };
     } catch {
@@ -217,6 +232,7 @@ export class LibraryPreferencesService {
     this.groupByWork.set(preferences.groupByWork);
     this.assistantEnabled.set(preferences.assistantEnabled);
     this.assistantVoiceEnabled.set(preferences.assistantVoiceEnabled);
+    this.pagePhotosToAi.set(preferences.pagePhotosToAi);
     this.noteTextSize.set(preferences.noteTextSize);
     this.applyNoteTextSize(preferences.noteTextSize);
   }

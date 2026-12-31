@@ -3,10 +3,12 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 
+import { LibraryPreferencesService } from '../../core/services/library-preferences.service';
 import { ToastService } from '../../core/services/toast.service';
 import { AssistantStatusService } from '../../ui/assistant/assistant-status.service';
 import { AssistantVoiceService } from '../../ui/assistant/assistant-voice.service';
 import { PageCaptureModal, PageCaptureWords } from './page-capture-modal.component';
+import { PageCheckModal } from './page-check-modal.component';
 import { PageCaptureRequest, PageCaptureService, opening } from './page-capture.service';
 import { OcrWord, PageOcrService } from './page-ocr';
 
@@ -32,12 +34,13 @@ describe('PageCaptureService (issue #2078)', () => {
   let read: Promise<OcrWord[]>;
 
   beforeEach(() => {
+    localStorage.clear();
     read = Promise.resolve(words);
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        { provide: PageOcrService, useValue: { read: () => read } },
+        { provide: PageOcrService, useValue: { read: () => read, forAi: async () => '/9j/photo' } },
       ],
     });
     service = TestBed.inject(PageCaptureService);
@@ -124,6 +127,70 @@ describe('PageCaptureService (issue #2078)', () => {
     expect(toast.toasts().length).toBe(1);
   });
 
+  const url = '/api/books/b1/page-captures';
+  const fromPhoto = {
+    outcome: 'saved',
+    readFromPhoto: true,
+    note: { id: 'n1', content: 'Mocking.', selectedText: 'Oh, the bahe!', updatedAt: 'v1' },
+  };
+
+  it('offers the photo to AI only as something to turn on, then remembers it', async () => {
+    void start();
+    await settle();
+    const first = http.expectOne(url);
+    expect(first.request.body.photo).toBeUndefined();
+    first.flush({ outcome: 'no_digital_edition', note: null });
+    await settle();
+    const job = service.jobs()[0];
+    expect(job.photoCouldHelp).toBe(true);
+
+    service.readWithAi(job);
+    await settle();
+    // The page's text goes first again; the photo only when that finds nothing.
+    const again = http.expectOne(url);
+    expect(again.request.body.photo).toBeUndefined();
+    again.flush({ outcome: 'no_digital_edition', note: null });
+    await settle();
+    const sent = http.expectOne(url);
+    expect(sent.request.body).toMatchObject({ photo: '/9j/photo', page: 21, words: request.words });
+    sent.flush(fromPhoto);
+    await settle();
+    expect(service.jobs().map((held) => held.state)).toEqual(['check']);
+    expect(TestBed.inject(LibraryPreferencesService).pagePhotosToAi()).toBe(true);
+  });
+
+  it('a page in an edition never sends the photo, even when that is allowed', async () => {
+    TestBed.inject(LibraryPreferencesService).setPagePhotosToAi(true);
+    void start();
+    await settle();
+    const post = http.expectOne(url);
+    expect(post.request.body.photo).toBeUndefined();
+    post.flush({ outcome: 'passage_unclear', note: null });
+    await settle();
+    expect(service.jobs()[0]).toMatchObject({ state: 'needs-you', photoCouldHelp: false });
+  });
+
+  it('checking lets the photo go, and saves a word that was put right', async () => {
+    TestBed.inject(LibraryPreferencesService).setPagePhotosToAi(true);
+    read = Promise.resolve([]);
+    void start();
+    await settle();
+    http.expectOne(url).flush(fromPhoto);
+    await settle();
+    service.checked(service.jobs()[0], 'Oh, the babe!');
+    const put = http.expectOne('/api/notes/n1');
+    expect(put.request.body).toEqual({ content: 'Mocking.', selectedText: 'Oh, the babe!', baseUpdatedAt: 'v1' });
+    put.flush({});
+    expect(service.jobs()).toEqual([]);
+
+    void start();
+    await settle();
+    http.expectOne(url).flush(fromPhoto);
+    await settle();
+    service.checked(service.jobs()[0], 'Oh, the bahe!');
+    expect(service.jobs()).toEqual([]);
+  });
+
   it('an unreadable photo sends nothing and keeps the words', async () => {
     read = Promise.reject(new Error('no engine'));
     await start();
@@ -132,6 +199,29 @@ describe('PageCaptureService (issue #2078)', () => {
 
   it('shortens a long quote for the message', () => {
     expect(opening('one two three four five six seven eight')).toBe('one two three four five six seven…');
+  });
+});
+
+describe('PageCheckModal (issue #2079)', () => {
+  it('shows the photo beside the quote and hands back the words', async () => {
+    URL.createObjectURL ??= () => 'blob:page';
+    URL.revokeObjectURL ??= () => {};
+    const fixture = TestBed.createComponent(PageCheckModal);
+    fixture.componentRef.setInput('photo', photo);
+    fixture.componentRef.setInput('quote', 'Oh, the bahe!');
+    const given: string[] = [];
+    fixture.componentInstance.checked.subscribe((text) => given.push(text));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const done = fixture.nativeElement.querySelector('[data-testid="page-check-done"]') as HTMLButtonElement;
+    expect(fixture.nativeElement.querySelector('[data-testid="page-check-photo"]').src).toContain('blob:');
+    expect(done.textContent).toContain('Looks right');
+
+    fixture.componentInstance.text.set('Oh, the babe!');
+    fixture.detectChanges();
+    expect(done.textContent).toContain('Save changes');
+    done.click();
+    expect(given).toEqual(['Oh, the babe!']);
   });
 });
 

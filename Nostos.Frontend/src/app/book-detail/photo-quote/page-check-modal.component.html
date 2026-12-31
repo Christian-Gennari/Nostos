@@ -1,0 +1,41 @@
+<app-modal-shell
+  closeLabel="Close the check"
+  [isOpen]="true"
+  variant="sheet"
+  [maxWidth]="'600px'"
+  ariaLabelledBy="page-check-title"
+  [style.--modal-head-padding]="'1.15rem 1.25rem 0.9rem'"
+  (closed)="closed.emit()"
+>
+  <header shellHeader>
+    <h2 id="page-check-title" class="page-check-title">Check the quote</h2>
+  </header>
+
+  <div class="page-check-body">
+    <div class="page-check-photo" tabindex="0" role="group" aria-label="Your photo">
+      <img [src]="photoUrl()" alt="The page you photographed" data-testid="page-check-photo" />
+    </div>
+
+    <app-form-field label="Quote" forId="page-check-quote" hint="Fix any word that differs from the page.">
+      <textarea
+        appTextarea
+        id="page-check-quote"
+        rows="6"
+        data-testid="page-check-quote"
+        [ngModel]="text()"
+        (ngModelChange)="text.set($event)"
+      ></textarea>
+    </app-form-field>
+  </div>
+
+  <app-dialog-actions shellActions>
+    <button
+      appButton
+      type="button"
+      variant="primary"
+      data-testid="page-check-done"
+      [disabled]="!text().trim()"
+      (click)="checked.emit(text())"
+    >{{ text().trim() === quote().trim() ? 'Looks right' : 'Save changes' }}</button>
+  </app-dialog-actions>
+</app-modal-shell>

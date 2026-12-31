@@ -74,7 +74,13 @@
       </app-form-field>
     }
 
-    <p class="page-capture-hint">The photo stays on this device. Its text and your words are used to find the passage.</p>
+    <p class="page-capture-hint" data-testid="page-capture-privacy">
+      @if (photosToAi()) {
+        If the page is not in one of your ebooks, the photo goes to the AI provider to be read. Nostos does not keep it.
+      } @else {
+        The photo stays on this device. Its text and your words are used to find the passage.
+      }
+    </p>
   </div>
 
   <app-dialog-actions shellActions>

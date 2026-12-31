@@ -13,7 +13,8 @@ namespace Nostos.Backend.Endpoints;
 /// <c>POST /api/books/{bookId}/page-captures</c> and the same route on
 /// <c>/mobile/v1</c> (issue #2078): the text a device read from a photographed
 /// page, plus the reader's words, saved as a highlight with a note. The photo
-/// itself is never sent here.
+/// itself comes along only when the reader turned that on (issue #2079). It is
+/// passed to the AI provider when no edition holds the page, and never stored.
 ///
 /// A capture that could not be placed is a 200 with its outcome and no note:
 /// the client still has the words and offers to pick the passage by hand.
@@ -23,15 +24,19 @@ public static class PageCaptureEndpoints
     public const int MaxPageTextChars = 20_000;
     public const int MaxWordsChars = 4_000;
 
+    /// <summary>As base64: a JPEG of about 2 MB, far more than a readable page needs.</summary>
+    public const int MaxPhotoChars = 2_800_000;
+
     public sealed record PageCaptureBody(
         string? PageText,
         string? Words,
         int? Page = null,
         bool Spoken = false,
         string? ClientId = null,
-        string? IdempotencyKey = null);
+        string? IdempotencyKey = null,
+        string? Photo = null);
 
-    public sealed record PageCaptureResponse(string Outcome, NoteDto? Note);
+    public sealed record PageCaptureResponse(string Outcome, NoteDto? Note, bool ReadFromPhoto = false);
 
     private sealed record Failure(int StatusCode, string Code, string Message);
 
@@ -75,10 +80,12 @@ public static class PageCaptureEndpoints
         (PageCaptureResponse?, Failure?) Fail(int status, string code, string message) =>
             (null, new Failure(status, code, message));
 
-        if (string.IsNullOrWhiteSpace(body.PageText) || string.IsNullOrWhiteSpace(body.Words))
+        if ((string.IsNullOrWhiteSpace(body.PageText) && body.Photo is null) || string.IsNullOrWhiteSpace(body.Words))
             return Fail(StatusCodes.Status400BadRequest, "page_capture_invalid", "The page's text and your words are both required.");
-        if (body.PageText.Length > MaxPageTextChars || body.Words.Length > MaxWordsChars)
+        if (body.PageText?.Length > MaxPageTextChars || body.Words.Length > MaxWordsChars)
             return Fail(StatusCodes.Status400BadRequest, "page_capture_invalid", "The page or your words are too long for one capture.");
+        if (body.Photo is not null && !IsJpeg(body.Photo))
+            return Fail(StatusCodes.Status400BadRequest, "page_capture_invalid", "The photo must be a base64 JPEG of at most 2 MB.");
         if (string.IsNullOrWhiteSpace(body.ClientId) != string.IsNullOrWhiteSpace(body.IdempotencyKey)
             || body.ClientId?.Length > 64
             || body.IdempotencyKey?.Length > 128)
@@ -99,16 +106,17 @@ public static class PageCaptureEndpoints
             var result = await services.GetRequiredService<IPageCaptureService>().CaptureAsync(
                 new PageCaptureRequest(
                     bookId,
-                    body.PageText,
+                    body.PageText ?? string.Empty,
                     body.Words,
                     body.Page,
                     body.Spoken ? "voice" : "photo",
                     body.ClientId,
-                    body.IdempotencyKey),
+                    body.IdempotencyKey,
+                    body.Photo is null ? null : new LlmImage("image/jpeg", body.Photo)),
                 ct);
             return result is null
                 ? Fail(StatusCodes.Status404NotFound, "book_not_found", "Book not found.")
-                : (new PageCaptureResponse(result.Outcome, result.Note), null);
+                : (new PageCaptureResponse(result.Outcome, result.Note, result.ReadFromPhoto), null);
         }
         catch (LlmException ex)
         {
@@ -129,5 +137,15 @@ public static class PageCaptureEndpoints
         {
             return Fail(ex.StatusCode, ex.Code, ex.Message);
         }
+    }
+
+    private static bool IsJpeg(string photo)
+    {
+        if (photo.Length is 0 or > MaxPhotoChars)
+            return false;
+        var bytes = new byte[photo.Length];
+        return Convert.TryFromBase64String(photo, bytes, out var length)
+            && length > 3
+            && bytes is [0xFF, 0xD8, 0xFF, ..];
     }
 }

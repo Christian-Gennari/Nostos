@@ -28,6 +28,7 @@ const NOT_NOTE_FIELDS: Record<string, string> = {
   'ui/note-item/note-item.component.html': 'the quote of a highlight (its selected text), not the note',
   'book-detail/photo-quote/photo-quote-modal.component.html': 'the quote read from a photo, not the note',
   'book-detail/photo-quote/page-capture-modal.component.html': 'what to keep from a page, for Nostos to act on',
+  'book-detail/photo-quote/page-check-modal.component.html': 'the quote AI read from a photo, not the note',
   'book-detail/book-detail.component.html': "the book's review",
   'reading-list/reading-list.component.html': 'why a book is on the reading list',
   'brain/brain-topic-words.component.html': 'a topic’s own description',
