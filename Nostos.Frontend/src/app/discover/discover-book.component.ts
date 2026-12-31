@@ -27,8 +27,8 @@ import { QuoteBlockComponent } from '../ui/quote-block/quote-block.component';
 
 /**
  * One suggested book. It is not in the library, so its title and author are its
- * address. What the reader and their own books say about it comes before what a
- * catalogue says: that is what no shop can show them.
+ * address. The page is for deciding whether to read it, so it opens with what the
+ * book is about. Where the reader's own books name it waits, closed, at the end.
  */
 @Component({
   selector: 'app-discover-book',
@@ -89,6 +89,10 @@ export class DiscoverBookComponent {
   readonly saved = computed(() => this.savedHere() || !!this.pick()?.readingListEntryId);
   readonly said = computed(() => this.details()?.passages.filter((p) => !p.isReference) ?? []);
   readonly cited = computed(() => this.details()?.passages.filter((p) => p.isReference) ?? []);
+  readonly mentionedIn = computed(() => {
+    const books = new Set(this.details()?.passages.map((passage) => passage.bookId)).size;
+    return books === 1 ? '1 book' : `${books} books`;
+  });
   readonly paragraphs = computed(
     () =>
       this.details()

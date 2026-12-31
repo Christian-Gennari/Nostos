@@ -39,6 +39,7 @@ internal sealed class DiscoverService(
     private const int MaxReferences = 8;
     private const int MaxNotes = 5;
     private const int ListDescriptionLength = 220;
+    private static readonly TimeSpan LongerDescriptionWait = TimeSpan.FromSeconds(6);
     private const string KeyPrefix = "book:";
 
     private static readonly TimeSpan ReadBudget = TimeSpan.FromMilliseconds(2500);
@@ -661,6 +662,12 @@ internal sealed class DiscoverService(
         try
         {
             facts = await lookup;
+            if (facts is not null)
+                facts = await catalog.DescribeAsync(facts, ct).WaitAsync(LongerDescriptionWait, ct);
+        }
+        catch (TimeoutException)
+        {
+            // The short description is enough for now; the longer one is ready next time.
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {

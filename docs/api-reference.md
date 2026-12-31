@@ -864,9 +864,9 @@ reads the library within a time limit, so ask again while
 
 ### `GET /api/discover/book?title=&author=`
 
-One suggested book (`DiscoverBookDto`): the reader's notes that name it, the
-passages in their books that name it, a description, and other books they have by
-its author. `400` without both parameters.
+One suggested book (`DiscoverBookDto`): a description of what it is about
+(without the plot of a story), the reader's notes that name it, the passages in
+their books that name it, and other books they have by its author. `400` without both parameters.
 
 ### `GET /api/discover/copies?title=&author=`
 

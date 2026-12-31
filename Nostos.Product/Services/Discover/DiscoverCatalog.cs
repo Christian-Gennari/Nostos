@@ -6,6 +6,10 @@ using System.Text.RegularExpressions;
 namespace Nostos.Backend.Services.Discover;
 
 /// <summary>What public catalogues say about one book.</summary>
+/// <param name="ArticleId">
+/// The encyclopedia article that can say more about the book. Null for a story:
+/// the rest of its article gives the plot away.
+/// </param>
 public sealed record DiscoverFacts(
     string Title,
     string Author,
@@ -16,7 +20,8 @@ public sealed record DiscoverFacts(
     string? CatalogUrl,
     string? Description,
     string? DescriptionSource,
-    string? DescriptionUrl);
+    string? DescriptionUrl,
+    int? ArticleId = null);
 
 /// <summary>A lookup that has finished: the facts, or null when no catalogue has the book.</summary>
 public sealed record DiscoverLookup(DiscoverFacts? Facts);
@@ -37,6 +42,9 @@ public interface IDiscoverCatalog
 
     Task<DiscoverFacts?> FindAsync(string title, string author, CancellationToken ct);
 
+    /// <summary>The same facts with the longest description there is, for the book's own page.</summary>
+    Task<DiscoverFacts> DescribeAsync(DiscoverFacts facts, CancellationToken ct);
+
     /// <summary>An author's most-read books, or null when the lookup is still running.</summary>
     IReadOnlyList<DiscoverAuthorBook>? PeekAuthor(string author);
 
@@ -45,19 +53,23 @@ public interface IDiscoverCatalog
 }
 
 /// <summary>
-/// Open Library for the book itself, and its description or the opening of its
-/// Wikipedia article for what it is about. Results are kept in memory: they are
-/// public facts, the same for every reader of this server.
+/// Open Library for the book itself, and its description or its Wikipedia
+/// article for what it is about, without the plot of a story. Results are kept
+/// in memory: they are public facts, the same for every reader of this server.
 /// </summary>
 public sealed partial class DiscoverCatalog(
     IHttpClientFactory http, ILogger<DiscoverCatalog> logger) : IDiscoverCatalog
 {
     private const int MaxEntries = 4000;
     private const int MaxDescription = 1600;
+    private const int MaxArticle = 2600;
+    private const int ShortArticle = 600;
+    private const int UsefulBlurb = 150;
     private static readonly TimeSpan LookupTimeout = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(10);
 
     private readonly ConcurrentDictionary<string, Lookup<DiscoverFacts?>> _books = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Lookup<DiscoverFacts?>> _described = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Lookup<IReadOnlyList<DiscoverAuthorBook>>> _authors = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _openLibrary = new(4);
     private readonly SemaphoreSlim _wikipedia = new(2);
@@ -73,6 +85,15 @@ public sealed partial class DiscoverCatalog(
 
     public Task<DiscoverFacts?> FindAsync(string title, string author, CancellationToken ct) =>
         Book(title, author).Task.WaitAsync(ct);
+
+    public async Task<DiscoverFacts> DescribeAsync(DiscoverFacts facts, CancellationToken ct)
+    {
+        if (facts.ArticleId is not { } article)
+            return facts;
+        var longer = Entry(_described, BookKey(facts.Title, facts.Author),
+            () => FetchLongerAsync(facts, article), null, found => found is null);
+        return await longer.Task.WaitAsync(ct) ?? facts;
+    }
 
     public IReadOnlyList<DiscoverAuthorBook>? PeekAuthor(string author)
     {
@@ -143,6 +164,8 @@ public sealed partial class DiscoverCatalog(
         var catalogue = TryAsync(() => OpenLibraryAsync(title, author, surname, ct), ct);
         var article = await TryAsync(() => WikipediaAsync(SearchTitle(title), surname, ct), ct);
         var facts = await catalogue;
+        if (article is { IsStory: true } && await BlurbAsync(facts, ct) is { Length: >= UsefulBlurb } blurb)
+            return facts! with { Description = blurb, DescriptionSource = "Open Library", DescriptionUrl = facts.CatalogUrl };
         if (article is not null)
         {
             return (facts ?? new DiscoverFacts(title, author, null, null, null, null, null, null, null, null)) with
@@ -150,17 +173,46 @@ public sealed partial class DiscoverCatalog(
                 Description = article.Text,
                 DescriptionSource = "Wikipedia",
                 DescriptionUrl = article.Url,
+                ArticleId = article.IsStory ? null : article.PageId,
             };
         }
 
         // The publisher's words, when the book has no article of its own.
-        if (facts?.CatalogUrl is not { } page
-            || await TryAsync(() => DescriptionAsync(new Uri(page).AbsolutePath, ct), ct) is not { } words)
+        return await BlurbAsync(facts, ct) is { } words
+            ? facts! with { Description = words, DescriptionSource = "Open Library", DescriptionUrl = facts.CatalogUrl }
+            : facts;
+    }
+
+    private async Task<string?> BlurbAsync(DiscoverFacts? facts, CancellationToken ct) =>
+        facts?.CatalogUrl is { } page
+            ? await TryAsync(() => DescriptionAsync(new Uri(page).AbsolutePath, ct), ct)
+            : null;
+
+    /// <summary>The article's own summary of the book, or the publisher's words when those say more.</summary>
+    private async Task<DiscoverFacts?> FetchLongerAsync(DiscoverFacts facts, int article)
+    {
+        using var timeout = new CancellationTokenSource(LookupTimeout);
+        var ct = timeout.Token;
+        var blurb = BlurbAsync(facts, ct);
+        var text = await TryAsync(() => ArticleTextAsync(article, ct), ct);
+        var about = text is null ? null : DiscoverArticle.About(text, MaxArticle);
+        var words = await blurb;
+        if (words is not null && words.Length > (about ?? facts.Description)?.Length
+            && (about ?? facts.Description)!.Length < ShortArticle)
         {
-            return facts;
+            return facts with { Description = words, DescriptionSource = "Open Library", DescriptionUrl = facts.CatalogUrl };
         }
 
-        return facts with { Description = words, DescriptionSource = "Open Library", DescriptionUrl = page };
+        return about is null ? null : facts with { Description = about };
+    }
+
+    private async Task<string?> ArticleTextAsync(int article, CancellationToken ct)
+    {
+        using var result = await JsonAsync(
+            _wikipedia,
+            $"https://en.wikipedia.org/w/api.php?action=query&format=json&prop=extracts&explaintext=1&pageids={article}", ct);
+        var pages = Property(Property(result?.RootElement, "query"), "pages");
+        return Text(Property(pages, article.ToString(System.Globalization.CultureInfo.InvariantCulture)), "extract");
     }
 
     private async Task<T?> TryAsync<T>(Func<Task<T?>> fetch, CancellationToken ct) where T : class
@@ -190,8 +242,12 @@ public sealed partial class DiscoverCatalog(
             var edition = Array(Property(doc, "editions"), "docs").FirstOrDefault();
             var editionTitle = Text(edition, "title");
             var names = Array(doc, "author_name").Select(name => name.GetString() ?? string.Empty).ToList();
-            var writer = names.FirstOrDefault(name => BookCitationExtractor.SurnameOf(name) == surname);
-            if (writer is null || !(SameTitle(workTitle, wanted) || SameTitle(editionTitle, wanted)))
+            // The main entry of a translated book has its author and title in
+            // their own script. The catalogue already matched the author.
+            var writer = names.FirstOrDefault(name => BookCitationExtractor.SurnameOf(name) == surname)
+                ?? (names.Count > 0 && !IsLatin(names[0]) ? author : null);
+            if (writer is null || !(SameTitle(workTitle, wanted) || SameTitle(editionTitle, wanted)
+                || workTitle is not null && !IsLatin(workTitle) && AlmostSameTitle(editionTitle, wanted)))
                 continue;
 
             // The edition's own cover: a work's cover can be any translation's.
@@ -229,7 +285,11 @@ public sealed partial class DiscoverCatalog(
             JsonValueKind.Object => Text(description, "value"),
             _ => null,
         };
-        return CleanDescription(text);
+        // Some are copied from the encyclopedia, plot and all, and some are in
+        // another language.
+        if (text?.Contains("wikipedia", StringComparison.OrdinalIgnoreCase) == true)
+            return null;
+        return CleanDescription(text) is { } clean && DiscoverArticle.IsEnglish(clean) ? clean : null;
     }
 
     private async Task<IReadOnlyList<DiscoverAuthorBook>> FetchAuthorAsync(string author)
@@ -263,7 +323,7 @@ public sealed partial class DiscoverCatalog(
         return books;
     }
 
-    private sealed record Article(string Text, string Url);
+    private sealed record Article(string Text, string Url, int? PageId, bool IsStory);
 
     private async Task<Article?> WikipediaAsync(string title, string surname, CancellationToken ct)
     {
@@ -291,8 +351,9 @@ public sealed partial class DiscoverCatalog(
             var folded = BookCitationExtractor.Fold(text.Length > 700 ? text[..700] : text);
             if (!$" {folded} ".Contains($" {surname} ", StringComparison.Ordinal) || !BookWord().IsMatch(folded))
                 continue;
-            if (CleanDescription(text) is { } clean)
-                return new Article(clean, Text(page, "fullurl") ?? "https://en.wikipedia.org/");
+            var story = DiscoverArticle.IsStory(text);
+            if (CleanDescription(DiscoverArticle.Opening(text, story)) is { } clean)
+                return new Article(clean, Text(page, "fullurl") ?? "https://en.wikipedia.org/", Number(page, "pageid"), story);
         }
 
         return null;
@@ -361,7 +422,14 @@ public sealed partial class DiscoverCatalog(
             || wanted.StartsWith(main + " ", StringComparison.Ordinal) && main.Contains(' ', StringComparison.Ordinal));
     }
 
-    internal static string? CleanDescription(string? raw)
+    /// <summary>One name in two spellings: "Anna Karenin" and "Anna Karenina".</summary>
+    private static bool AlmostSameTitle(string? title, string wanted)
+    {
+        var main = BookCitationExtractor.MainTitle(title);
+        return main.Length >= 8 && wanted.Length - main.Length is > 0 and <= 2 && wanted.StartsWith(main, StringComparison.Ordinal);
+    }
+
+    internal static string? CleanDescription(string? raw, int max = MaxDescription)
     {
         if (string.IsNullOrWhiteSpace(raw))
             return null;
@@ -375,11 +443,12 @@ public sealed partial class DiscoverCatalog(
         text = Tag().Replace(text, string.Empty).Replace("**", string.Empty, StringComparison.Ordinal);
         text = WebUtility.HtmlDecode(text);
         text = Pronunciation().Replace(text, string.Empty);
+        text = LostSpace().Replace(text, " ");
         text = Spaces().Replace(text, " ");
         text = BlankLines().Replace(text, "\n\n").Trim();
         if (text.Length < 60)
             return null;
-        return text.Length <= MaxDescription ? text : AtSentence(text, MaxDescription);
+        return text.Length <= max ? text : AtSentence(text, max);
     }
 
     /// <summary>The text up to the last whole sentence that fits.</summary>
@@ -435,6 +504,10 @@ public sealed partial class DiscoverCatalog(
     // "(Russian: Анна Каренина, IPA: […])" opens an encyclopedia, not a page about a book.
     [GeneratedRegex(@"(?<=^[^\n(]{1,160}) \([^()]*(?:IPA|pronounced|\p{Lu}\p{Ll}+: )[^()]*\)", RegexOptions.CultureInvariant, 250)]
     private static partial Regex Pronunciation();
+
+    // "frustrated.The Craftsman": two paragraphs that a catalogue ran together.
+    [GeneratedRegex(@"(?<=\p{Ll}{2}[.!?])(?=\p{Lu}\p{Ll}+ )", RegexOptions.CultureInvariant, 250)]
+    private static partial Regex LostSpace();
 
     [GeneratedRegex(@"[ \t\u00a0]{2,}", RegexOptions.CultureInvariant, 250)]
     private static partial Regex Spaces();

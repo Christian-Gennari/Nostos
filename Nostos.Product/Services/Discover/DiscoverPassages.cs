@@ -74,6 +74,8 @@ internal static class DiscoverPassages
         // A bibliography line opens with the name turned round: "MacIntyre, A. (1985)."
         || Regex.IsMatch(sentence, @"^\W*\p{Lu}[\p{L}'’-]+, (?:\p{Lu}\.[ -]?)+", RegexOptions.CultureInvariant, Timeout)
         || Regex.Count(sentence, @"\b(?:1[5-9]|20)\d\d\b", RegexOptions.None, Timeout) > 2
+        // A back-of-the-book index: "Mackie, John L. 315n., 331 MacKinnon, Catherine 411".
+        || Regex.Count(sentence, @"\b\d{1,3}(?:[-–]\d{1,3})?n?\b", RegexOptions.CultureInvariant, Timeout) > 6
         || sentence.Length < 60
         || IsList(sentence);
 
