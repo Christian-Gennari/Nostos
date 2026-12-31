@@ -1066,6 +1066,11 @@ describe('AssistantComponent (Cmd/Ctrl+J)', () => {
       dock.getBoundingClientRect = () => ({ left: 300, width: 300 }) as DOMRect;
       window.dispatchEvent(new Event('resize'));
       expect(fixture.componentInstance.dockPlacement()).toEqual({ left: '220px', width: '460px' });
+
+      // A sidebar opens: the dock slides without changing its size.
+      dock.getBoundingClientRect = () => ({ left: 400, width: 500 }) as DOMRect;
+      dock.dispatchEvent(new Event('transitionend'));
+      expect(fixture.componentInstance.dockPlacement()).toEqual({ left: '400px', width: '500px' });
       room.mockRestore();
     });
 

@@ -384,12 +384,24 @@ export class AssistantComponent {
       const dock = this.launcher.dockElement();
       this.assistant.context().route;
       if (!this.isOpen() || !dock) return;
-      const place = () => this.placeOverDock(dock);
+      // The dock slides sideways when a sidebar opens. That is no resize, so
+      // while it moves the panel is placed again on every frame.
+      let frame = 0;
+      const place = () => {
+        cancelAnimationFrame(frame);
+        this.placeOverDock(dock);
+        if (dock.getAnimations?.().length) frame = requestAnimationFrame(place);
+      };
       place();
+      dock.addEventListener('transitionrun', place);
+      dock.addEventListener('transitionend', place);
       window.addEventListener('resize', place);
       const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
       observer?.observe(dock);
       onCleanup(() => {
+        cancelAnimationFrame(frame);
+        dock.removeEventListener('transitionrun', place);
+        dock.removeEventListener('transitionend', place);
         window.removeEventListener('resize', place);
         observer?.disconnect();
       });

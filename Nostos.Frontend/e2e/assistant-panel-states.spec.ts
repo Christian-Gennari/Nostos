@@ -410,6 +410,31 @@ test.describe('Ask Nostos panel states at 1440 px', () => {
     await enableAskNostos(page);
     await walkPanelStates(page);
   });
+
+  test('stands on the dock, also when opened while the dock slides (#2075)', async ({ page }) => {
+    await enableAskNostos(page);
+    await page.goto(`${loadFixture().baseUrl}/library`, { waitUntil: 'domcontentloaded' });
+    await openAssistant(page);
+    const edges = () =>
+      page.evaluate(() => {
+        const at = (selector: string) => Math.round(document.querySelector(selector)!.getBoundingClientRect().left);
+        return { dock: at('app-app-dock'), panel: at('[data-testid="assistant-panel"]') };
+      });
+    const offset = async () => {
+      const { dock, panel } = await edges();
+      return Math.abs(dock - panel);
+    };
+    await expect.poll(offset).toBeLessThanOrEqual(1);
+    const before = (await edges()).dock;
+
+    // A click outside closes the panel, so it is opened again at once, while
+    // the dock still slides to its new centre.
+    await page.getByRole('button', { name: 'Collapse sidebar' }).first().click();
+    await page.keyboard.press('Control+j');
+    await expect(page.getByTestId('assistant-panel')).toBeVisible();
+    await expect.poll(async () => (await edges()).dock).toBe(before - 88);
+    await expect.poll(offset).toBeLessThanOrEqual(1);
+  });
 });
 
 test.describe('Ask Nostos panel states at 390 px', () => {
