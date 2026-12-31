@@ -22,15 +22,12 @@
   data-testid="assistant-panel"
   [style.--assistant-viewport-height]="viewportHeightCss()"
   [style.--assistant-viewport-top]="viewportTopCss()"
+  [style.--assistant-dock-left]="dockPlacement()?.left"
+  [style.--assistant-dock-width]="dockPlacement()?.width"
 >
   <header class="assistant-header">
     <div class="assistant-heading">
-      <span appIconTile [size]="28" class="assistant-mark" aria-hidden="true">
-        <nostos-icon name="sparkle" [size]="14"></nostos-icon>
-      </span>
-      <div class="assistant-heading-copy">
-        <span class="assistant-title">Ask Nostos</span>
-      </div>
+      <span class="assistant-title">Ask Nostos</span>
     </div>
 
     <div class="assistant-header-actions">
@@ -38,7 +35,7 @@
         <button
           appIconButton
           icon="info"
-          [glyphSize]="14"
+          [glyphSize]="16"
           type="button"
           class="assistant-header-action assistant-info"
           #infoTrigger
@@ -62,10 +59,12 @@
         </div>
         }
       </div>
+      @if (!isEmpty()) {
+      <!-- An empty conversation is already a new one. -->
       <button
         appIconButton
         icon="plus"
-        [glyphSize]="14"
+        [glyphSize]="16"
         type="button"
         class="assistant-header-action assistant-new-conversation"
         (click)="assistant.newConversation()"
@@ -74,10 +73,11 @@
         title="New conversation"
         data-testid="assistant-new-conversation"
       ></button>
+      }
       <button
         appIconButton
         [icon]="expanded() ? 'corners-in' : 'corners-out'"
-        [glyphSize]="14"
+        [glyphSize]="16"
         type="button"
         class="assistant-header-action assistant-expand"
         (click)="toggleExpanded()"
@@ -88,7 +88,7 @@
       <button
         appIconButton
         icon="x"
-        [glyphSize]="14"
+        [glyphSize]="16"
         type="button"
         class="assistant-header-action assistant-close"
         (click)="close()"
@@ -116,6 +116,7 @@
         class="assistant-transcript"
         #transcript
         appAssistantTranscript
+        [sheet]="expanded()"
         tabindex="-1"
         aria-label="Conversation"
         data-testid="assistant-transcript"
@@ -129,10 +130,7 @@
 
       @if (assistant.pendingAnchor(); as prompt) {
       <div class="assistant-prompt" data-testid="assistant-anchor-prompt">
-        <div class="prompt-copy">
-          <span class="prompt-label">One detail</span>
-          <span class="prompt-question">{{ prompt.question }}</span>
-        </div>
+        <p class="prompt-question">{{ prompt.question }}</p>
         <!-- A book question has no skip: there is nothing to save without it, and
              skipping would only ask again. -->
         @if (prompt.kind !== 'book') {
@@ -153,7 +151,6 @@
     </div>
 
     <app-assistant-composer
-      [hero]="isEmpty()"
       (submitted)="onComposerSubmitted()"
     ></app-assistant-composer>
 

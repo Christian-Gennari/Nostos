@@ -21,7 +21,7 @@
 </div>
 }
 
-<div class="composer-shell" [class.has-draft]="hasDraft()">
+<div class="composer-shell">
   @if (assistant.anchorChip(); as chip) {
   <div class="composer-context-row">
     <div class="anchor-chip" data-testid="assistant-anchor-chip">
@@ -46,6 +46,7 @@
   </div>
   }
 
+  <div class="composer-row">
   <textarea
     #composer
     class="composer-field"
@@ -59,8 +60,6 @@
   ></textarea>
 
   <div class="composer-footer">
-    <span class="composer-hint">Enter to send · Shift+Enter for a new line</span>
-
     <!-- Push-to-talk. `getUserMedia` is requested only on this tap; the mic
          is absent while closed, so the collapsed capsule is untouched. -->
     <div class="voice-row">
@@ -106,7 +105,7 @@
         aria-label="Send to Nostos"
         data-testid="assistant-send"
       >
-        <nostos-icon name="arrow-right" [size]="14"></nostos-icon>
+        <nostos-icon name="arrow-right" [size]="16"></nostos-icon>
       </button>
       } @else if (voiceTranscriptionEnabled()) {
       <button
@@ -116,10 +115,11 @@
         aria-label="Record a voice note"
         data-testid="assistant-voice-start"
       >
-        <nostos-icon name="microphone" [size]="14"></nostos-icon>
+        <nostos-icon name="microphone" [size]="18"></nostos-icon>
       </button>
       }
     </div>
+  </div>
   </div>
 </div>
 

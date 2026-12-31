@@ -720,6 +720,42 @@ describe('AssistantComponent (Cmd/Ctrl+J)', () => {
       expect(sourceItems().length).toBe(3);
     });
 
+    it('rests at three sources and shows the rest on request', () => {
+      const note = (id: number): AssistantEvidenceReferenceDto => ({
+        ...epubEvidence(id, `epubcfi(/6/${id * 2}!/4/2:0)`),
+        handle: { kind: 'note', noteId: `note-${id}`, bookId: 'east-of-eden' },
+      });
+      renderEntry(entry({ artifacts: evidenceArtifacts(note(1), note(2), note(3), note(4), note(5)) }));
+
+      expect(sourceItems().length).toBe(3);
+      const more = fixture.nativeElement.querySelector(
+        '[data-testid="assistant-sources-more"]',
+      ) as HTMLButtonElement;
+      expect(more.textContent?.trim()).toBe('Show 2 more');
+
+      more.click();
+      fixture.detectChanges();
+      expect(sourceItems().length).toBe(5);
+      expect(fixture.nativeElement.querySelector('[data-testid="assistant-sources-more"]')).toBeNull();
+    });
+
+    it('copies the answer without its citation markers', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }));
+      try {
+        renderEntry(entry({
+          text: 'Attention is scarce.[^1] It returns [^2].',
+          artifacts: evidenceArtifacts(pdfEvidence(1, 3), pdfEvidence(2, 9)),
+        }));
+        (fixture.nativeElement.querySelector(
+          '[data-testid="assistant-copy-answer"]',
+        ) as HTMLButtonElement).click();
+        expect(writeText).toHaveBeenCalledWith('Attention is scarce. It returns.');
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
     it('deduplicates identical canonical handles into one single source pill', () => {
       const duplicate = epubEvidence(7, 'epubcfi(/6/14!/4/2:0)');
 
@@ -741,7 +777,8 @@ describe('AssistantComponent (Cmd/Ctrl+J)', () => {
 
       expect(sourceGroups().length).toBe(0);
       expect(sourceItems().length).toBe(1);
-      expect(sourceItems()[0].textContent).toContain('East of Eden · reading position');
+      expect(sourceItems()[0].textContent).toContain('East of Eden');
+      expect(sourceItems()[0].textContent).not.toContain('reading position');
     });
 
     it('groups PDF evidence while preserving useful page labels for each passage', () => {
@@ -759,8 +796,10 @@ describe('AssistantComponent (Cmd/Ctrl+J)', () => {
       fixture.detectChanges();
 
       expect(sourceItems().length).toBe(2);
-      expect(sourceItems()[0].textContent).toContain('Grounded PDF · p. 7');
-      expect(sourceItems()[1].textContent).toContain('Grounded PDF · p. 9');
+      expect(sourceItems()[0].textContent).toContain('p. 7');
+      // The row above names the book, so a passage does not repeat it.
+      expect(sourceItems()[0].textContent).not.toContain('Grounded PDF');
+      expect(sourceItems()[1].textContent).toContain('p. 9');
     });
 
     it('keeps note evidence as an individual pill using the canonical Brain deep-link', () => {
@@ -863,8 +902,32 @@ describe('AssistantComponent (Cmd/Ctrl+J)', () => {
     expect(assistant.draft()).toBe('Keep this draft while the shell changes');
   });
 
+  it('sets the conversation as a page only while expanded', () => {
+    fixture.componentInstance.open();
+    assistant.updateDraft('What is attention?');
+    assistant.submit();
+    http.expectOne('/api/assistant/turn/stream').flush(turn({ reply: 'A choice.' }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.entry.is-sheet')).toBeNull();
+
+    fixture.componentInstance.toggleExpanded();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelectorAll('.entry.is-sheet').length).toBe(2);
+  });
+
+  it('offers a new conversation only when there is one to leave', () => {
+    fixture.componentInstance.open();
+    fixture.detectChanges();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="assistant-new-conversation"]'),
+    ).toBeNull();
+  });
+
   it('keeps the header quiet and uses one action treatment for all controls', () => {
     fixture.componentInstance.open();
+    assistant.updateDraft('Hello');
+    assistant.submit();
+    http.expectOne('/api/assistant/turn/stream').flush(turn({ reply: 'Hello.' }));
     fixture.detectChanges();
 
     expect(fixture.nativeElement.querySelector('.assistant-subtitle')).toBeNull();
@@ -987,6 +1050,29 @@ describe('AssistantComponent (Cmd/Ctrl+J)', () => {
     });
 
     afterEach(() => detach());
+
+    it('stands on the dock itself, as wide as the dock and centred on it', () => {
+      detach();
+      const dock = document.createElement('nav');
+      dock.getBoundingClientRect = () => ({ left: 200, width: 500 }) as DOMRect;
+      const room = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1440);
+      detach = launcher.attachDock(dock);
+      launcher.toggle();
+      fixture.detectChanges();
+
+      expect(fixture.componentInstance.dockPlacement()).toEqual({ left: '200px', width: '500px' });
+
+      // A dock narrower than a readable panel keeps the centre, not the width.
+      dock.getBoundingClientRect = () => ({ left: 300, width: 300 }) as DOMRect;
+      window.dispatchEvent(new Event('resize'));
+      expect(fixture.componentInstance.dockPlacement()).toEqual({ left: '220px', width: '460px' });
+
+      // A sidebar opens: the dock slides without changing its size.
+      dock.getBoundingClientRect = () => ({ left: 400, width: 500 }) as DOMRect;
+      dock.dispatchEvent(new Event('transitionend'));
+      expect(fixture.componentInstance.dockPlacement()).toEqual({ left: '400px', width: '500px' });
+      room.mockRestore();
+    });
 
     it('stands its own capsule down and opens the panel above the dock', () => {
       expect(fixture.nativeElement.querySelector('[data-testid="assistant-trigger"]')).toBeNull();
@@ -1244,7 +1330,7 @@ describe('AssistantComponent (Cmd/Ctrl+J)', () => {
     );
     fixture.detectChanges();
 
-    // Asked once, in the "One detail" block (issue #1748).
+    // Asked once, above the field that answers it (issue #1748).
     expect(
       fixture.nativeElement.querySelector('[data-testid="assistant-anchor-prompt"]').textContent,
     ).toContain('What page are you on?');
@@ -1316,7 +1402,7 @@ describe('AssistantComponent (Cmd/Ctrl+J)', () => {
     expect(
       fixture.nativeElement.querySelector('[data-testid="assistant-anchor-prompt"]').textContent,
     ).toContain('What page are you on?');
-    // The "One detail" block asks it; the transcript does not repeat it (#1748).
+    // The question above the field asks it; the transcript does not repeat it (#1748).
     expect(
       fixture.nativeElement.querySelector('[data-testid="assistant-transcript"]').textContent,
     ).not.toContain('What page are you on?');

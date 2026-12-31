@@ -1440,7 +1440,8 @@ export class AssistantService {
     if (failure?.retryable) {
       this.retry.remember(turn);
       this.draft.set(turn.text);
-      this.updateUserDelivery(turn.userEntryId, 'retryable', 'Ready to retry');
+      // The failure below carries Try again; the question needs no label of its own.
+      this.updateUserDelivery(turn.userEntryId, 'retryable', null);
       if (turn.continuationPrompt) {
         this.retry.armContinuation(turn.continuationPrompt, turn.context);
       }

@@ -261,8 +261,30 @@ export function evidenceLabel(evidence: AssistantEvidenceReferenceDto): string {
     const page = locator.pdfPageLabel?.trim() || String(locator.pdfPageIndex + 1);
     return `${title} · p. ${page}`;
   }
-  if (locator.type === 'epub') return `${title} · reading position`;
+  if (locator.type === 'epub') return title;
   return evidence.label;
+}
+
+/** One source as a row shows it: its book, where in the book, and its words. */
+export interface SourceRow {
+  title: string;
+  /** "p. 42". Empty when the format has no place a reader could name. */
+  location: string;
+  excerpt: string;
+}
+
+export function sourceRow(item: EntrySourceItem): SourceRow {
+  const locators = item.kind === 'evidence' ? item.evidence.locators : item.source.locators;
+  const locator = locators?.[0];
+  const page =
+    locator?.type === 'pdf' && locator.pdfPageIndex !== null && locator.pdfPageIndex !== undefined
+      ? locator.pdfPageLabel?.trim() || String(locator.pdfPageIndex + 1)
+      : null;
+  return {
+    title: item.bookTitle,
+    location: page ? `p. ${page}` : '',
+    excerpt: item.excerpt.slice(0, 240).trim(),
+  };
 }
 
 export function sourceLabel(source: AssistantSourceReferenceDto): string {
@@ -272,7 +294,6 @@ export function sourceLabel(source: AssistantSourceReferenceDto): string {
     const page = locator.pdfPageLabel?.trim() || String(locator.pdfPageIndex + 1);
     return `${source.bookTitle} · p. ${page}`;
   }
-  if (locator.type === 'epub') return `${source.bookTitle} · reading position`;
   return source.bookTitle;
 }
 

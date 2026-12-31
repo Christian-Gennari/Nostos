@@ -8,6 +8,15 @@
      the design token scanner knows these are intentional component variables. */
   --assistant-viewport-height: 100dvh;
   --assistant-viewport-top: 0px;
+  /* Measured from the dock while the compact panel is open over it. */
+  --assistant-dock-left: calc(50vw - 296px);
+  --assistant-dock-width: 592px;
+  /* One text edge for the header, the conversation, the suggestions and the
+     composer's words, in every shell. */
+  --assistant-gutter: 24px;
+  /* The space under the last turn. The review card's pinned footer reaches
+     through it, so it is named. */
+  --assistant-body-end: 20px;
 }
 
 /* ------------------------------
@@ -140,78 +149,73 @@
   z-index: var(--layer-assistant);
   display: flex;
   flex-direction: column;
-  width: min(408px, calc(100vw - 32px));
-  max-height: min(620px, calc(100dvh - 88px));
+  width: min(460px, calc(100vw - 32px));
+  max-height: min(680px, calc(100dvh - 88px));
   box-sizing: border-box;
   overflow: hidden;
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-dialog);
+  border-radius: var(--radius-dock);
   background: var(--bg-surface);
-  box-shadow: var(--dock-shadow);
+  box-shadow: var(--shadow-glass-lg);
   color: var(--color-text-main);
   font-family: 'Hanken Grotesk', sans-serif;
   transform-origin: bottom right;
   animation: assistant-reveal var(--motion-base) var(--ease-out) both;
 }
 
-/* Opened from the dock: the compact panel rises from the bar it was launched
-   from, centred on it, instead of from the corner capsule. The dock is centred
-   on the viewport, so the panel is too. Margin-inline auto (not a transform)
-   centres it, because the reveal animation owns the transform. */
+/* Opened from the dock, the compact panel stands on it: the same centre and the
+   same width, so the two read as one object. Both are measured from the dock
+   (placeOverDock), because the dock centres on the page beside the sidebar and
+   not on the window. */
 @media (min-width: 769px) {
   .assistant-panel.is-docked:not(.is-expanded) {
-    right: 0;
+    right: auto;
     bottom: calc(var(--dock-float-bottom) + var(--dock-bar-h) + 12px);
-    left: 0;
-    max-height: min(640px, calc(100dvh - var(--dock-float-bottom) - var(--dock-bar-h) - 36px));
-    margin-inline: auto;
+    left: var(--assistant-dock-left);
+    width: var(--assistant-dock-width);
+    max-height: min(680px, calc(100dvh - var(--dock-float-bottom) - var(--dock-bar-h) - 36px));
     transform-origin: bottom center;
   }
-}
 
-/* A deliberate desktop workspace, not browser-edge fullscreen. The equal
-   left/right insets cap the surface at 1000px while still leaving a quiet
-   margin on narrower laptop screens. The conversation component itself is not
-   recreated, so compact <-> expanded is purely a geometry change. */
-.assistant-panel.is-expanded {
-  z-index: var(--layer-assistant);
-  top: 6dvh;
-  right: max(32px, calc((100vw - 1000px) / 2));
-  bottom: 6dvh;
-  left: max(32px, calc((100vw - 1000px) / 2));
-  width: auto;
-  max-height: none;
-  box-shadow: var(--shadow-glass-lg);
-  transform-origin: center;
-}
+  /* The reading sheet. Not a wider chat: a page as wide as its text needs. The
+     conversation itself is not recreated, so compact <-> expanded stays a
+     change of geometry and type. */
+  .assistant-panel.is-expanded {
+    --assistant-gutter: clamp(32px, 7vw, 72px);
+    --assistant-body-end: 32px;
 
-.assistant-panel.is-expanded .assistant-body {
-  gap: 18px;
-  padding: 22px clamp(24px, 7vw, 88px) 18px;
-}
+    top: 6dvh;
+    right: max(32px, calc((100vw - 760px) / 2));
+    bottom: 6dvh;
+    left: max(32px, calc((100vw - 760px) / 2));
+    width: auto;
+    max-height: none;
+    transform-origin: center;
+  }
 
-.assistant-panel.is-expanded .assistant-composer {
-  padding: 12px clamp(24px, 7vw, 88px) 18px;
-}
+  .assistant-panel.is-expanded .assistant-header {
+    padding-left: 24px;
+  }
 
-.assistant-panel.is-expanded.is-empty .assistant-stage {
-  padding: 28px clamp(24px, 7vw, 88px) 52px;
-}
+  .assistant-panel.is-expanded .assistant-body {
+    padding-top: 28px;
+  }
 
-.assistant-panel.is-expanded.is-empty .assistant-body {
-  padding: 0 0 16px;
-}
+  .assistant-panel.is-expanded .assistant-transcript {
+    gap: 24px;
+  }
 
-.assistant-panel.is-expanded.is-empty .assistant-composer {
-  padding: 0;
-}
+  .assistant-panel.is-expanded .assistant-composer {
+    padding-bottom: 24px;
+  }
 
-.assistant-panel.is-expanded.is-empty .assistant-empty-title {
-  font-size: 1.5rem;
-}
+  .assistant-panel.is-expanded.is-empty .assistant-stage {
+    padding-bottom: 72px;
+  }
 
-.assistant-panel.is-expanded.is-empty .capability-doors {
-  margin-top: 18px;
+  .assistant-panel.is-expanded.is-empty .assistant-empty-title {
+    font-size: var(--text-2xl);
+  }
 }
 
 @keyframes assistant-reveal {
@@ -236,30 +240,19 @@
   justify-content: space-between;
   gap: 12px;
   flex: 0 0 auto;
-  padding: 12px 12px 12px 14px;
-  border-bottom: 1px solid var(--border-color);
+  padding: 12px 12px 8px var(--assistant-gutter);
 }
 
 .assistant-heading {
-  display: flex;
-  align-items: center;
-  gap: 9px;
   min-width: 0;
 }
 
-.assistant-mark {
-  color: var(--primary-ink);
-}
-
-.assistant-heading-copy {
-  min-width: 0;
-}
-
+/* A quiet label, not a heading: the dock already carries the mark and the
+   name, and the question in the panel is what should be read first. */
 .assistant-title {
-  color: var(--color-text-main);
-  font-family: 'Newsreader', serif;
-  font-size: 0.98rem;
-  font-weight: 500;
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+  font-weight: var(--fw-medium);
   line-height: 1.2;
 }
 
@@ -267,7 +260,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
   min-width: 0;
 }
 
@@ -294,7 +287,6 @@
 .assistant-info[aria-expanded='true'] {
   color: var(--color-text-main);
   background: var(--bg-hover);
-  border-color: var(--border-color);
 }
 
 .assistant-header-action:focus-visible {
@@ -337,21 +329,25 @@
   /* `safe` so a short viewport (for example a phone with the software keyboard
      up) falls back to top-aligned scrolling instead of clipping the heading. */
   justify-content: safe center;
-  padding: 20px 18px 22px;
+  padding: 16px var(--assistant-gutter) 20px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
 .assistant-body {
+  /* Contains the visually hidden speaker names: positioned against the panel,
+     they made it scroll and pushed its header out of view on a phone. */
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 14px;
+  gap: 20px;
   min-height: 0;
-  padding: 14px 16px 12px;
+  padding: 12px var(--assistant-gutter) var(--assistant-body-end);
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-color) transparent;
 }
 
 .assistant-panel.is-empty .assistant-body {
@@ -360,9 +356,8 @@
   max-width: 560px;
   box-sizing: border-box;
   margin-inline: auto;
-  padding: 0 0 12px;
+  padding: 0 0 16px;
   overflow: visible;
-  scrollbar-gutter: auto;
 }
 
 .assistant-panel.is-empty .assistant-composer {
@@ -371,8 +366,6 @@
   box-sizing: border-box;
   margin-inline: auto;
   padding: 0;
-  border-top: 0;
-  background: transparent;
 }
 
 .assistant-empty {
@@ -387,10 +380,10 @@
 .assistant-empty-title {
   color: var(--color-text-main);
   font-family: 'Newsreader', serif;
-  font-size: 1.24rem;
+  font-size: 1.75rem;
   font-weight: 400;
-  letter-spacing: -0.012em;
-  line-height: 1.25;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
 }
 
 /* Three borderless hairline-separated links directly below the hero composer:
@@ -415,13 +408,13 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  width: calc(100% + 12px);
-  margin-inline: -6px;
-  min-height: 38px;
-  padding: 8px 8px;
+  width: calc(100% + 24px);
+  margin-inline: -12px;
+  min-height: 46px;
+  padding: 10px 12px;
   border-radius: var(--radius-action);
-  color: var(--color-text-muted);
-  font-size: 0.84rem;
+  color: var(--color-text-main);
+  font-size: 0.9375rem;
   font-weight: 400;
   line-height: 1.4;
   text-align: left;
@@ -465,13 +458,9 @@
 .assistant-transcript {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 20px;
 }
 
-/* A conversation, quietly: the reader's own words sit in a soft bubble on the
-   right, in the reading serif; Nostos answers as plain prose in the utility
-   sans, full width, with no frame. No avatars and no AI-specific colour. The
-   speaker names stay in the DOM, visually hidden, for screen readers. */
 /* ------------------------------
    Anchor question
 ------------------------------ */
@@ -480,31 +469,18 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 9px 10px;
-  border-left: 2px solid var(--color-accent);
-  background: var(--bg-surface-alt);
-}
-
-.prompt-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.prompt-label {
-  color: var(--color-text-muted);
-  font-size: 0.64rem;
-  font-weight: 600;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
+  padding: 12px 16px;
+  border-radius: var(--radius-surface);
+  background: var(--dock-field);
 }
 
 .prompt-question {
+  min-width: 0;
+  margin: 0;
   color: var(--color-text-main);
   font-family: 'Newsreader', serif;
-  font-size: 0.88rem;
-  line-height: 1.35;
+  font-size: 1.0625rem;
+  line-height: 1.4;
 }
 
 .prompt-skip {
@@ -518,16 +494,19 @@
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
-  gap: 7px;
-  padding: 10px 12px 12px;
-  border-top: 1px solid var(--border-color);
-  background: var(--bg-surface);
+  gap: 8px;
+  /* The field is inset by its own 16px, so its words sit on the gutter. */
+  padding: 0 calc(var(--assistant-gutter) - 16px) 16px;
 }
 
 /* ------------------------------
    Mobile
 ------------------------------ */
 @media (max-width: 768px) {
+  :host {
+    --assistant-gutter: 20px;
+  }
+
   :host(.is-open) .assistant-trigger {
     display: none;
   }
@@ -589,70 +568,31 @@
     animation: none;
   }
 
-  .assistant-panel.is-expanded .assistant-body {
-    gap: 14px;
-    padding: 14px 16px 10px;
-  }
-
-  .assistant-panel.is-expanded .assistant-composer {
-    padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px));
-  }
-
   .assistant-expand {
     display: none;
   }
 
   .assistant-header {
-    padding-top: calc(12px + env(safe-area-inset-top, 0px));
+    padding-top: calc(8px + env(safe-area-inset-top, 0px));
     padding-right: 10px;
-    padding-left: 14px;
-  }
-
-  .assistant-body {
-    padding: 14px 16px 10px;
   }
 
   .assistant-composer {
     padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
   }
 
-  /* One adaptive empty-state layout on phones too: centred vertically in the
-     visual viewport so the composer sits comfortably without a dead void. */
-  .assistant-panel.is-empty .assistant-stage,
-  .assistant-panel.is-expanded.is-empty .assistant-stage {
-    padding: 20px 20px calc(36px + env(safe-area-inset-bottom, 0px));
+  /* Centred in the visual viewport, so the composer sits without a dead void. */
+  .assistant-panel.is-empty .assistant-stage {
+    padding-bottom: calc(48px + env(safe-area-inset-bottom, 0px));
   }
 
-  .assistant-panel.is-empty .assistant-body,
-  .assistant-panel.is-expanded.is-empty .assistant-body {
-    padding: 0 0 14px;
-  }
-
-  .assistant-panel.is-empty .assistant-composer,
-  .assistant-panel.is-expanded.is-empty .assistant-composer {
+  .assistant-panel.is-empty .assistant-composer {
     padding: 0;
-  }
-
-  .assistant-panel.is-empty .assistant-empty-title,
-  .assistant-panel.is-expanded.is-empty .assistant-empty-title {
-    font-size: 1.36rem;
-  }
-
-  .assistant-panel.is-empty .capability-doors,
-  .assistant-panel.is-expanded.is-empty .capability-doors {
-    margin-top: 16px;
   }
 
   /* Suggestion rows keep the 44px touch rung on phones. */
   .capability-door .capability-example {
-    min-height: var(--control-h-touch);
-    padding: 10px 2px;
-  }
-}
-
-@media (max-width: 480px) {
-  .assistant-title {
-    font-size: var(--text-md);
+    min-height: 48px;
   }
 }
 
@@ -674,5 +614,3 @@
     transform: none;
   }
 }
-
-

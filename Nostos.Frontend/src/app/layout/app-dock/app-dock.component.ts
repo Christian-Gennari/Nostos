@@ -870,7 +870,9 @@ export class AppDockComponent {
     });
     // While the dock is on screen it carries the Ask Nostos launcher, so the
     // assistant's own floating capsule stands down.
-    const detachLauncher = this.launcher.attachDock();
+    const detachLauncher = this.launcher.attachDock(
+      inject<ElementRef<HTMLElement>>(ElementRef).nativeElement,
+    );
     let resizeObserver: ResizeObserver | null = null;
     inject(DestroyRef).onDestroy(() => {
       detachLauncher();

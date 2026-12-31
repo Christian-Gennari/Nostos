@@ -38,6 +38,13 @@ export class AssistantLauncherService {
 
   private readonly dockHosts = signal(0);
 
+  /**
+   * The dock on screen, so the panel can open over it at its width. The dock is
+   * centred on the page beside the sidebar, not on the window, and its width
+   * follows its contents; only the element itself knows both.
+   */
+  readonly dockElement = signal<HTMLElement | null>(null);
+
   /** True while a dock carries the launcher, so the floating capsule stands down. */
   readonly dockHosted = computed(() => this.dockHosts() > 0);
 
@@ -54,13 +61,15 @@ export class AssistantLauncherService {
   readonly toggleRequested = new Subject<void>();
 
   /** Registers a dock-hosted launcher; call the returned function on destroy. */
-  attachDock(): () => void {
+  attachDock(element: HTMLElement | null = null): () => void {
     this.dockHosts.update((count) => count + 1);
+    if (element) this.dockElement.set(element);
     let attached = true;
     return () => {
       if (!attached) return;
       attached = false;
       this.dockHosts.update((count) => Math.max(0, count - 1));
+      if (element && this.dockElement() === element) this.dockElement.set(null);
     };
   }
 

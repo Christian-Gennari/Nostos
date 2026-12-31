@@ -622,9 +622,9 @@ export const PRODUCT_BUTTONS = new Map(Object.entries({
   // The one import drop zone (issue #1526): a dashed target whose whole surface
   // is the control, and a help row that is a disclosure, not an action button.
   'src/app/ui/import-drop-zone/import-drop-zone.component.html': ['import-drop__button', 'import-help__summary'],
-  // Assistant rows and recording controls (see also check-design RULE 15).
+  // Assistant rows (a source is a two-line footnote, not an action) and recording controls (see also check-design RULE 15).
   'src/app/ui/assistant/assistant.component.html': ['starter', 'assistant-trigger'],
-  'src/app/ui/assistant/assistant-entry.component.html': ['suggestion-chip'],
+  'src/app/ui/assistant/assistant-entry.component.html': ['suggestion-chip', 'entry-source'],
   'src/app/ui/assistant/assistant-composer.component.html': ['anchor-chip-dismiss', 'voice-control'],
 
   // --- App chrome and navigation.

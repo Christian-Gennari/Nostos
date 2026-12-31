@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { apiPost, loadFixture, newRunId } from './support/fixture';
+import { apiDelete } from './support/brain-fixture';
 import { epubMarkCount } from './support/epub-marks';
 import { waitForLayoutSettled, waitForRenditionSize, waitUntilStable } from './support/waits';
 
@@ -26,6 +27,14 @@ const PDF_QUOTE = 'the anger of Achilles son of Peleus';
 
 test.use({ serviceWorkers: 'block' });
 
+/** Books this file made. Their notes would otherwise stay unsorted in the shared fixture. */
+const seededBooks: string[] = [];
+
+test.afterAll(async () => {
+  const { baseUrl } = loadFixture();
+  for (const bookId of seededBooks.splice(0)) await apiDelete(baseUrl, `/api/books/${bookId}`);
+});
+
 async function seedBook(baseUrl: string, kind: 'epub' | 'pdf'): Promise<string> {
   const created = await apiPost<any>(baseUrl, '/api/books/', {
     type: 'ebook',
@@ -33,6 +42,7 @@ async function seedBook(baseUrl: string, kind: 'epub' | 'pdf'): Promise<string> 
     author: 'E2E',
   });
   const bookId = created?.book?.id ?? created?.bookId ?? created?.id;
+  seededBooks.push(bookId);
   const form = new FormData();
   if (kind === 'epub') {
     form.append('file', new Blob([EPUB_BYTES], { type: 'application/epub+zip' }), 'book.epub');

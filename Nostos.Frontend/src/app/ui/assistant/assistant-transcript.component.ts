@@ -5,7 +5,7 @@
  * (navigation, the review card's scroll anchor, retry focus). It never changes
  * conversation state itself.
  */
-import { ChangeDetectionStrategy, Component, ElementRef, inject, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, inject, input, output } from '@angular/core';
 
 import { AssistantService } from './assistant.service';
 import type {
@@ -28,6 +28,12 @@ export class AssistantTranscriptComponent {
   readonly assistant = inject(AssistantService);
   /** The host is the panel's scrollable content element. */
   readonly host = inject(ElementRef<HTMLElement>);
+
+  /** The reading sheet sets a question as a heading; past this it is a paragraph. */
+  protected readonly headingLimit = 120;
+
+  /** The conversation is set as a page: the expanded panel, never on a phone. */
+  readonly sheet = input(false);
 
   readonly evidenceSelected = output<AssistantEvidenceReferenceDto>();
   readonly sourceSelected = output<AssistantSourceReferenceDto>();

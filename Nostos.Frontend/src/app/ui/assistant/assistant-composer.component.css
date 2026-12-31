@@ -2,55 +2,50 @@
    stylesheet beside `.assistant-panel`, because the host element belongs to the
    panel template; everything inside it is styled here. */
 
+/* One soft field: a tint at rest, the page's own surface with an edge in use.
+   The panel around it draws no second frame. */
 .composer-shell {
   display: flex;
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-field);
-  background: var(--bg-input);
+  border-radius: var(--radius-dialog);
+  background: var(--dock-field);
   transition:
     border-color var(--motion-fast) var(--ease-plain),
+    background-color var(--motion-fast) var(--ease-plain),
     box-shadow var(--motion-fast) var(--ease-plain);
 }
 
 .composer-shell:focus-within {
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 1px var(--color-accent-faint);
-}
-
-:host(.is-hero) .composer-shell {
+  border-color: var(--control-border-hover);
+  background: var(--bg-input);
   box-shadow: var(--shadow-sm);
 }
 
-:host(.is-hero) .composer-shell:focus-within {
-  box-shadow: var(--shadow-sm), 0 0 0 1px var(--color-accent-faint);
-}
-
-:host(.is-hero) .composer-field {
-  min-height: 44px;
-  padding: 12px 13px 6px;
-  font-size: 1rem;
+/* The words and the one action share a line; a long draft grows above it. */
+.composer-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px 8px 7px 15px;
 }
 
 .composer-context-row {
   display: flex;
-  padding: 8px 9px 0;
+  padding: 10px 12px 0 15px;
 }
 
 .anchor-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
   max-width: 100%;
-  padding: 4px 6px 4px 7px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-pill);
-  background: var(--bg-surface-alt);
   color: var(--color-text-muted);
-  font-size: 0.7rem;
-  line-height: 1;
+  font-size: var(--text-xs);
+  line-height: 1.3;
 }
 
 .anchor-chip-label {
@@ -83,25 +78,23 @@
 
 .composer-field {
   field-sizing: content;
-  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
   height: auto;
-  min-height: 34px;
+  min-height: 36px;
   max-height: 160px;
   box-sizing: border-box;
-  padding: 10px 11px 6px;
+  padding: 5px 0;
   border: 0;
   background: transparent;
   color: var(--color-text-main);
   font-family: 'Newsreader', serif;
-  font-size: 0.96rem;
+  font-size: 1.0625rem;
   line-height: 1.5;
   resize: none;
   overflow-y: auto;
 }
 
-.composer-context-row + .composer-field {
-  padding-top: 8px;
-}
 
 .composer-field::placeholder {
   color: var(--color-text-placeholder);
@@ -113,59 +106,41 @@
 
 .composer-footer {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  min-height: var(--control-h-md);
-  padding: 1px 5px 5px 10px;
+  height: 36px;
 }
 
-.composer-hint {
-  color: var(--color-text-muted);
-  font-size: 0.68rem;
-  line-height: 1.25;
-  /* Only while the field is focused and empty: once there is a draft, or the
-     field is not in use, the hint is noise. Opacity, so the row keeps its height. */
-  opacity: 0;
-  transition: opacity var(--motion-fast) var(--ease-plain);
-}
 
-.composer-shell:focus-within:not(.has-draft) .composer-hint {
-  opacity: 1;
-}
 
 .voice-row {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 5px;
-  min-width: var(--control-h-md);
+  gap: 6px;
 }
 
 .voice-control {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: var(--control-h-md);
-  height: var(--control-h-md);
+  width: 36px;
+  height: 36px;
   padding: 0;
-  border: 1px solid var(--dock-border);
+  border: 0;
   border-radius: var(--radius-pill);
-  background: var(--dock-surface);
+  background: transparent;
   color: var(--color-text-muted);
   cursor: pointer;
   touch-action: manipulation;
   transition:
     color var(--motion-fast) var(--ease-plain),
-    border-color var(--motion-fast) var(--ease-plain),
-    background var(--motion-fast) var(--ease-plain),
-    transform var(--motion-fast) var(--ease-plain);
+    background-color var(--motion-fast) var(--ease-plain);
 }
 
 .voice-control:hover:not(:disabled) {
   color: var(--color-text-main);
-  border-color: var(--color-accent);
-  transform: translateY(-1px);
+  background: var(--bg-hover);
 }
 
 .voice-control:focus-visible {
@@ -175,31 +150,28 @@
 
 .voice-control:disabled {
   color: var(--color-text-placeholder);
-  border-color: var(--border-color);
   cursor: default;
 }
 
 .composer-send {
-  border-color: var(--primary-fill);
-  background: var(--primary-fill);
-  color: var(--on-primary);
+  background: var(--cta-surface);
+  color: var(--cta-ink);
 }
 
 .composer-send:hover:not(:disabled) {
-  border-color: var(--color-primary-hover);
-  background: var(--color-primary-hover);
-  color: var(--on-primary);
+  background: var(--cta-surface-hover);
+  color: var(--cta-ink);
 }
 
 .voice-control-stop {
+  background: var(--danger-surface);
   color: var(--danger-ink);
-  border-color: var(--danger-hairline);
 }
 
 .voice-timer,
 .voice-status {
   color: var(--color-text-muted);
-  font-size: 0.74rem;
+  font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -218,30 +190,35 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 6px 8px;
-  border-radius: var(--radius-action);
-  background: var(--bg-surface-alt);
+  padding: 0 0 0 16px;
   color: var(--color-text-muted);
-  font-size: 0.76rem;
+  font-size: 0.8125rem;
 }
 
 @media (max-width: 768px) {
-  .composer-hint {
-    display: none;
+  .composer-row {
+    padding-block: 3px;
+    padding-right: 4px;
+  }
+
+  .composer-field {
+    min-height: var(--control-h-touch);
+    padding-block: 9px;
   }
 
   .composer-footer {
-    justify-content: flex-end;
-    padding-left: 5px;
+    height: var(--control-h-touch);
+  }
+
+  .voice-control {
+    width: var(--control-h-touch);
+    height: var(--control-h-touch);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .composer-shell,
   .voice-control {
     transition: none;
-  }
-
-  .voice-control:hover:not(:disabled) {
-    transform: none;
   }
 }
