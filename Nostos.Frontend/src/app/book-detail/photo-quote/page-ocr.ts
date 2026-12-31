@@ -245,3 +245,41 @@ export class PageOcrService {
     }
   }
 }
+
+/** How far the printed number may be from the page the book was left at. */
+const PAGE_REACH = 60;
+
+/**
+ * The page number printed at the top or bottom of the page: a number at an
+ * end of one of its first or last two lines, near the page the book was left
+ * at. With no such page to compare with, only a running header ("NOTES FROM
+ * UNDERGROUND 21") or a number alone on the last line counts: a chapter
+ * number or a year must not become the page. Null when there is none.
+ */
+export function printedPage(
+  words: readonly OcrWord[],
+  current: number | null,
+  pageCount: number | null = null,
+): number | null {
+  if (words.length === 0) return null;
+  const lines = new Map<number, OcrWord[]>();
+  for (const word of words) lines.set(word.line, [...(lines.get(word.line) ?? []), word]);
+  const all = [...lines.values()];
+  const near = all.length <= 4 ? all : [...all.slice(0, 2), ...all.slice(-2)];
+  const last = all[all.length - 1];
+  const alone = [
+    ...(all[0].length >= 2 && all[0].length <= 8 ? [all[0]] : []),
+    ...(all.length > 1 && last.length === 1 ? [last] : []),
+  ];
+  const numbers = (current === null ? alone : near)
+    .flatMap((line) => [line[0], line[line.length - 1]])
+    .filter((word) => word.confidence >= LOW_CONFIDENCE && /^\d{1,4}$/.test(word.text))
+    .map((word) => Number(word.text))
+    .filter((page) => page > 0 && (pageCount === null ? current !== null || page < 1000 : page <= pageCount));
+  if (current === null) return numbers[0] ?? null;
+  return (
+    numbers
+      .filter((page) => Math.abs(page - current) <= PAGE_REACH)
+      .sort((a, b) => Math.abs(a - current) - Math.abs(b - current))[0] ?? null
+  );
+}

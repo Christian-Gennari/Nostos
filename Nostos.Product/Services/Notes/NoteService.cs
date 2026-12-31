@@ -200,13 +200,14 @@ public sealed class NoteService : INoteService
         string? clientId,
         string? idempotencyKey,
         DateTime? createdAt,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool contentIsProcessed = false)
     {
         var hasClient = !string.IsNullOrWhiteSpace(clientId);
         var hasKey = !string.IsNullOrWhiteSpace(idempotencyKey);
 
         if (!hasClient && !hasKey)
-            return await CreateCoreAsync(bookId, dto, createdAt, ct);
+            return await CreateCoreAsync(bookId, dto, createdAt, ct, contentIsProcessed);
 
         if (!hasClient || !hasKey)
             return NoteCommandResult<NoteDto>.Fail(
@@ -218,7 +219,7 @@ public sealed class NoteService : INoteService
                 NoteErrorCodes.InvalidIdempotency,
                 "ClientId is limited to 64 characters and IdempotencyKey to 128.");
 
-        return await CreateIdempotentAsync(bookId, dto, clientId, idempotencyKey, createdAt, ct);
+        return await CreateIdempotentAsync(bookId, dto, clientId, idempotencyKey, createdAt, ct, contentIsProcessed);
     }
 
     public Task<NoteCommandResult<NoteDto>> CaptureAsync(
@@ -239,14 +240,15 @@ public sealed class NoteService : INoteService
             AnchorVerified: request.AnchorVerified,
             HighlightColour: request.HighlightColour);
 
-        return CreateAsync(request.BookId, dto, request.ClientId, request.IdempotencyKey, request.CreatedAt, ct);
+        return CreateAsync(request.BookId, dto, request.ClientId, request.IdempotencyKey, request.CreatedAt, ct, request.ContentIsProcessed);
     }
 
     private async Task<NoteCommandResult<NoteDto>> CreateCoreAsync(
         Guid bookId,
         CreateNoteDto dto,
         DateTime? createdAt,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool contentIsProcessed = false)
     {
         var book = await _books.GetByIdAsync(bookId, ct);
         if (book is null)
@@ -305,7 +307,8 @@ public sealed class NoteService : INoteService
         // Between the raw transcript and the stored note (issue #262 §7): a
         // non-verbatim mode rewrites Content from the raw capture, which is kept
         // in RawContent. Verbatim is a no-op that makes no provider call.
-        await _lifecycle.ApplyCaptureProcessingAsync(model, dto.ProcessingMode, ct);
+        if (!contentIsProcessed)
+            await _lifecycle.ApplyCaptureProcessingAsync(model, dto.ProcessingMode, ct);
 
         // Pill topics are written as text after any rewrite, so a capture mode
         // that rewrites the words cannot drop them.
@@ -338,7 +341,8 @@ public sealed class NoteService : INoteService
         string clientId,
         string idempotencyKey,
         DateTime? createdAt,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool contentIsProcessed = false)
     {
         await CommandGate.WaitAsync(ct);
         try
@@ -349,7 +353,7 @@ public sealed class NoteService : INoteService
 
             await using var transaction = await _db.Database.BeginTransactionAsync(ct);
 
-            var result = await CreateCoreAsync(bookId, dto, createdAt, ct);
+            var result = await CreateCoreAsync(bookId, dto, createdAt, ct, contentIsProcessed);
             if (!result.Success)
             {
                 // No receipt for a rejection: the client can correct the reason

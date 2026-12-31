@@ -50,7 +50,7 @@ public sealed class MobileAudiobookCaptureEndpointTests : IClassFixture<LibraryE
                 "assistant", "book_edit", "book_delete", "cover_write", "collections_write",
                 "editions_write", "topics_write", "topic_kinds_write", "reading_list_link",
                 "assistant_voice", "read_aloud", "read_along", "writings", "isbn_lookup",
-                "discover", "add_edition");
+                "discover", "add_edition", "page_capture");
     }
 
     [Fact]

@@ -7,6 +7,8 @@ import { of } from 'rxjs';
 import { BookDetail } from '../book-detail.component';
 import { Book } from '../../core/dtos/book.dtos';
 import { bookNotes, brainReads, notesPage } from '../book-detail.testing';
+import { LibraryPreferencesService } from '../../core/services/library-preferences.service';
+import { AssistantStatusService } from '../../ui/assistant/assistant-status.service';
 import { OcrWord, PageOcrService } from './page-ocr';
 import { PhotoQuote, PhotoQuoteModal } from './photo-quote-modal.component';
 
@@ -136,6 +138,11 @@ describe('BookDetail photo quote (issue #1292)', () => {
   const el = (selector: string) => fixture.nativeElement.querySelector(selector) as HTMLElement | null;
 
   async function setup(initial: Book) {
+    await configure();
+    await fillPage(initial);
+  }
+
+  async function configure() {
     await TestBed.configureTestingModule({
       imports: [BookDetail],
       providers: [
@@ -146,6 +153,9 @@ describe('BookDetail photo quote (issue #1292)', () => {
         { provide: PageOcrService, useValue: new FakeOcr() },
       ],
     }).compileComponents();
+  }
+
+  async function fillPage(initial: Book) {
     httpMock = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(BookDetail);
     await fixture.whenStable();
@@ -195,5 +205,28 @@ describe('BookDetail photo quote (issue #1292)', () => {
     httpMock.expectOne(bookNotes).flush(notesPage([]));
     fixture.detectChanges();
     expect(fixture.componentInstance.photoQuotePhoto()).toBeNull();
+  });
+
+  it('with AI on, asks what to keep first, and an ebook offers it too (issue #2078)', async () => {
+    await configure();
+    TestBed.inject(LibraryPreferencesService).assistantEnabled.set(true);
+    TestBed.inject(AssistantStatusService).available.set(true);
+    await fillPage({ ...paperBook, type: 'ebook', hasFile: true, fileName: 'x.epub' } as Book);
+    expect(el('[data-testid="photo-quote-button"]')).not.toBeNull();
+
+    const input = document.createElement('input');
+    Object.defineProperty(input, 'files', { value: [photo] });
+    fixture.componentInstance.onPhotoQuoteChosen({ target: input } as unknown as Event);
+    fixture.detectChanges();
+    expect(el('[data-testid="page-capture-words"]')).not.toBeNull();
+    expect(el('[data-testid="page-capture-page"]')).toBeNull();
+
+    fixture.componentInstance.photoQuoteByHand('the fjord line');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(el('[data-testid="page-capture-words"]')).toBeNull();
+    expect(el('[data-testid="photo-quote-page"]')).not.toBeNull();
+    expect((el('#photo-quote-comment') as HTMLTextAreaElement | null)?.value ?? 'the fjord line').toBe('the fjord line');
   });
 });

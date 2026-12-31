@@ -66,6 +66,7 @@ public static class MobileProtocolEndpoints
         features.Add("isbn_lookup");
         features.Add("discover");
         features.Add("add_edition");
+        features.Add("page_capture");
         return features;
     }
 
@@ -129,6 +130,7 @@ public static class MobileProtocolEndpoints
         authed.MapMobileWritingsRoutes();
         authed.MapMobileBookLookupRoute();
         authed.MapMobileDiscoverRoutes();
+        authed.MapMobilePageCaptureRoute();
 
         return true;
     }

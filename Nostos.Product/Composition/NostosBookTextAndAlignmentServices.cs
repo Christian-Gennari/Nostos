@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Nostos.Product.Alignment;
 using Nostos.Product.BookText;
 using Nostos.Product.Services.Ai;
+using Nostos.Product.Services.PageCapture;
 
 namespace Nostos.Product.Composition;
 
@@ -28,6 +29,8 @@ internal static class NostosBookTextAndAlignmentServices
         services.AddScoped<BookTextChapters>();
         services.AddScoped<IBookTextSearchService, BookTextSearchService>();
         services.AddScoped<IBookTextQuoteFinder, BookTextQuoteFinder>();
+        services.AddScoped<IBookTextPageFinder, BookTextPageFinder>();
+        services.AddScoped<IPageCaptureService, PageCaptureService>();
         services.TryAddScoped<IBookPassageAnchors, BookPassageAnchors>();
         services.AddScoped<BookTextBackfillService>();
 

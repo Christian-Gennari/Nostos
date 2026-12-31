@@ -1,4 +1,4 @@
-import { OcrWord, selectionText, tesseractLanguage, textBounds, toWords } from './page-ocr';
+import { OcrWord, printedPage, selectionText, tesseractLanguage, textBounds, toWords } from './page-ocr';
 
 describe('photo quote OCR helpers (issue #1292)', () => {
   it('maps a book language to a Tesseract language, English by default', () => {
@@ -77,5 +77,30 @@ describe('photo quote OCR helpers (issue #1292)', () => {
   it('keeps the whole photo when nothing stands out', () => {
     const grey = new Uint8ClampedArray(64 * 64).fill(200);
     expect(textBounds(grey, 64, 64)).toEqual({ x: 0, y: 0, width: 64, height: 64 });
+  });
+});
+
+describe('printedPage', () => {
+  const line = (n: number, ...texts: string[]): OcrWord[] =>
+    texts.map((text) => ({ text, confidence: 90, paragraph: n, line: n }));
+  const body = [1, 2, 3, 4].flatMap((n) => line(n, 'seven', '1864', 'words'));
+
+  it('reads the number in a running header or a footer', () => {
+    expect(printedPage([...line(0, 'NOTES', 'FROM', 'UNDERGROUND', '21'), ...body], 18)).toBe(21);
+    expect(printedPage([...line(0, 'VII'), ...body, ...line(9, '22')], 18)).toBe(22);
+  });
+
+  it('does not take a chapter number, a year or a doubtful reading for the page', () => {
+    expect(printedPage([...line(0, '7'), ...body], 143)).toBeNull();
+    expect(printedPage([...line(0, 'St', 'Petersburg', '1864'), ...body], 18)).toBeNull();
+    expect(printedPage([{ text: '21', confidence: 40, paragraph: 0, line: 0 }, ...body], 18)).toBeNull();
+  });
+
+  it('without a page to compare with, takes only a running header or a lone last line', () => {
+    expect(printedPage([...line(0, 'NOTES', 'FROM', 'UNDERGROUND', '21'), ...body], null, 136)).toBe(21);
+    expect(printedPage([...body, ...line(9, '22')], null, 136)).toBe(22);
+    expect(printedPage([...line(0, '7'), ...body], null, 136)).toBeNull();
+    expect(printedPage([...line(0, 'St', 'Petersburg', '1864'), ...body], null)).toBeNull();
+    expect(printedPage([...line(0, 'NOTES', '210'), ...body], null, 136)).toBeNull();
   });
 });

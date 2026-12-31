@@ -494,6 +494,45 @@ sends neither keeps the original non-idempotent behaviour.
 **Response:** `201 Created` with `NoteDto`. An unknown `highlightColour` or a
 malformed body is a `400`; an unknown `bookId` is a `404`.
 
+### `POST /api/books/{bookId}/page-captures`
+
+Turns a photographed page and a few words about it into a highlight with a
+note. The client reads the photo's text on the device and sends only the text,
+which may be rough: it is used to find the page in the book's own text, or in
+another edition of the same work. A model then picks the sentences the words
+point at, by number. The quote is always the edition's own text. Needs AI.
+Also at `/mobile/v1/books/{bookId}/page-captures`, on a server that lists the
+`page_capture` feature.
+
+**Body:**
+
+```json
+{
+  "pageText": "the recognised page (at most 20,000 characters)",
+  "words": "which part to keep, and the reader's thought (at most 4,000)",
+  "page": 21,
+  "spoken": true,
+  "clientId": "string?",
+  "idempotencyKey": "string?"
+}
+```
+
+**Response:** `200 OK`
+
+```json
+{ "outcome": "saved", "note": { } }
+```
+
+`note` is a `NoteDto` when `outcome` is `saved`, otherwise null and nothing was
+saved: `page_not_found` (another translation, or an unreadable photo),
+`no_digital_edition`, `text_not_ready`, `passage_unclear`. Only `saved` and
+`passage_unclear` made an AI call. The words as given stay with the note as its
+raw transcript.
+
+Failures: `400` an empty or too long body, `403`/`503` no AI for this account or
+server, `404` unknown book, `429` a rate or usage limit, `502`/`504` the AI
+service failed.
+
 ### `PUT /api/notes/{id}`
 
 Update a note. Re-processes `[[topic]]` links.

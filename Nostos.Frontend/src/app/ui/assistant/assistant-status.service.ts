@@ -1,9 +1,10 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 
-/** The wire shape of `GET /api/assistant/status` — one boolean, nothing else. */
+/** The wire shape of `GET /api/assistant/status` — what the server can run, nothing else. */
 export interface AssistantStatusDto {
   available: boolean;
+  voiceAvailable: boolean;
 }
 
 /**
@@ -24,6 +25,9 @@ export class AssistantStatusService {
   /** Whether the server can run the assistant. */
   readonly available = signal(false);
 
+  /** Whether the server can turn a recording into text. */
+  readonly voiceAvailable = signal(false);
+
   private requested = false;
 
   /** Fetches the status once per session; later visits reuse the answer. */
@@ -36,8 +40,14 @@ export class AssistantStatusService {
   /** Refetches the status, so a settings visit reflects the server as it is now. */
   refresh(): void {
     this.http.get<AssistantStatusDto>('/api/assistant/status').subscribe({
-      next: (status) => this.available.set(status.available === true),
-      error: () => this.available.set(false),
+      next: (status) => {
+        this.available.set(status.available === true);
+        this.voiceAvailable.set(status.voiceAvailable === true);
+      },
+      error: () => {
+        this.available.set(false);
+        this.voiceAvailable.set(false);
+      },
     });
   }
 }

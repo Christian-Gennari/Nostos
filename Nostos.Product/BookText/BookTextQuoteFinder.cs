@@ -111,7 +111,7 @@ public sealed class BookTextQuoteFinder(
         if ((await library.GetBookAsync(request.BookId, ct)).Data is not BookDto book)
             return Empty(BookTextQuoteFindStatus.BookNotFound);
 
-        var sources = await ReadySourcesAsync(book, ct);
+        var sources = await BookTextEditions.ReadyAsync(index, library, book, ct);
         if (sources.Ready.Count == 0)
         {
             return Empty(sources.AnyPending
@@ -238,46 +238,8 @@ public sealed class BookTextQuoteFinder(
 
     private static BookTextQuoteFindResult Empty(BookTextQuoteFindStatus status) => new(status, [], 0);
 
-    private sealed record Source(BookDto Book, BookTextIngestionState State);
-
-    private async Task<(List<Source> Ready, bool AnyPending)> ReadySourcesAsync(BookDto book, CancellationToken ct)
-    {
-        var editions = new List<BookDto> { book };
-        foreach (var edition in (book.OtherEditions ?? [])
-            .Where(edition => edition.HasFile)
-            .OrderBy(edition => FormatRank(edition.FileName))
-            .ThenBy(edition => edition.Id))
-        {
-            if ((await library.GetBookAsync(edition.Id, ct)).Data is BookDto other)
-                editions.Add(other);
-        }
-
-        var ready = new List<Source>();
-        var anyPending = false;
-        foreach (var edition in editions.Where(edition => edition.HasFile))
-        {
-            var state = await index.GetStateAsync(edition.Id, ct);
-            if (state is null)
-                continue;
-            if (state.Status == BookTextIngestionStatus.Ready)
-                ready.Add(new Source(edition, state));
-            else if (state.Status is BookTextIngestionStatus.Pending or BookTextIngestionStatus.Processing)
-                anyPending = true;
-        }
-
-        return (ready, anyPending);
-    }
-
-    // By file name: an edition's type says "ebook" for EPUB and PDF alike.
-    private static int FormatRank(string? fileName) => Path.GetExtension(fileName)?.ToLowerInvariant() switch
-    {
-        ".epub" => 0,
-        ".pdf" => 1,
-        _ => 2,
-    };
-
     private async Task<List<Match>> FindInSourceAsync(
-        Source source,
+        BookTextEdition source,
         BookTextQuoteFindRequest request,
         IReadOnlyList<QuoteToken> startPhrase,
         IReadOnlyList<QuoteToken> endPhrase,
