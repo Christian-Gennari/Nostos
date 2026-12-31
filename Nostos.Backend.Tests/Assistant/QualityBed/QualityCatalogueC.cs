@@ -119,7 +119,7 @@ internal static partial class QualityCatalogue
                             "searching_material", "searching_books", "opening_evidence",
                             "saving_note", "updating_collection", "linking_note",
                             "applying_action", "checking_library", "searching_notes",
-                            "opening_source",
+                            "opening_source", "reading_results",
                         };
                         var unknown = context.Turn.Activities
                             .Select(a => a.Code)

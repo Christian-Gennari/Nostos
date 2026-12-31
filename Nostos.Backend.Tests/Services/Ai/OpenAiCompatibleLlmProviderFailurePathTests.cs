@@ -105,6 +105,21 @@ public sealed class OpenAiCompatibleLlmProviderFailurePathTests
 
         failure.Code.Should().Be(LlmErrorCodes.Provider);
         failure.Message.Should().Contain("could not be reached");
+        failure.Transient.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(502, true)]
+    [InlineData(503, true)]
+    [InlineData(400, false)]
+    [InlineData(404, false)]
+    public async Task Only_a_server_side_status_is_marked_worth_a_second_try(int status, bool transient)
+    {
+        await using var server = LoopbackHttpServer.Responding(status, "{}");
+
+        var failure = await FailureOf(Provider(server.BaseUrl));
+
+        failure.Transient.Should().Be(transient);
     }
 
     [Fact]

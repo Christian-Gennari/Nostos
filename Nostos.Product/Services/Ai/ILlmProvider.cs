@@ -135,6 +135,13 @@ public sealed class LlmException(string code, string message) : Exception(messag
 {
     public string Code { get; } = code;
 
+    /// <summary>
+    /// True when the same request may well succeed a moment later: the gateway
+    /// was unreachable or answered 5xx. The turn then tries that one call again
+    /// before it reports a failure. Off unless a provider says so.
+    /// </summary>
+    public bool Transient { get; init; }
+
     public static LlmException Disabled() => new(
         LlmErrorCodes.Disabled,
         "The assistant is disabled. Set Assistant:Enabled=true and configure a provider to use it.");
@@ -159,9 +166,12 @@ public sealed class LlmException(string code, string message) : Exception(messag
         LlmErrorCodes.Timeout,
         "Ask Nostos timed out while contacting the AI service.");
 
-    public static LlmException ProviderFailure(string detail) => new(
+    public static LlmException ProviderFailure(string detail, bool transient = false) => new(
         LlmErrorCodes.Provider,
-        $"The assistant provider failed: {detail}");
+        $"The assistant provider failed: {detail}")
+    {
+        Transient = transient,
+    };
 
     public static LlmException InvalidResponse(string detail) => new(
         LlmErrorCodes.InvalidResponse,

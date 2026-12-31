@@ -129,7 +129,7 @@ public sealed class AssistantCapabilityRegistryTests : IClassFixture<SqliteTestF
 
         // And the sentence is the one the model actually receives.
         var builder = new AssistantConversationBuilder(
-            h.Registry, new AssistantContextPacker(new AssistantOptions()));
+            h.Registry, new AssistantContextPacker(new AssistantOptions()), TimeProvider.System);
         var conversation = builder.BuildConversation(new AssistantTurnRequest(
             "client", "turn", "What can you do?", new AssistantContextDto("other", "/")));
 
@@ -141,7 +141,7 @@ public sealed class AssistantCapabilityRegistryTests : IClassFixture<SqliteTestF
     {
         var h = CreateHarness();
         var builder = new AssistantConversationBuilder(
-            h.Registry, new AssistantContextPacker(new AssistantOptions()));
+            h.Registry, new AssistantContextPacker(new AssistantOptions()), TimeProvider.System);
         var conversation = builder.BuildConversation(new AssistantTurnRequest(
             "client", "turn", "Move my Le Guin books into a new collection.", new AssistantContextDto("other", "/")));
 
@@ -154,7 +154,7 @@ public sealed class AssistantCapabilityRegistryTests : IClassFixture<SqliteTestF
     {
         var h = CreateHarness();
         var builder = new AssistantConversationBuilder(
-            h.Registry, new AssistantContextPacker(new AssistantOptions()));
+            h.Registry, new AssistantContextPacker(new AssistantOptions()), TimeProvider.System);
         var conversation = builder.BuildConversation(new AssistantTurnRequest(
             "client", "turn", "What can you do?", new AssistantContextDto("other", "/")));
 
