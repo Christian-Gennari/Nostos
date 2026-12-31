@@ -59,7 +59,7 @@ public sealed class AssistantOrchestrator(
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly IAssistantOwner _owner = owner ?? SingleAssistantOwner.Instance;
     private readonly AssistantConversationBuilder _conversation =
-        new(registry, new AssistantContextPacker(options));
+        new(registry, new AssistantContextPacker(options), timeProvider ?? TimeProvider.System);
     private readonly AssistantCapturePolicy _capturePolicy = new(library);
     private readonly AssistantCaptureIntentGuard _captureIntentGuard = new(library);
     private readonly AssistantTurnMetering _metering = new(
@@ -152,6 +152,17 @@ public sealed class AssistantOrchestrator(
     /// ask this again only within the bounded book-resolution attempt budget.
     /// </summary>
     public const string BookNotFoundQuestion = "I could not find that book. Which book is this for?";
+
+    /// <summary>
+    /// Sent once when a turn is stopped by its tool limit or a repeated search
+    /// but already holds evidence: answer from that instead of returning nothing.
+    /// </summary>
+    internal const string AnswerFromEvidencePrompt =
+        "No more tool calls are available in this turn. Answer the user's last message now, only from what the tools "
+        + "already returned, with its [^n] markers. If that is not enough for a full answer, say plainly which part is missing.";
+
+    /// <summary>The pause before the one retry of a transient provider failure.</summary>
+    private static readonly TimeSpan TransientRetryDelay = TimeSpan.FromMilliseconds(500);
 
     /// <summary>The prompt kind the client answers with a title or numbered candidate.</summary>
     public const string BookPromptKind = "book";
@@ -307,6 +318,8 @@ public sealed class AssistantOrchestrator(
         // True when the most recent tool round consisted only of successful
         // canonical writes, i.e. the model had nothing left to do but reply.
         var lastRoundOnlySucceededMutations = false;
+        var retriedTransientFailure = false;
+        var evidenceReported = 0;
 
         var dispatcher = new AssistantCapabilityDispatcher(
             registry,
@@ -378,6 +391,12 @@ public sealed class AssistantOrchestrator(
                     completionRequest = completionRequest with { MaxTokens = affordable };
             }
 
+            if (activity is not null && evidenceReferences.Count > evidenceReported)
+            {
+                evidenceReported = evidenceReferences.Count;
+                await activity(AssistantTurnActivities.ReadingResults);
+            }
+
             executionMeter.RecordUpstreamRequest();
 
             AssistantUpstreamResult upstream;
@@ -396,6 +415,28 @@ public sealed class AssistantOrchestrator(
             {
                 stopReason = AssistantTurnStopReason.SafetyCeiling;
                 break;
+            }
+
+            // A gateway hiccup must not cost the user the turn. The failed call
+            // ran no tool, so sending it again repeats nothing; once per turn, and
+            // still inside the turn's clocks and the host's budget.
+            if (upstream is { Outcome: AssistantUpstreamOutcome.ProviderFailed, Failure.Transient: true }
+                && !retriedTransientFailure)
+            {
+                retriedTransientFailure = true;
+                logger.LogInformation("Ask Nostos retries one transient provider failure.");
+                try
+                {
+                    await Task.Delay(TransientRetryDelay, _time, ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    stopReason = AssistantTurnStopReason.Cancelled;
+                    break;
+                }
+
+                iteration--;
+                continue;
             }
 
             if (upstream.Outcome is AssistantUpstreamOutcome.RequestTimedOut
@@ -666,6 +707,22 @@ public sealed class AssistantOrchestrator(
 
         }
 
+        // The turn ran out of tool rounds, or began to repeat itself, while it
+        // held passages that may already answer the question. One closing call
+        // turns them into an answer. Only for a turn that read: a turn that
+        // changed or staged anything keeps the server's own words about it.
+        if (stopReason is AssistantTurnStopReason.SafetyCeiling or AssistantTurnStopReason.RepeatedToolLoop
+            && evidenceReferences.Count > 0
+            && draft.IsEmpty
+            && !mutationCompleted
+            && !mutationFailed
+            && await AnswerFromEvidenceAsync(messages, tools, executionMeter, usageLease, ct) is { } closing)
+        {
+            lastAssistantContent = closing.Content;
+            replyCutShort = string.Equals(closing.FinishReason, "length", StringComparison.OrdinalIgnoreCase);
+            stopReason = AssistantTurnStopReason.Completed;
+        }
+
         // The turn's ending — changeset, ceiling, error precedence, reply and the
         // three reply guards — belongs to AssistantTurnFinalizer. The loop above
         // only reports what it observed.
@@ -715,6 +772,50 @@ public sealed class AssistantOrchestrator(
             final.Error,
             evidenceReferences,
             retrieval.ResolvedBook);
+    }
+
+    /// <summary>
+    /// The closing call of a turn stopped while it held evidence. It obeys the
+    /// same clocks and host budget as every other call, runs no tool, and returns
+    /// null whenever it cannot produce prose: the turn then ends as it would have.
+    /// </summary>
+    private async Task<LlmCompletion?> AnswerFromEvidenceAsync(
+        List<LlmMessage> messages,
+        IReadOnlyList<LlmToolDefinition> tools,
+        AssistantExecutionMeter executionMeter,
+        AiUsageLease? usageLease,
+        CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested || _clocks.Open(executionMeter.Snapshot()) is not { } window)
+            return null;
+
+        // The tools stay declared: some providers refuse a conversation that
+        // contains tool results without them. A call it still asks for is ignored.
+        var request = new LlmCompletionRequest(
+            [.. messages, LlmMessage.System(AnswerFromEvidencePrompt)],
+            tools,
+            MaxResponseTokens);
+        var budget = usageLease?.LlmBudget;
+        if (budget is not null)
+        {
+            var affordable = budget.MaxOutputTokens(request);
+            if (affordable < MinBudgetedResponseTokens)
+                return null;
+            if (affordable < request.MaxTokens)
+                request = request with { MaxTokens = affordable };
+        }
+
+        executionMeter.RecordUpstreamRequest();
+        using var call = _clocks.Begin(window, ct);
+        var upstream = await call.CompleteAsync(llm, request);
+        if (upstream.Completion is not { } completion)
+            return null;
+
+        executionMeter.RecordCompletion(completion);
+        budget?.Record(completion);
+        return completion.ToolCalls.Count == 0 && !string.IsNullOrWhiteSpace(completion.Content)
+            ? completion
+            : null;
     }
 
     /// <summary>

@@ -52,6 +52,8 @@ The limits were first chosen after exercising representative library, notes, cap
 
 A separate provider run recorded 900 turns. It found a 31,875-token maximum and eight calls that stalled for 141–145 seconds. Those observations supported the token and time headroom. The 60 s request clock cuts those stalls well before the 90 s turn budget can. They describe that test provider and transport only; BYOK provider prices and token accounting vary, so Nostos does not estimate customer spend in the public product.
 
+Two calls sit beside the ordinary loop, both inside the clocks, the token ceiling and any host budget. If a turn reaches the call limit or repeats a tool batch while it holds evidence and has changed nothing, one closing call (so at most limit + 1) asks for an answer from that evidence; when it returns no prose, the limit message below stands. And one provider failure per turn that is worth a second try (gateway unreachable, HTTP 5xx) is sent again after half a second; it does not count against the call limit, because it ran no tool.
+
 On reaching a limit, Ask Nostos returns the completed work it can identify and explains that the turn stopped before finishing. Staged library changes become a review marked as possibly incomplete. User-input prompts keep their own result type. Missing token usage is never reported as zero, and no prompt, reply, tool arguments, tool results, or library content are stored in the execution metrics.
 
 Provider-specific usage reporting and any commercial allowance policy belong to the host. The public SelfHosted host uses BYOK credentials and has no Nostos subscription or metering requirement.

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Nostos.Backend.Services.Ai;
 using Nostos.Shared.Dtos;
@@ -11,7 +12,8 @@ namespace Nostos.Backend.Integrations.Assistant;
 /// </summary>
 internal sealed class AssistantConversationBuilder(
     AssistantCapabilityRegistry registry,
-    AssistantContextPacker contextPacker)
+    AssistantContextPacker contextPacker,
+    TimeProvider time)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -25,6 +27,13 @@ internal sealed class AssistantConversationBuilder(
         messages.Add(LlmMessage.System(
             "Current application context (JSON). Nulls mean the app does not know that value; never invent it. "
             + contextJson));
+
+        // Notes, books and To read entries carry dates; without today's, "this
+        // week" or "last month" is a guess. Kept out of the fixed prompt above so
+        // that prefix stays identical from day to day (providers cache it).
+        messages.Add(LlmMessage.System(string.Create(
+            CultureInfo.InvariantCulture,
+            $"Today is {time.GetUtcNow():dddd d MMMM yyyy} (UTC). Use it to resolve relative dates such as \"this week\".")));
 
         // The Brain review flow is named explicitly, not left to be inferred from
         // the context blob: the note id is what notes_read_for_review needs, and
@@ -164,9 +173,9 @@ internal sealed class AssistantConversationBuilder(
         An explicitly named note or topic in the user's message beats the ambient context. If a target is ambiguous or matches only weakly, ask one short clarifying question instead of guessing.
 
         Nostos product knowledge:
-        - The Library already has search, sorting, status filters (Not started, Reading, Favorites, Finished, Unsorted), and built-in format filters for Audiobooks, eBooks and PDFs.
+        - The Library already has search, sorting, filters for Not started, Reading, Favourites, Finished and Unsorted, and built-in format filters for Audiobooks, Ebooks and PDFs.
         - Collections are hierarchical, user-defined structures for durable themes, projects, curricula, reading paths or other meaningful groupings. A book may belong to more than one collection.
-        - Do not recommend collections merely to recreate a Library filter or sort that already exists. In particular, an Audiobooks/eBooks/PDFs collection is normally redundant because format filtering is built in.
+        - Do not recommend collections merely to recreate a Library filter or sort that already exists. In particular, an Audiobooks/Ebooks/PDFs collection is normally redundant because format filtering is built in.
         - You cannot delete books or their files, delete notes, or change settings, AI connections, backups or imports. When asked, say so in one sentence and say where the user does it: a book is deleted from its own page (Edit → Delete), a note from Brain, and the rest lives in Settings. Do not offer a workaround.
         - Notes and quotes belong to books and may be linked to existing topics. The Brain is for relationships between notes and topics; its Unsorted place (with Sort one by one) holds the notes that are not yet linked.
         - The current application context tells you what surface, book, passage and reading position Nostos already knows. Use it rather than asking the user to repeat known context.

@@ -231,6 +231,13 @@ public sealed class AssistantTurnMutationLease(Action complete) : IDisposable
 /// </summary>
 public static class AssistantTurnActivities
 {
+    /// <summary>
+    /// The model is reading what a retrieval returned. Without it the panel kept
+    /// saying "Searching…" through the longest part of the turn.
+    /// </summary>
+    public static readonly AssistantTurnActivityDto ReadingResults =
+        new("reading_results", "Reading what I found…");
+
     public static AssistantTurnActivityDto? ForCapability(AssistantCapability capability)
     {
         ArgumentNullException.ThrowIfNull(capability);

@@ -2327,13 +2327,13 @@ public sealed class AssistantOrchestratorTests : IClassFixture<SqliteTestFixture
         var messages = h.Llm.LastRequest.Messages;
 
         // The exact conversation the provider sees: the behaviour contract, the
-        // untrusted history as ordinary turns, the identity, then the new turn.
+        // context, today's date, the untrusted history as ordinary turns, the identity, then the new turn.
         messages.Select(m => m.Role).Should().Equal(
-            "system", "system", "user", "assistant", "user", "system", "user");
-        messages[2].Content.Should().Be("First question.");
-        messages[3].Content.Should().Be("First answer.");
-        messages[4].Content.Should().Be("Second question.");
-        messages[6].Content.Should().Be("And what about that?");
+            "system", "system", "system", "user", "assistant", "user", "system", "user");
+        messages[3].Content.Should().Be("First question.");
+        messages[4].Content.Should().Be("First answer.");
+        messages[5].Content.Should().Be("Second question.");
+        messages[7].Content.Should().Be("And what about that?");
 
         // The history sits after the context message and before the final turn.
         var contextIndex = messages
@@ -2410,9 +2410,9 @@ public sealed class AssistantOrchestratorTests : IClassFixture<SqliteTestFixture
         messages.Should().NotContain(m => m.Content != null && m.Content.Contains("unrestricted"));
         messages.Should().ContainSingle(m => m.Role == "user" && m.Content == "A real question.");
 
-        // Only the orchestrator's own three system messages exist; an unknown
+        // Only the orchestrator's own four system messages exist; an unknown
         // role never bought a privileged slot.
-        messages.Where(m => m.Role == "system").Should().HaveCount(3);
+        messages.Where(m => m.Role == "system").Should().HaveCount(4);
     }
 
     [Fact]
@@ -2499,7 +2499,7 @@ public sealed class AssistantOrchestratorTests : IClassFixture<SqliteTestFixture
 
         var prompt = h.Llm.LastRequest.Messages[0].Content!;
 
-        prompt.Should().Contain("built-in format filters for Audiobooks, eBooks and PDFs");
+        prompt.Should().Contain("built-in format filters for Audiobooks, Ebooks and PDFs");
         prompt.Should().Contain("Do not recommend collections merely to recreate a Library filter");
         prompt.Should().Contain("prefer library_overview");
         prompt.Should().Contain("structured tools available in this turn");
@@ -2630,9 +2630,9 @@ public sealed class AssistantOrchestratorTests : IClassFixture<SqliteTestFixture
         h.Llm.CallCount.Should().Be(1);
         var messages = h.Llm.LastRequest.Messages;
 
-        // The behaviour contract, the context JSON, the identity, the turn: no
+        // The behaviour contract, the context JSON, today's date, the identity, the turn: no
         // history and therefore no assistant turns at all.
-        messages.Select(m => m.Role).Should().Equal("system", "system", "system", "user");
+        messages.Select(m => m.Role).Should().Equal("system", "system", "system", "system", "user");
         messages.Should().OnlyContain(m => m.Role != "assistant");
         messages[messages.Count - 1].Content.Should().Be("Hello.");
         messages[0].Content.Should().Contain("You have structured Nostos tools");
@@ -3602,6 +3602,132 @@ public sealed class AssistantOrchestratorTests : IClassFixture<SqliteTestFixture
         response.Evidence.Should().Contain(item =>
             item.Handle.Kind == KnowledgeEvidenceKinds.Note
             && item.Handle.NoteId == crossBookNote);
+    }
+
+    private static IKnowledgeRetrievalService OneNoteFound()
+    {
+        var noteId = Guid.NewGuid();
+        var bookId = Guid.NewGuid();
+        return new SequencedKnowledgeRetrievalService(
+            new KnowledgeSearchResponse(
+                ["wick"],
+                [new KnowledgeNoteEvidence(
+                    new KnowledgeEvidenceHandle(KnowledgeEvidenceKinds.Note, NoteId: noteId, BookId: bookId),
+                    noteId,
+                    bookId,
+                    "The Lamp Book",
+                    "Never trim a lit wick.",
+                    [],
+                    DateTime.UtcNow,
+                    null,
+                    "unknown",
+                    null,
+                    false)],
+                [], [], [], true));
+    }
+
+    private static LlmCompletion SearchCall(string query) => new(
+        null,
+        "tool_calls",
+        [new LlmToolCall(
+            Guid.NewGuid().ToString("N"),
+            "knowledge_search",
+            JsonSerializer.Serialize(new { query }))]);
+
+    [Fact]
+    public async Task A_turn_at_its_tool_limit_answers_from_the_evidence_it_holds()
+    {
+        var h = CreateHarness(maxToolIterations: 2, knowledge: OneNoteFound());
+        h.Llm.Responder = call => call <= 2
+            ? SearchCall($"wick {call}")
+            : new LlmCompletion("Your note says never to trim a lit wick.[^1]", "stop", []);
+
+        var response = await h.Orchestrator.HandleTurnAsync(Turn(
+            "What did I note about wicks?",
+            Context(surface: "second-brain", route: "/second-brain")));
+
+        response.Reply.Should().Contain("never to trim a lit wick");
+        response.Evidence.Should().ContainSingle();
+        h.Llm.CallCount.Should().Be(3);
+        h.Llm.LastRequest.Messages[^1].Content.Should().Be(AssistantOrchestrator.AnswerFromEvidencePrompt);
+    }
+
+    [Fact]
+    public async Task A_repeated_search_is_closed_with_an_answer_when_it_already_found_something()
+    {
+        var h = CreateHarness(knowledge: OneNoteFound());
+        h.Llm.Responder = call => call <= 2
+            ? SearchCall("wick")
+            : new LlmCompletion("Your note says never to trim a lit wick.[^1]", "stop", []);
+
+        var response = await h.Orchestrator.HandleTurnAsync(Turn(
+            "What did I note about wicks?",
+            Context(surface: "second-brain", route: "/second-brain")));
+
+        response.Reply.Should().Contain("never to trim a lit wick");
+        h.Llm.CallCount.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task A_closing_call_that_still_asks_for_a_tool_leaves_the_honest_limit_reply()
+    {
+        var h = CreateHarness(maxToolIterations: 2, knowledge: OneNoteFound());
+        h.Llm.Responder = call => SearchCall($"wick {call}");
+
+        var response = await h.Orchestrator.HandleTurnAsync(Turn(
+            "What did I note about wicks?",
+            Context(surface: "second-brain", route: "/second-brain")));
+
+        response.Reply.Should().Be(AssistantOrchestrator.IncompleteTurnReply);
+        h.Llm.CallCount.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task One_transient_provider_failure_is_retried_and_the_turn_completes()
+    {
+        var h = CreateHarness();
+        h.Llm.Responder = call => call == 1
+            ? throw LlmException.ProviderFailure("HTTP 502", transient: true)
+            : new LlmCompletion("Hello.", "stop", []);
+
+        var response = await h.Orchestrator.HandleTurnAsync(Turn(
+            "Hello.",
+            Context(surface: "second-brain", route: "/second-brain")));
+
+        response.Reply.Should().Be("Hello.");
+        h.Llm.CallCount.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(true, 2)]
+    [InlineData(false, 1)]
+    public async Task A_provider_that_keeps_failing_is_reported_after_at_most_one_retry(bool transient, int calls)
+    {
+        var h = CreateHarness();
+        h.Llm.Responder = _ => throw LlmException.ProviderFailure("HTTP 502", transient);
+
+        var act = () => h.Orchestrator.HandleTurnAsync(Turn(
+            "Hello.",
+            Context(surface: "second-brain", route: "/second-brain")));
+
+        await act.Should().ThrowAsync<LlmException>().Where(ex => ex.Code == LlmErrorCodes.Provider);
+        h.Llm.CallCount.Should().Be(calls);
+    }
+
+    [Fact]
+    public async Task The_model_is_told_todays_date_outside_the_fixed_prompt()
+    {
+        var h = CreateHarness();
+        h.Llm.Returns("Hello.");
+
+        await h.Orchestrator.HandleTurnAsync(Turn(
+            "What did I note this week?",
+            Context(surface: "second-brain", route: "/second-brain")));
+
+        var messages = h.Llm.LastRequest.Messages;
+        messages[0].Content.Should().NotContain("Today is");
+        messages.Should().ContainSingle(m => m.Role == "system" && m.Content!.StartsWith("Today is "))
+            .Which.Content.Should().Contain(DateTime.UtcNow.Year.ToString());
     }
 
     [Fact]

@@ -71,7 +71,9 @@ public sealed class OpenAiCompatibleLlmProvider(
         }
         catch (HttpRequestException ex)
         {
-            throw LlmException.ProviderFailure($"the gateway could not be reached ({ex.Message})");
+            throw LlmException.ProviderFailure(
+                $"the gateway could not be reached ({ex.Message})",
+                transient: true);
         }
         catch (TaskCanceledException)
         {
@@ -94,7 +96,8 @@ public sealed class OpenAiCompatibleLlmProvider(
             {
                 var detail = await ProviderErrorDetail.ReadAsync(response, ct);
                 throw LlmException.ProviderFailure(
-                    $"HTTP {(int)response.StatusCode}{(detail is null ? string.Empty : $": {detail}")}");
+                    $"HTTP {(int)response.StatusCode}{(detail is null ? string.Empty : $": {detail}")}",
+                    transient: (int)response.StatusCode >= 500);
             }
 
             var responseBody = await response.Content.ReadAsStringAsync(ct);
