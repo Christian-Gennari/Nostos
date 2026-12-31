@@ -94,3 +94,13 @@ Production-build screenshots under `Nostos.Frontend/e2e/visual-evidence/`:
 `rewrite-original-desktop.png`, inspected at their original size. The behavior
 is shared between deployments; hosted Cloud authentication, PostgreSQL and the
 managed AI path were not exercised and remain unverified by this local run.
+
+## A thought about a photographed page
+
+A page capture (`POST /api/books/{id}/page-captures`, issue #2078) is the one
+place that shortens a thought without being asked. The words do two jobs there:
+they say which passage to keep and what the reader thinks of it, often in one
+breath. The note holds only the thought, short and in the reader's own words,
+with nothing added. What was said is kept in `RawContent` and the mode is
+`clarify`, so **View original** and **Restore original** work as for any other
+rewritten note. Words that only point at a passage save the quote with no note.

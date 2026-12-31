@@ -213,6 +213,7 @@ public static class NostosProductComposition
         api.MapDiscoverEndpoints();
         api.MapTopicsEndpoints();
         api.MapWritingsEndpoints();
+        api.MapPageCaptureEndpoints();
         api.MapTranscriptionEndpoints();
         api.MapReadAloudEndpoints();
         api.MapAssistantEndpoints();

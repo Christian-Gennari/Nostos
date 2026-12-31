@@ -62,6 +62,12 @@ export class PhotoQuoteModal {
   readonly language = input('eng');
   /** The page the book is at, to start the page field from. */
   readonly page = input<number | null>(null);
+  /** Paper has a printed page to save; an ebook has none. */
+  readonly paper = input(true);
+  /** The person's words so far, when they come here from a capture (issue #2078). */
+  readonly startComment = input('');
+  /** The photo's words, when it is already being read. */
+  readonly reading = input<Promise<OcrWord[]> | null>(null);
   readonly pageCount = input<number | null>(null);
   readonly busy = input(false);
 
@@ -101,20 +107,21 @@ export class PhotoQuoteModal {
   readonly canSave = computed(() => this.quote().trim().length > 0 && !this.busy());
 
   private dragging = false;
-  private reading = 0;
+  private run = 0;
 
   constructor() {
     effect(() => {
       const photo = this.photo();
       untracked(() => {
-        this.pageValue.set(this.page());
+        this.pageValue.set(this.paper() ? this.page() : null);
+        if (this.startComment()) this.comment.set(this.startComment());
         if (photo) void this.read(photo);
       });
     });
   }
 
   private async read(photo: Blob): Promise<void> {
-    const run = ++this.reading;
+    const run = ++this.run;
     this.stage.set('reading');
     this.progress.set(null);
     this.words.set([]);
@@ -122,17 +129,18 @@ export class PhotoQuoteModal {
     this.focus.set(null);
     this.quote.set('');
     try {
-      const words = await this.ocr.read(photo, this.language(), (fraction) => {
-        if (run === this.reading) this.progress.set(Math.round(fraction * 100));
-      });
-      if (run !== this.reading) return;
+      const words = await (this.reading() ??
+        this.ocr.read(photo, this.language(), (fraction) => {
+          if (run === this.run) this.progress.set(Math.round(fraction * 100));
+        }));
+      if (run !== this.run) return;
       this.words.set(words);
       this.stage.set(words.length > 0 ? 'select' : 'failed');
     } catch (error) {
       // The user sees "no text"; the console says why (a missing engine
       // file, an unsupported browser) for whoever is debugging it.
       console.warn('Photo quote: reading the page failed', error);
-      if (run === this.reading) this.stage.set('failed');
+      if (run === this.run) this.stage.set('failed');
     }
   }
 

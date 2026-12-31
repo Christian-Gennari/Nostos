@@ -138,7 +138,10 @@ public sealed record CaptureNoteRequest(
     string? HighlightColour = null,
     // APPENDED (issue #1367): the note's own date, for an import that carries the
     // source's. Null => now.
-    DateTime? CreatedAt = null);
+    DateTime? CreatedAt = null,
+    // APPENDED (issue #2078): Content was already written from RawContent in
+    // ProcessingMode by the caller, so it is stored as it is, not rewritten.
+    bool ContentIsProcessed = false);
 
 /// <summary>
 /// Read model for the note-review flow (issue #261): what the note says, which

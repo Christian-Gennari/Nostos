@@ -426,7 +426,7 @@
                 <span>Import failed{{ store.book()?.statusMessage ? ': ' + store.book()?.statusMessage : '.' }}</span>
               </div>
             }
-            @if (isPaperBook()) {
+            @if (canPhotoQuote()) {
             <!-- A quote from a photo of the page (issue #1292): the camera on a
                  phone, the file picker elsewhere. The photo is read on the
                  device and never uploaded. -->
@@ -498,6 +498,18 @@
               </ng-template>
             </div>
 
+            <!-- Photo quotes on their way, or waiting for the person (issue #2078). -->
+            @for (job of pageCaptureJobs(); track job) {
+            <div class="page-capture-job" role="status" data-testid="page-capture-job">
+              @if (job.state === 'working') {
+              <p>Finding the passage. You can read on.</p>
+              } @else {
+              <p>{{ job.reason }} You said: “{{ job.words }}”</p>
+              <button appButton type="button" variant="secondary" size="sm" (click)="finishCaptureByHand(job)">Select the passage</button>
+              <button appButton type="button" variant="ghost" size="sm" (click)="discardCapture(job)">Discard</button>
+              }
+            </div>
+            }
             @if (store.book()?.type !== 'physical') {
             <input
               type="file"
@@ -1048,11 +1060,25 @@
     (unlinkRequest)="askUnlink($event)"
   ></app-editions-modal>
 
+  @if (pageReading()) {
+  <app-page-capture-modal
+    [paper]="isPaperBook()"
+    [page]="paperPage()"
+    [pageCount]="paperPageCount()"
+    (closed)="pageReading.set(null)"
+    (byHand)="photoQuoteByHand($event)"
+    (save)="capturePage($event)"
+  ></app-page-capture-modal>
+  }
+
   @if (photoQuotePhoto(); as photo) {
   <app-photo-quote-modal
     [photo]="photo"
+    [paper]="isPaperBook()"
+    [startComment]="photoQuoteWords()"
+    [reading]="photoQuoteReading()"
     [language]="photoQuoteLanguage()"
-    [page]="paperPage()"
+    [page]="photoQuoteJob()?.page ?? paperPage()"
     [pageCount]="paperPageCount()"
     [busy]="store.noteSaving()"
     (closed)="closePhotoQuote()"

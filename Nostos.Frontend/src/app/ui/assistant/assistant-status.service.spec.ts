@@ -33,6 +33,16 @@ describe('AssistantStatusService', () => {
     expect(service.available()).toBe(true);
   });
 
+  it('knows on its own whether the server can transcribe', () => {
+    service.refresh();
+    http.expectOne('/api/assistant/status').flush({ available: true, voiceAvailable: false });
+    expect(service.voiceAvailable()).toBe(false);
+
+    service.refresh();
+    http.expectOne('/api/assistant/status').flush({ available: true, voiceAvailable: true });
+    expect(service.voiceAvailable()).toBe(true);
+  });
+
   it('treats a failed status request as unavailable', () => {
     service.available.set(true);
     service.refresh();

@@ -56,7 +56,10 @@ interface PendingWorkAction {
 import { AddBookModal } from '../add-book-modal/add-book-modal.component';
 import { EditionsModal, LinkCandidate, WorkMember } from './editions-modal/editions-modal.component';
 import { PhotoQuote, PhotoQuoteModal } from './photo-quote/photo-quote-modal.component';
-import { tesseractLanguage } from './photo-quote/page-ocr';
+import { PageCaptureModal, PageCaptureWords } from './photo-quote/page-capture-modal.component';
+import { PageCaptureJob, PageCaptureService, PageReading } from './photo-quote/page-capture.service';
+import { AssistantStatusService } from '../ui/assistant/assistant-status.service';
+import { OcrWord, tesseractLanguage } from './photo-quote/page-ocr';
 import { ProgressComponent } from '../ui/progress/progress.component';
 import { BookCoverComponent, bookCoverFormat } from '../ui/book-cover/book-cover.component';
 import { ConfirmModal, type ConfirmTone } from '../ui/confirm-modal/confirm-modal.component';
@@ -193,6 +196,7 @@ interface StatusConfirmCopy {
     AddBookModal,
     EditionsModal,
     PhotoQuoteModal,
+    PageCaptureModal,
     ConfirmModal,
     ProgressComponent,
     BookCoverComponent,
@@ -377,6 +381,27 @@ export class BookDetail implements OnInit, OnDestroy {
     this.noteActions.attach({
       replace: (note) => this.store.replaceNote(note),
       remove: (noteId) => this.store.removeNote(noteId),
+    });
+    // A capture that needs the person is brought into view here; elsewhere a message says so.
+    effect(() => this.pageCaptures.shownBook.set(this.store.book()?.id ?? null));
+    this.destroyRef.onDestroy(() => this.pageCaptures.shownBook.set(null));
+    let waiting = 0;
+    effect(() => {
+      const now = this.pageCaptureJobs().filter((job) => job.state === 'needs-you').length;
+      if (now > waiting) {
+        afterNextRender(
+          () => document.querySelector('.page-capture-job:has(button)')?.scrollIntoView?.({ block: 'center' }),
+          { injector: this.injector },
+        );
+      }
+      waiting = now;
+    });
+    // A capture saved in the background shows among the notes at once.
+    effect(() => {
+      const changed = this.pageCaptures.changed();
+      untracked(() => {
+        if (changed && changed.bookId === this.store.book()?.id) this.store.loadNotes(changed.bookId);
+      });
     });
     this.libraryChanges
       .watch()
@@ -897,6 +922,30 @@ export class BookDetail implements OnInit, OnDestroy {
   readonly photoQuotePhoto = signal<Blob | null>(null);
   readonly photoQuoteLanguage = computed(() => tesseractLanguage(this.store.book()?.language));
 
+  private readonly pageCaptures = inject(PageCaptureService);
+  private readonly aiStatus = inject(AssistantStatusService);
+  /** The server can run AI and the person has it on. */
+  private readonly aiReady = computed(() => this.aiStatus.available() && this.preferences.assistantEnabled());
+
+  /**
+   * Paper always. An ebook too when AI can match the page, for reading the
+   * paper copy of a book that is here as a file (issue #2078).
+   */
+  readonly canPhotoQuote = computed(
+    () => this.isPaperBook() || (this.aiReady() && this.store.book()?.type === 'ebook' && !!this.store.book()?.hasFile),
+  );
+
+  /** The photo being read while the person says what to keep. */
+  readonly pageReading = signal<PageReading | null>(null);
+  /** What the manual screen starts from, when it follows a capture. */
+  readonly photoQuoteWords = signal('');
+  readonly photoQuoteReading = signal<Promise<OcrWord[]> | null>(null);
+  readonly photoQuoteJob = signal<PageCaptureJob | null>(null);
+
+  readonly pageCaptureJobs = computed(() =>
+    this.pageCaptures.jobs().filter((job) => job.bookId === this.store.book()?.id),
+  );
+
   @ViewChild('photoQuoteInput') photoQuoteInput?: ElementRef<HTMLInputElement>;
 
   /** Opens the camera on a phone, the file picker elsewhere. */
@@ -912,15 +961,68 @@ export class BookDetail implements OnInit, OnDestroy {
     const file = input.files?.[0];
     // Cleared at once, so picking the same photo again is still a change.
     input.value = '';
-    if (file) this.photoQuotePhoto.set(file);
+    if (!file) return;
+    if (this.aiReady()) {
+      this.closePhotoQuote();
+      this.pageReading.set(this.pageCaptures.read(file, this.photoQuoteLanguage()));
+      return;
+    }
+    this.photoQuoteReading.set(null);
+    this.photoQuotePhoto.set(file);
   }
 
   closePhotoQuote(): void {
     this.photoQuotePhoto.set(null);
+    this.photoQuoteWords.set('');
+    this.photoQuoteReading.set(null);
+    this.photoQuoteJob.set(null);
+  }
+
+  /** Photo and words are in: the person reads on, Nostos does the rest. */
+  capturePage(said: PageCaptureWords): void {
+    const reading = this.pageReading();
+    const book = this.store.book();
+    this.pageReading.set(null);
+    if (!reading || !book) return;
+    void this.pageCaptures.capture(reading, {
+      bookId: book.id,
+      words: said.words,
+      spoken: said.spoken,
+      typedPage: said.page,
+      currentPage: this.paperPage(),
+      pageCount: this.paperPageCount(),
+      paper: this.isPaperBook(),
+    });
+  }
+
+  /** The manual selection, with the photo already read and the words kept. */
+  photoQuoteByHand(words: string): void {
+    const reading = this.pageReading();
+    this.pageReading.set(null);
+    if (reading) this.openPhotoQuote(reading, words);
+  }
+
+  finishCaptureByHand(job: PageCaptureJob): void {
+    this.photoQuoteJob.set(job);
+    this.openPhotoQuote(job.reading, job.words);
+  }
+
+  discardCapture(job: PageCaptureJob): void {
+    this.pageCaptures.discard(job);
+  }
+
+  private openPhotoQuote(reading: PageReading, words: string): void {
+    this.photoQuoteWords.set(words);
+    this.photoQuoteReading.set(reading.words);
+    this.photoQuotePhoto.set(reading.photo);
   }
 
   savePhotoQuote(quote: PhotoQuote): void {
-    this.store.addPhotoQuote(quote, () => this.photoQuotePhoto.set(null));
+    this.store.addPhotoQuote(quote, () => {
+      const job = this.photoQuoteJob();
+      if (job) this.pageCaptures.discard(job);
+      this.closePhotoQuote();
+    });
   }
 
   /** The current status as a dropdown value. */

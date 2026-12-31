@@ -1427,6 +1427,23 @@
   line-height: 1.45;
   color: var(--color-text-muted);
 }
+.page-capture-job {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: inherit;
+  gap: 0.5rem;
+}
+
+.page-capture-job p {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--color-text-muted);
+}
+
 .detail-import-failed {
   flex-basis: 100%;
 }

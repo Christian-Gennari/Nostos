@@ -73,6 +73,7 @@
             ></textarea>
           </app-form-field>
 
+          @if (paper()) {
           <div class="photo-quote-row">
             <app-form-field label="Page" forId="photo-quote-page-number">
               <input
@@ -89,6 +90,7 @@
               />
             </app-form-field>
           </div>
+          }
 
           <app-form-field label="Your note" labelNote="Optional" forId="photo-quote-comment" class="photo-quote-comment">
             <app-note-composer
