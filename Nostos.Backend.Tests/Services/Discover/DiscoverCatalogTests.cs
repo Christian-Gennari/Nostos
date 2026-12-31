@@ -56,6 +56,92 @@ public sealed class DiscoverCatalogTests
     }
 
     [Fact]
+    public async Task The_books_own_page_adds_what_the_article_says_it_argues()
+    {
+        var catalog = Catalog(url => url switch
+        {
+            { Host: "openlibrary.org", AbsolutePath: "/works/OL1W.json" } => "{}",
+            { Host: "openlibrary.org" } => Search,
+            _ when url.Query.Contains("pageids=7", StringComparison.Ordinal) => """
+                {"query":{"pages":{"7":{"extract":"The Human Condition is a 1958 book by Hannah Arendt about human activity.\n\n\n== History ==\nPrinted in Chicago.\n\n\n== Summary ==\nArendt tells labour, work and action apart.\n\n\n=== Labour ===\nLabour is never finished.\n\n\n== Reception ==\nCritics liked it."}}}}
+                """,
+            _ => """
+                {"query":{"pages":{"7":{"pageid":7,"index":1,"title":"The Human Condition (Arendt book)","extract":"The Human Condition is a 1958 book by Hannah Arendt about human activity."}}}}
+                """,
+        });
+
+        var facts = await catalog.FindAsync("The Human Condition", "Hannah Arendt", default);
+        var described = await catalog.DescribeAsync(facts!, default);
+
+        facts!.Description.Should().Be("The Human Condition is a 1958 book by Hannah Arendt about human activity.");
+        described.Description.Should().Be(
+            "The Human Condition is a 1958 book by Hannah Arendt about human activity.\n\nArendt tells labour, work and action apart.\n\nLabour is never finished.");
+        described.DescriptionSource.Should().Be("Wikipedia");
+    }
+
+    [Theory]
+    [InlineData("{}", "The Human Condition is a 1958 novel by Hannah Arendt. It is set in a small town by the sea.", "Wikipedia")]
+    [InlineData("""{"description":"In a small town by the sea, two sisters open a shop that nobody asked for. A warm and funny book about the work of the hands, and about what neighbours owe to each other."}""",
+        "In a small town by the sea, two sisters open a shop that nobody asked for. A warm and funny book about the work of the hands, and about what neighbours owe to each other.", "Open Library")]
+    public async Task A_story_keeps_its_plot_to_itself(string work, string description, string source)
+    {
+        var catalog = Catalog(url => url switch
+        {
+            { Host: "openlibrary.org", AbsolutePath: "/works/OL1W.json" } => work,
+            { Host: "openlibrary.org" } => Search,
+            _ when url.Query.Contains("pageids", StringComparison.Ordinal) => throw new InvalidOperationException("a story's article is not read further"),
+            _ => """
+                {"query":{"pages":{"7":{"pageid":7,"index":1,"title":"The Human Condition","extract":"The Human Condition is a 1958 novel by Hannah Arendt. It is set in a small town by the sea. The younger sister eventually kills the mayor. She then leaves town."}}}}
+                """,
+        });
+
+        var facts = await catalog.DescribeAsync((await catalog.FindAsync("The Human Condition", "Hannah Arendt", default))!, default);
+
+        facts.Description.Should().Be(description);
+        facts.DescriptionSource.Should().Be(source);
+    }
+
+    [Fact]
+    public async Task A_translated_book_is_found_under_its_own_script()
+    {
+        var catalog = Catalog(url => url.Host != "openlibrary.org" ? "{}" : url.AbsolutePath == "/works/OL3W.json"
+            ? """{"description":"A family saga of old Russia, in which everyone wants something else than what they have been given."}"""
+            : """
+                {"docs":[{"key":"/works/OL3W","title":"Анна Каренина","author_name":["Лев Толстой"],"first_publish_year":1876,
+                  "editions":{"docs":[{"title":"Anna Karénin"}]}}]}
+                """);
+
+        var facts = await catalog.FindAsync("Anna Karenina", "Leo Tolstoy", default);
+
+        facts!.Author.Should().Be("Leo Tolstoy");
+        facts.FirstPublished.Should().Be(1876);
+        facts.Description.Should().StartWith("A family saga of old Russia");
+    }
+
+    [Theory]
+    [InlineData("Ce roman raconte une histoire que personne ne veut entendre dans une petite ville au bord de la mer.")]
+    [InlineData("From [wikipedia](https://en.wikipedia.org/wiki/X): The book is about a man in a town, and in the end he leaves it.")]
+    public async Task A_copied_or_foreign_blurb_is_not_used(string blurb)
+    {
+        var catalog = Catalog(url => url.Host != "openlibrary.org" ? "{}"
+            : url.AbsolutePath == "/works/OL1W.json" ? $$"""{"description":"{{blurb}}"}""" : Search);
+
+        (await catalog.FindAsync("The Human Condition", "Hannah Arendt", default))!.Description.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_storys_opening_stops_after_its_premise() =>
+        DiscoverArticle.Opening(
+                "It is a novel by F. Dostoevsky. It follows a poor student who plans to kill a pawnbroker. Afterwards he is wracked with guilt.\nThe novel is often called a masterpiece. It ends in Siberia.",
+                isStory: true)
+            .Should().Be("It is a novel by F. Dostoevsky. It follows a poor student who plans to kill a pawnbroker.\n\nThe novel is often called a masterpiece.");
+
+    [Fact]
+    public void An_article_with_a_plot_section_is_a_story() =>
+        DiscoverArticle.About("A book by Someone.\n\n== Plot ==\nThey all leave.\n\n== Summary ==\nEverything is told here.", 2000)
+            .Should().BeNull();
+
+    [Fact]
     public async Task An_unreachable_catalogue_means_unknown_and_is_asked_once()
     {
         var calls = 0;

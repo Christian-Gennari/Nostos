@@ -91,6 +91,8 @@ public sealed class FakeDiscoverCatalog : IDiscoverCatalog
     public Task<DiscoverFacts?> FindAsync(string title, string author, CancellationToken ct) =>
         Task.FromResult(Known(title, author));
 
+    public Task<DiscoverFacts> DescribeAsync(DiscoverFacts facts, CancellationToken ct) => Task.FromResult(facts);
+
     public IReadOnlyList<DiscoverAuthorBook>? PeekAuthor(string author) =>
         Busy ? null : _authors.GetValueOrDefault(author) ?? [];
 

@@ -112,18 +112,21 @@ describe('DiscoverBookComponent', () => {
     create();
     expect(root().querySelector('h1')?.textContent).toContain('The Human Condition');
     expect(text()).toContain('Cited in The Craftsman');
-    expect(text()).toContain('Looking in your books and notes');
+    expect(text()).toContain('Looking up the book');
   });
 
-  it('puts the reader’s words and books before the catalogue’s', () => {
+  it('opens with what the book is about and keeps the citations closed at the end', () => {
     create();
     const headings = [...root().querySelectorAll('h2')].map((h) => h.textContent?.trim());
     expect(headings).toEqual([
-      'What you wrote',
-      'What your books say about it',
       'About the book',
+      'What you wrote',
       'You have by Hannah Arendt',
+      'What your books say about it',
     ]);
+    const mentions = root().querySelector('details')!;
+    expect(mentions.open).toBe(false);
+    expect(mentions.querySelector('summary')?.textContent).toContain('2 books');
     expect(root().querySelector('a[href="/read/b1?sourcePage=6"]')?.textContent).toContain(
       'The Craftsman, p. 6',
     );

@@ -27,6 +27,7 @@ public sealed class DiscoverPassagesTests
     [InlineData("Hannah Arendt, The Human Condition")]
     [InlineData("1 CONTENTS Xiii 7 Utility and Common-sense Morality Henry Sidgwick, Methods of Ethics 517 8 Duty and Intuition W. D. Ross, The Right and the Good 529 11 Work and Action Hannah Arendt, The Human Condition 540 12 Could Ethics be Objective?")]
     [InlineData("Education for Critical Consciousness, Paulo Freire To Have or To Be?, Erich Fromm Truth and Method, Hans Georg Gadamer The Human Condition, Hannah Arendt Eclipse of Reason, Max Horkheimer Time for Revolution, Antonio Negri")]
+    [InlineData("Marilyn 556, 558, 563 Machiavelli, Niccolo 353-4, 360, 373-7, 378 Arendt, Hannah 315n., 331 The Human Condition 684-5 MacKinnon, Catherine 411")]
     public void Tells_a_reference_from_something_said(string text) =>
         DiscoverPassages.Find(text, Title, Author)!.IsReference.Should().BeTrue();
 

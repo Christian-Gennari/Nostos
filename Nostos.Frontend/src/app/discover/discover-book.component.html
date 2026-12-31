@@ -78,50 +78,8 @@
       (retry)="reload()"
     />
   } @else if (loading()) {
-    <nostos-loading-indicator class="loading" label="Looking in your books and notes…" />
+    <nostos-loading-indicator class="loading" label="Looking up the book…" />
   } @else if (details(); as details) {
-    @if (details.notes.length > 0) {
-      <section aria-labelledby="book-wrote">
-        <h2 id="book-wrote">What you wrote</h2>
-        @for (note of details.notes; track note.noteId) {
-          <figure class="said">
-            <blockquote appQuote>{{ note.text }}</blockquote>
-            <figcaption>
-              <a [routerLink]="['/brain/notes', note.noteId]">
-                {{ note.kind === 'note' ? 'Your note' : 'Your highlight' }} in {{ note.bookTitle }}
-              </a>
-            </figcaption>
-          </figure>
-        }
-      </section>
-    }
-
-    @if (said().length > 0 || cited().length > 0) {
-      <section aria-labelledby="book-said">
-        <h2 id="book-said">What your books say about it</h2>
-        @for (passage of said(); track passage.readerPath) {
-          <figure class="said">
-            <blockquote appQuote>{{ passage.text }}</blockquote>
-            <figcaption>
-              <a [routerLink]="link(passage.readerPath)">
-                {{ source(passage) }}
-              </a>
-            </figcaption>
-          </figure>
-        }
-        @if (cited().length > 0) {
-          <p class="cited">
-            {{ said().length > 0 ? 'Also cited in' : 'Cited in' }}
-            @for (passage of cited(); track passage.readerPath; let last = $last) {
-              <a [routerLink]="link(passage.readerPath)"
-                >{{ passage.bookTitle }}{{ pageOf(passage) }}</a
-              >{{ last ? '.' : ' · ' }}
-            }
-          </p>
-        }
-      </section>
-    }
-
     <section aria-labelledby="book-about">
       <h2 id="book-about">About the book</h2>
       @for (paragraph of paragraphs(); track $index) {
@@ -142,6 +100,22 @@
       }
     </section>
 
+    @if (details.notes.length > 0) {
+      <section aria-labelledby="book-wrote">
+        <h2 id="book-wrote">What you wrote</h2>
+        @for (note of details.notes; track note.noteId) {
+          <figure class="said">
+            <blockquote appQuote>{{ note.text }}</blockquote>
+            <figcaption>
+              <a [routerLink]="['/brain/notes', note.noteId]">
+                {{ note.kind === 'note' ? 'Your note' : 'Your highlight' }} in {{ note.bookTitle }}
+              </a>
+            </figcaption>
+          </figure>
+        }
+      </section>
+    }
+
     @if (details.sameAuthor.length > 0) {
       <section aria-labelledby="book-author">
         <h2 id="book-author">You have by {{ author() }}</h2>
@@ -153,6 +127,36 @@
           }
         </ul>
       </section>
+    }
+
+    @if (said().length > 0 || cited().length > 0) {
+      <details class="mentions">
+        <summary>
+          <h2>What your books say about it</h2>
+          <span class="mentions__count">{{ mentionedIn() }}</span>
+          <nostos-icon class="mentions__caret" name="caret-down" [size]="16" aria-hidden="true" />
+        </summary>
+        @for (passage of said(); track passage.readerPath) {
+          <figure class="said">
+            <blockquote appQuote>{{ passage.text }}</blockquote>
+            <figcaption>
+              <a [routerLink]="link(passage.readerPath)">
+                {{ source(passage) }}
+              </a>
+            </figcaption>
+          </figure>
+        }
+        @if (cited().length > 0) {
+          <p class="cited">
+            {{ said().length > 0 ? 'Also cited in' : 'Cited in' }}
+            @for (passage of cited(); track passage.readerPath; let last = $last) {
+              <a [routerLink]="link(passage.readerPath)"
+                >{{ passage.bookTitle }}{{ pageOf(passage) }}</a
+              >{{ last ? '.' : ' · ' }}
+            }
+          </p>
+        }
+      </details>
     }
   }
 </div>
