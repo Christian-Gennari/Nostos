@@ -37,15 +37,18 @@ export interface PageCaptureJob {
   words: string;
   spoken: boolean;
   page: number | null;
-  /** `check`: saved, but its words come from the photo and nobody compared them yet. */
-  state: 'working' | 'needs-you' | 'check';
+  /**
+   * `check`: saved, but its words come from the photo and nobody compared them yet.
+   * `saved`: saved while its dialog was open, which shows it and lets it go.
+   */
+  state: 'working' | 'needs-you' | 'check' | 'saved';
   /** Why it needs the person, in one sentence. */
   reason: string;
   /** Reading the photo with AI could still work, and the person has not turned that on. */
   photoCouldHelp: boolean;
   /** What was asked, to ask it again. */
   request: PageCaptureRequest;
-  /** The saved note, in `check`. */
+  /** The saved note, in `check` and `saved`. */
   note?: Note;
 }
 
@@ -102,6 +105,9 @@ export class PageCaptureService {
 
   /** The book whose page is open. Its waiting captures show there, so no message covers them. */
   readonly shownBook = signal<string | null>(null);
+
+  /** The photo whose dialog is open. What happens to it shows there, so no message says it too. */
+  readonly watched = signal<PageReading | null>(null);
 
   /** Starts reading a photo at once, so the text is there when the words are. */
   read(photo: Blob, language: string): PageReading {
@@ -174,14 +180,18 @@ export class PageCaptureService {
         this.handBack(request.bookId, update, reasonFor(response.outcome));
         return;
       }
+      const seen = this.watched() === reading;
       if (response.readFromPhoto) {
         update({ state: 'check', note: response.note });
         const waiting = job;
         setTimeout(() => this.discard(waiting), CHECK_FOR_MS);
+      } else if (seen) {
+        update({ state: 'saved', note: response.note });
       } else {
         this.discard(job);
       }
-      this.saved(request.bookId, response.note, job);
+      this.touch(request.bookId);
+      if (!seen) this.announce(response.note, job);
     } catch {
       this.handBack(
         request.bookId,
@@ -216,6 +226,12 @@ export class PageCaptureService {
       });
   }
 
+  /** Another passage was kept in place of the one this capture saved. */
+  replaced(job: PageCaptureJob): void {
+    this.discard(job);
+    if (job.note) this.remove(job.note, job.bookId);
+  }
+
   /** The person finished it by hand, or let it go. */
   discard(job: PageCaptureJob): void {
     this.jobs.update((jobs) => jobs.filter((held) => held !== job));
@@ -223,22 +239,25 @@ export class PageCaptureService {
 
   private handBack(bookId: string, update: (change: Partial<PageCaptureJob>) => void, reason: string): void {
     update({ state: 'needs-you', reason });
+    // With the dialog open, or on the book's page, it is already in sight.
     if (bookId === this.shownBook()) return;
     this.toast.info('Your photo quote needs you. It is waiting on the book’s page.');
   }
 
-  private saved(bookId: string, note: Note, job: PageCaptureJob): void {
-    this.touch(bookId);
+  private announce(note: Note, job: PageCaptureJob): void {
     this.toast.success(`Saved: “${opening(note.selectedText ?? note.content)}”`, {
       label: 'Undo',
-      run: () =>
-        this.notes.delete(note.id).subscribe({
-          next: () => {
-            this.discard(job);
-            this.touch(bookId);
-          },
-          error: () => this.toast.error('Could not remove the quote. Try again.'),
-        }),
+      run: () => {
+        this.discard(job);
+        this.remove(note, job.bookId);
+      },
+    });
+  }
+
+  private remove(note: Note, bookId: string): void {
+    this.notes.delete(note.id).subscribe({
+      next: () => this.touch(bookId),
+      error: () => this.toast.error('Could not remove the quote. Try again.'),
     });
   }
 

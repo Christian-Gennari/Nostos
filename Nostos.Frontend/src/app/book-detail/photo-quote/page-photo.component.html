@@ -1,0 +1,61 @@
+<div
+  #view
+  class="page-view"
+  tabindex="0"
+  role="group"
+  aria-label="Your photo"
+  data-testid="page-photo"
+>
+  <div class="page" [style.height.px]="frame()?.pageHeight">
+    <div
+      #sheet
+      class="page-sheet"
+      [class.is-marking]="marking()"
+      [style.left.px]="frame()?.left"
+      [style.top.px]="frame()?.top"
+      [style.width.px]="frame()?.width"
+      [style.height.px]="frame()?.height"
+      (pointerdown)="down($event)"
+      (pointermove)="move($event)"
+      (pointerup)="up($event)"
+      (pointercancel)="cancel()"
+      (pointerleave)="cancel()"
+      (contextmenu)="marking() && $event.preventDefault()"
+    >
+      <img #image [src]="url()" alt="The page you photographed" draggable="false" (load)="loaded(image)" />
+      @if (size(); as photo) {
+        <svg
+          aria-hidden="true"
+          preserveAspectRatio="none"
+          [attr.viewBox]="'0 0 ' + photo.width + ' ' + photo.height"
+          [class.is-drawn]="reveal()"
+        >
+          <!-- One group for all lines, so two that touch do not darken each other. -->
+          <g data-testid="page-mark">
+            @for (stroke of strokes(); track $index) {
+              <polygon
+                [attr.points]="stroke.points"
+                [style.animation-delay.ms]="stroke.delay"
+                [style.animation-duration.ms]="stroke.duration"
+              />
+            }
+          </g>
+        </svg>
+      }
+      @for (sentence of sentences(); track sentence.from) {
+        <button
+          type="button"
+          class="page-sentence"
+          data-testid="page-sentence"
+          [attr.aria-pressed]="sentence.marked"
+          [attr.aria-label]="sentence.text"
+          [style.left.%]="sentence.left"
+          [style.top.%]="sentence.top"
+          [style.width.%]="sentence.width"
+          [style.height.%]="sentence.height"
+          (click)="tapped.emit(sentence.from)"
+        ></button>
+      }
+    </div>
+  </div>
+</div>

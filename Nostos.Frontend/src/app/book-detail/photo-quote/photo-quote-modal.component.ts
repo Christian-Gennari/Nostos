@@ -1,25 +1,45 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
   computed,
   effect,
   inject,
   input,
+  linkedSignal,
   output,
-  signal,
   untracked,
 } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ModalShell } from '../../ui/modal-shell/modal-shell.component';
-import { ButtonComponent } from '../../ui/button/button.component';
-import { DialogActionsComponent } from '../../ui/dialog-actions/dialog-actions.component';
-import { FormFieldComponent } from '../../ui/form-field/form-field.component';
-import { InputDirective, TextareaDirective } from '../../ui/form-control/form-control.directive';
-import { ProgressComponent } from '../../ui/progress/progress.component';
-import { NoteComposerComponent, draftToSave } from '../../ui/note-composer/note-composer.component';
-import { LOW_CONFIDENCE, OcrWord, PageOcrService, selectionText } from './page-ocr';
 
-/** What the page saves: the quote as checked, the user's comment, the page. */
+import { LibraryPreferencesService } from '../../core/services/library-preferences.service';
+import { AssistantStatusService } from '../../ui/assistant/assistant-status.service';
+import { AssistantVoiceService } from '../../ui/assistant/assistant-voice.service';
+import { ButtonComponent } from '../../ui/button/button.component';
+import { InputDirective, TextareaDirective } from '../../ui/form-control/form-control.directive';
+import { FormFieldComponent } from '../../ui/form-field/form-field.component';
+import { NostosIconComponent } from '../../ui/icon/nostos-icon.component';
+import { ModalShell } from '../../ui/modal-shell/modal-shell.component';
+import { NoteComposerComponent, draftForNote, draftToSave } from '../../ui/note-composer/note-composer.component';
+import { ProgressComponent } from '../../ui/progress/progress.component';
+import { QuoteBlockComponent } from '../../ui/quote-block/quote-block.component';
+import type { PageCaptureJob, PageReading } from './page-capture.service';
+import { OcrWord, printedPage, selectionText } from './page-ocr';
+import { PagePhoto } from './page-photo.component';
+import { WordRange, findOnPage, tapWord } from './page-words';
+
+/** What the person wants kept, in their words. */
+export interface PageCaptureWords {
+  words: string;
+  spoken: boolean;
+  /** Only a page the person typed; null leaves it to the photo. */
+  page: number | null;
+}
+
+/** A passage marked by hand: the quote as checked, the person's comment, the page. */
 export interface PhotoQuote {
   text: string;
   comment: string;
@@ -28,195 +48,257 @@ export interface PhotoQuote {
   topics?: string[];
 }
 
-type Stage = 'reading' | 'select' | 'failed';
+export type PhotoQuoteStep = 'say' | 'finding' | 'unclear' | 'mark' | 'kept';
+
+const coarse = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
 /**
- * A quote from a photo of a paper book's page (issue #1292). The photo is read
- * on the device; the user selects the quote among the page's words (tap the
- * first and last word, or drag across), fixes any misread word, and saves it
- * as a highlight at a page. The photo itself is never uploaded or kept.
+ * A quote from a photo of a page, from photo to saved note in one dialog
+ * (issue #2085). The photographed page stays in view all the way: the person
+ * says what to keep, Nostos finds it, and the passage is highlighted on the
+ * photo itself. Where Nostos cannot find it, or without AI, the person marks
+ * it there (issue #1292).
+ *
+ * `job` is what became of the words; without one the person has not said yet.
  */
 @Component({
   selector: 'app-photo-quote-modal',
   standalone: true,
   imports: [
+    NgTemplateOutlet,
     FormsModule,
     ModalShell,
     ButtonComponent,
-    DialogActionsComponent,
     FormFieldComponent,
     InputDirective,
     TextareaDirective,
-    ProgressComponent,
+    NostosIconComponent,
     NoteComposerComponent,
+    ProgressComponent,
+    QuoteBlockComponent,
+    PagePhoto,
   ],
+  // Its own recorder: the assistant's must not see this recording.
+  providers: [AssistantVoiceService],
   templateUrl: './photo-quote-modal.component.html',
   styleUrl: './photo-quote-modal.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PhotoQuoteModal {
-  private readonly ocr = inject(PageOcrService);
+  readonly voice = inject(AssistantVoiceService);
+  private readonly preferences = inject(LibraryPreferencesService);
+  private readonly server = inject(AssistantStatusService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
 
-  /** The photographed page; a new photo starts a new reading. */
-  readonly photo = input<Blob | null>(null);
-  readonly language = input('eng');
-  /** The page the book is at, to start the page field from. */
+  readonly reading = input.required<PageReading>();
+  readonly job = input<PageCaptureJob | null>(null);
+  readonly bookTitle = input('');
+  /** Nostos can find the passage from the person's words. */
+  readonly ai = input(false);
+  /** The page the book is at. */
   readonly page = input<number | null>(null);
+  readonly pageCount = input<number | null>(null);
   /** Paper has a printed page to save; an ebook has none. */
   readonly paper = input(true);
-  /** The person's words so far, when they come here from a capture (issue #2078). */
-  readonly startComment = input('');
-  /** The photo's words, when it is already being read. */
-  readonly reading = input<Promise<OcrWord[]> | null>(null);
-  readonly pageCount = input<number | null>(null);
+  /** A passage marked by hand is being saved. */
   readonly busy = input(false);
 
   readonly closed = output<void>();
+  /** Another photo, in place of this one. */
   readonly retake = output<void>();
+  readonly say = output<PageCaptureWords>();
   readonly save = output<PhotoQuote>();
+  /** The quote as it stands after comparing it with the photo. */
+  readonly checked = output<string>();
+  /** AI may read the photo. */
+  readonly allowed = output<void>();
+  readonly discarded = output<void>();
 
-  readonly stage = signal<Stage>('reading');
-  readonly progress = signal<number | null>(null);
-  readonly words = signal<OcrWord[]>([]);
-  /** The selection's first and last word, in the order they were picked. */
-  readonly anchor = signal<number | null>(null);
-  readonly focus = signal<number | null>(null);
+  readonly photosToAi = this.preferences.pagePhotosToAi;
+  /** Offered only when it works: words lost after speaking them are the worst outcome here. */
+  readonly voiceEnabled = computed(() => this.preferences.assistantVoiceEnabled() && this.server.voiceAvailable());
+  readonly touch = coarse();
 
-  readonly quote = signal('');
-  readonly comment = signal('');
-  readonly topics = signal<readonly string[]>([]);
-  readonly pageValue = signal<number | null>(null);
+  /** A value that starts again with every photo. */
+  private perPhoto<T>(start: T) {
+    return linkedSignal<PageReading, T>({ source: this.reading, computation: () => start });
+  }
 
-  readonly lowConfidence = LOW_CONFIDENCE;
+  /** The page's words, or null while it is being read. */
+  readonly pageWords = this.perPhoto<readonly OcrWord[] | null>(null);
 
-  readonly paragraphs = computed(() => {
-    const groups: { index: number; word: OcrWord }[][] = [];
-    this.words().forEach((word, index) => {
-      (groups[word.paragraph] ??= []).push({ index, word });
-    });
-    return groups.filter(Boolean);
+  readonly words = this.perPhoto('');
+  /** Typing or speaking, once the person chose; else what suits the device. */
+  private readonly chosen = this.perPhoto<'type' | 'speak' | null>(null);
+  readonly typing = computed(
+    () => !this.voiceEnabled() || (this.chosen() ?? (this.touch ? 'speak' : 'type')) === 'type',
+  );
+  private spoken = false;
+  private saveWhenHeard = false;
+
+  /** The person marks the passage, whatever Nostos found. */
+  private readonly marking = this.perPhoto(false);
+  readonly marked = this.perPhoto<WordRange | null>(null);
+  readonly quote = this.perPhoto('');
+  readonly comment = this.perPhoto('');
+  readonly topics = this.perPhoto<readonly string[]>([]);
+
+  private readonly typedPage = this.perPhoto<{ page: number | null } | null>(null);
+  readonly pageValue = computed(() => {
+    const typed = this.typedPage();
+    if (typed) return typed.page;
+    return this.job()?.page ?? printedPage(this.pageWords() ?? [], this.page(), this.pageCount()) ?? this.page();
   });
 
-  readonly range = computed(() => {
-    const anchor = this.anchor();
-    if (anchor === null) return null;
-    const focus = this.focus() ?? anchor;
-    return { from: Math.min(anchor, focus), to: Math.max(anchor, focus) };
+  readonly step = computed<PhotoQuoteStep>(() => {
+    if (this.marking()) return 'mark';
+    const state = this.job()?.state;
+    if (!state) return this.ai() ? 'say' : 'mark';
+    return state === 'working' ? 'finding' : state === 'needs-you' ? 'unclear' : 'kept';
   });
 
-  readonly canSave = computed(() => this.quote().trim().length > 0 && !this.busy());
+  readonly note = computed(() => this.job()?.note);
+  readonly noteDraft = computed(() => draftForNote(this.note()?.content));
+  readonly checkedQuote = linkedSignal(() => this.note()?.selectedText ?? '');
+  readonly quoteChanged = computed(() => this.checkedQuote().trim() !== (this.note()?.selectedText ?? '').trim());
 
-  private dragging = false;
-  private run = 0;
+  /** What is highlighted on the photo. */
+  readonly shown = computed(() => {
+    if (this.step() === 'mark') return this.marked();
+    return this.step() === 'kept' ? findOnPage(this.pageWords() ?? [], this.note()?.selectedText ?? '') : null;
+  });
+
+  readonly elapsed = computed(() => {
+    const seconds = this.voice.elapsedSeconds();
+    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  });
+
+  /** Words or a mark a stray click beside the dialog must not lose. */
+  readonly unsaved = computed(
+    () =>
+      this.voice.isBusy() ||
+      (this.step() === 'say' && !!this.words().trim()) ||
+      (this.step() === 'mark' && !!(this.quote().trim() || this.comment().trim())) ||
+      (this.step() === 'kept' && this.quoteChanged()),
+  );
 
   constructor() {
+    effect((cleanup) => {
+      const { words } = this.reading();
+      let current = true;
+      cleanup(() => (current = false));
+      untracked(() => this.voice.cancel());
+      this.spoken = false;
+      words.then(
+        (read) => current && this.pageWords.set(read),
+        (error) => {
+          // The person sees "no text"; the console says why (a missing engine
+          // file, an unsupported browser) for whoever is debugging it.
+          console.warn('Photo quote: reading the page failed', error);
+          if (current) this.pageWords.set([]);
+        },
+      );
+    });
+
+    this.voice.onTranscript = (text) => {
+      this.spoken = true;
+      this.words.update((words) => [words.trim(), text].filter(Boolean).join(' '));
+      if (this.saveWhenHeard) this.submitWords();
+      else this.chosen.set('type');
+      this.saveWhenHeard = false;
+    };
+
+    // The controls change with the step: focus follows, and the new title is read out.
     effect(() => {
-      const photo = this.photo();
-      untracked(() => {
-        this.pageValue.set(this.paper() ? this.page() : null);
-        if (this.startComment()) this.comment.set(this.startComment());
-        if (photo) void this.read(photo);
-      });
+      this.step();
+      const typing = this.typing();
+      afterNextRender(
+        () => {
+          const panel = this.host.nativeElement.querySelector('.capture-panel');
+          const field = typing && this.step() === 'say' ? panel?.querySelector<HTMLElement>('textarea') : null;
+          (field ?? panel?.querySelector<HTMLElement>('h3'))?.focus({ preventScroll: true });
+        },
+        { injector: this.injector },
+      );
     });
   }
 
-  private async read(photo: Blob): Promise<void> {
-    const run = ++this.run;
-    this.stage.set('reading');
-    this.progress.set(null);
-    this.words.set([]);
-    this.anchor.set(null);
-    this.focus.set(null);
-    this.quote.set('');
-    try {
-      const words = await (this.reading() ??
-        this.ocr.read(photo, this.language(), (fraction) => {
-          if (run === this.run) this.progress.set(Math.round(fraction * 100));
-        }));
-      if (run !== this.run) return;
-      this.words.set(words);
-      this.stage.set(words.length > 0 ? 'select' : 'failed');
-    } catch (error) {
-      // The user sees "no text"; the console says why (a missing engine
-      // file, an unsupported browser) for whoever is debugging it.
-      console.warn('Photo quote: reading the page failed', error);
-      if (run === this.run) this.stage.set('failed');
-    }
+  // --- Say ---
+
+  record(): void {
+    this.saveWhenHeard = false;
+    this.chosen.set('speak');
+    this.voice.start();
   }
 
-  selected(index: number): boolean {
-    const range = this.range();
-    return range !== null && index >= range.from && index <= range.to;
+  /** Stops listening and keeps the passage at once, or lets the words be edited first. */
+  finishSpeaking(keep: boolean): void {
+    this.saveWhenHeard = keep;
+    this.voice.stop();
   }
 
-  /** A tap picks the first word, the next tap the last; a third starts again. */
-  pick(index: number): void {
-    if (this.anchor() === null || this.focus() !== null) {
-      this.anchor.set(index);
-      this.focus.set(null);
-    } else {
-      this.focus.set(index);
-    }
-    this.syncQuote();
+  type(): void {
+    this.chosen.set('type');
   }
 
-  pointerDown(event: PointerEvent, index: number): void {
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
-    this.dragging = false;
-    this.pressed = index;
-  }
-
-  pointerMove(event: PointerEvent): void {
-    if (this.pressed === null) return;
-    const index = this.wordAt(event.clientX, event.clientY);
-    if (index === null || (index === this.pressed && !this.dragging)) return;
-    if (!this.dragging) {
-      this.dragging = true;
-      this.anchor.set(this.pressed);
-    }
-    this.focus.set(index);
-    this.syncQuote();
-  }
-
-  pointerUp(index: number): void {
-    if (this.pressed === null) return;
-    if (!this.dragging) this.pick(index);
-    this.pressed = null;
-    this.dragging = false;
-  }
-
-  /** The pointer left the page or the browser took it over (a scroll): keep what is selected. */
-  pointerCancel(): void {
-    this.pressed = null;
-    this.dragging = false;
-  }
-
-  private pressed: number | null = null;
-
-  private wordAt(x: number, y: number): number | null {
-    const element = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-word]');
-    const value = element?.dataset['word'];
-    return value === undefined ? null : Number(value);
-  }
-
-  private syncQuote(): void {
-    const range = this.range();
-    this.quote.set(range ? selectionText(this.words(), range.from, range.to) : '');
+  submitWords(): void {
+    const words = this.words().trim();
+    if (!words) return;
+    this.say.emit({ words, spoken: this.spoken, page: this.typedPage()?.page ?? null });
   }
 
   setPage(value: string): void {
     const page = Number.parseInt(value, 10);
-    this.pageValue.set(Number.isFinite(page) && page > 0 ? page : null);
+    this.typedPage.set({ page: Number.isFinite(page) && page > 0 ? page : null });
   }
 
-  submit(): void {
-    if (!this.canSave()) return;
+  // --- Mark ---
+
+  /** Marking takes over, with what was said or saved as the comment. */
+  markByHand(): void {
+    this.voice.cancel();
+    const note = this.note();
+    if (note) {
+      const draft = this.noteDraft();
+      this.comment.set(draft.words);
+      this.topics.set(draft.topics);
+    } else if (!this.comment().trim()) {
+      this.comment.set(this.job()?.words ?? this.words().trim());
+    }
+    this.marking.set(true);
+  }
+
+  sayInstead(): void {
+    this.marking.set(false);
+  }
+
+  tap(index: number): void {
+    this.mark(tapWord(this.pageWords() ?? [], this.marked(), index));
+  }
+
+  mark(range: WordRange | null): void {
+    this.marked.set(range);
+    this.quote.set(range ? selectionText(this.pageWords() ?? [], range.from, range.to) : '');
+  }
+
+  submitQuote(): void {
+    if (!this.quote().trim() || this.busy()) return;
     const note = draftToSave({ words: this.comment(), topics: [...this.topics()] });
     this.save.emit({
       text: this.quote().trim(),
       comment: note.words,
-      page: this.pageValue(),
+      page: this.paper() ? this.pageValue() : null,
       ...(note.topics.length ? { topics: note.topics } : {}),
     });
+  }
+
+  close(): void {
+    this.voice.cancel();
+    this.closed.emit();
+  }
+
+  ngOnDestroy(): void {
+    this.voice.cancel();
   }
 }

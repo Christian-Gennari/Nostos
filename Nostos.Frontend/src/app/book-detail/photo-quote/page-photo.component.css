@@ -1,0 +1,94 @@
+:host {
+  display: block;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-hover);
+}
+
+.page-view {
+  width: 100%;
+  height: 100%;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+
+.page-view:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.page {
+  position: relative;
+  overflow: hidden;
+}
+
+.page-sheet {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 100%;
+}
+
+.page-sheet.is-marking {
+  cursor: text;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.page-sheet img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.page-sheet svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+}
+
+.page-sheet polygon {
+  fill: var(--highlight-sage);
+  transform-box: fill-box;
+  transform-origin: left center;
+}
+
+/* Found by keyboard and screen reader; a pointer works on the words themselves. */
+.page-sentence {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  pointer-events: none;
+}
+
+.page-sentence:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .page-sheet {
+    transition:
+      left var(--motion-slow) var(--ease-standard),
+      top var(--motion-slow) var(--ease-standard),
+      width var(--motion-slow) var(--ease-standard),
+      height var(--motion-slow) var(--ease-standard);
+  }
+
+  .is-drawn polygon {
+    animation: page-pen linear both;
+  }
+}
+
+@keyframes page-pen {
+  from {
+    transform: scaleX(0);
+  }
+}

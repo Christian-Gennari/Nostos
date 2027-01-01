@@ -1,4 +1,4 @@
-import { OcrWord, printedPage, selectionText, tesseractLanguage, textBounds, toWords } from './page-ocr';
+import { OcrWord, printedPage, selectionText, tesseractLanguage, textBounds, toWords, withoutSpecks } from './page-ocr';
 
 describe('photo quote OCR helpers (issue #1292)', () => {
   it('maps a book language to a Tesseract language, English by default', () => {
@@ -29,6 +29,27 @@ describe('photo quote OCR helpers (issue #1292)', () => {
       { text: 'Next.', confidence: 88, paragraph: 1, line: 2 },
     ]);
     expect(toWords(null)).toEqual([]);
+  });
+
+  it('leaves out specks beside the lines, but not a page number or a short word', () => {
+    const line = (row: number, ...parts: [string, number, number][]): OcrWord[] =>
+      parts.map(([text, left, right]) => {
+        const box = { left, top: 0.1 + row * 0.03, right, bottom: 0.12 + row * 0.03 };
+        return { text, confidence: 90, paragraph: 0, line: row, box };
+      });
+    const words = [
+      ...line(0, ['UNDERGROUND', 0.2, 0.5], ['21', 0.85, 0.88]),
+      ...line(1, ['&', 0.01, 0.02], ['i', 0.025, 0.03], ['I', 0.2, 0.21], ['went', 0.23, 0.3], ['to', 0.31, 0.33], ['|', 0.9, 0.91]),
+      ...line(2, ['.', 0.5, 0.51]),
+    ];
+    expect(withoutSpecks(words, 1.4).map((word) => word.text)).toEqual(['UNDERGROUND', '21', 'I', 'went', 'to']);
+  });
+
+  it('places a word on the whole photo, past the crop', () => {
+    const word = { text: 'The', confidence: 96, bbox: { x0: 0, y0: 50, x1: 100, y1: 100 } };
+    const crop = { x: 100, y: 50, width: 800, height: 900 };
+    const [placed] = toWords([{ paragraphs: [{ lines: [{ words: [word] }] }] }], { crop, width: 1000, height: 1000 });
+    expect(placed.box).toEqual({ left: 0.1, top: 0.1, right: 0.2, bottom: 0.15 });
   });
 
   const page: OcrWord[] = [

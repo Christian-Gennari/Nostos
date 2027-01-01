@@ -55,12 +55,11 @@ interface PendingWorkAction {
 // UI Components
 import { AddBookModal } from '../add-book-modal/add-book-modal.component';
 import { EditionsModal, LinkCandidate, WorkMember } from './editions-modal/editions-modal.component';
-import { PhotoQuote, PhotoQuoteModal } from './photo-quote/photo-quote-modal.component';
-import { PageCheckModal } from './photo-quote/page-check-modal.component';
-import { PageCaptureModal, PageCaptureWords } from './photo-quote/page-capture-modal.component';
-import { PageCaptureJob, PageCaptureService, PageReading } from './photo-quote/page-capture.service';
+import { PageCaptureWords, PhotoQuote, PhotoQuoteModal } from './photo-quote/photo-quote-modal.component';
+import { PageCaptureRow } from './photo-quote/page-capture-row.component';
+import { PageCaptureService, PageReading } from './photo-quote/page-capture.service';
 import { AssistantStatusService } from '../ui/assistant/assistant-status.service';
-import { OcrWord, tesseractLanguage } from './photo-quote/page-ocr';
+import { tesseractLanguage } from './photo-quote/page-ocr';
 import { ProgressComponent } from '../ui/progress/progress.component';
 import { BookCoverComponent, bookCoverFormat } from '../ui/book-cover/book-cover.component';
 import { ConfirmModal, type ConfirmTone } from '../ui/confirm-modal/confirm-modal.component';
@@ -197,8 +196,7 @@ interface StatusConfirmCopy {
     AddBookModal,
     EditionsModal,
     PhotoQuoteModal,
-    PageCaptureModal,
-    PageCheckModal,
+    PageCaptureRow,
     ConfirmModal,
     ProgressComponent,
     BookCoverComponent,
@@ -386,13 +384,16 @@ export class BookDetail implements OnInit, OnDestroy {
     });
     // A capture that needs the person is brought into view here; elsewhere a message says so.
     effect(() => this.pageCaptures.shownBook.set(this.store.book()?.id ?? null));
-    this.destroyRef.onDestroy(() => this.pageCaptures.shownBook.set(null));
+    this.destroyRef.onDestroy(() => {
+      this.pageCaptures.shownBook.set(null);
+      this.closeCapture();
+    });
     let waiting = 0;
     effect(() => {
-      const now = this.pageCaptureJobs().filter((job) => job.state !== 'working').length;
+      const now = this.waitingCaptures().filter((job) => job.state !== 'working').length;
       if (now > waiting) {
         afterNextRender(
-          () => document.querySelector('.page-capture-job:has(button)')?.scrollIntoView?.({ block: 'center' }),
+          () => document.querySelector('app-page-capture-row.is-waiting')?.scrollIntoView?.({ block: 'center' }),
           { injector: this.injector },
         );
       }
@@ -920,14 +921,12 @@ export class BookDetail implements OnInit, OnDestroy {
 
   // --- PHOTO QUOTE (issue #1292) ---
 
-  /** The photographed page, while its quote is being picked. */
-  readonly photoQuotePhoto = signal<Blob | null>(null);
   readonly photoQuoteLanguage = computed(() => tesseractLanguage(this.store.book()?.language));
 
   private readonly pageCaptures = inject(PageCaptureService);
   private readonly aiStatus = inject(AssistantStatusService);
   /** The server can run AI and the person has it on. */
-  private readonly aiReady = computed(() => this.aiStatus.available() && this.preferences.assistantEnabled());
+  readonly aiReady = computed(() => this.aiStatus.available() && this.preferences.assistantEnabled());
 
   /**
    * Paper always. An ebook too when AI can match the page, for reading the
@@ -937,16 +936,16 @@ export class BookDetail implements OnInit, OnDestroy {
     () => this.isPaperBook() || (this.aiReady() && this.store.book()?.type === 'ebook' && !!this.store.book()?.hasFile),
   );
 
-  /** The photo being read while the person says what to keep. */
-  readonly pageReading = signal<PageReading | null>(null);
-  /** What the manual screen starts from, when it follows a capture. */
-  readonly photoQuoteWords = signal('');
-  readonly photoQuoteReading = signal<Promise<OcrWord[]> | null>(null);
-  readonly photoQuoteJob = signal<PageCaptureJob | null>(null);
+  /** The photo whose dialog is open, from the photo until its quote is kept. */
+  readonly capture = signal<PageReading | null>(null);
 
   readonly pageCaptureJobs = computed(() =>
     this.pageCaptures.jobs().filter((job) => job.bookId === this.store.book()?.id),
   );
+  /** What became of the open photo. */
+  readonly captureJob = computed(() => this.pageCaptureJobs().find((job) => job.reading === this.capture()) ?? null);
+  /** The others, each in a row on the page. */
+  readonly waitingCaptures = computed(() => this.pageCaptureJobs().filter((job) => job.reading !== this.capture()));
 
   @ViewChild('photoQuoteInput') photoQuoteInput?: ElementRef<HTMLInputElement>;
 
@@ -964,27 +963,27 @@ export class BookDetail implements OnInit, OnDestroy {
     // Cleared at once, so picking the same photo again is still a change.
     input.value = '';
     if (!file) return;
-    if (this.aiReady()) {
-      this.closePhotoQuote();
-      this.pageReading.set(this.pageCaptures.read(file, this.photoQuoteLanguage()));
-      return;
-    }
-    this.photoQuoteReading.set(null);
-    this.photoQuotePhoto.set(file);
+    this.openCapture(this.pageCaptures.read(file, this.photoQuoteLanguage()));
   }
 
-  closePhotoQuote(): void {
-    this.photoQuotePhoto.set(null);
-    this.photoQuoteWords.set('');
-    this.photoQuoteReading.set(null);
-    this.photoQuoteJob.set(null);
+  openCapture(reading: PageReading): void {
+    this.closeCapture();
+    this.capture.set(reading);
+    this.pageCaptures.watched.set(reading);
   }
 
-  /** Photo and words are in: the person reads on, Nostos does the rest. */
+  /** A capture still on its way goes on without the dialog. */
+  closeCapture(): void {
+    const job = this.captureJob();
+    this.capture.set(null);
+    this.pageCaptures.watched.set(null);
+    if (job?.state === 'saved') this.pageCaptures.discard(job);
+  }
+
+  /** Photo and words are in: Nostos does the rest, with the dialog open or not. */
   capturePage(said: PageCaptureWords): void {
-    const reading = this.pageReading();
+    const reading = this.capture();
     const book = this.store.book();
-    this.pageReading.set(null);
     if (!reading || !book) return;
     void this.pageCaptures.capture(reading, {
       bookId: book.id,
@@ -997,45 +996,29 @@ export class BookDetail implements OnInit, OnDestroy {
     });
   }
 
-  /** The manual selection, with the photo already read and the words kept. */
-  photoQuoteByHand(words: string): void {
-    const reading = this.pageReading();
-    this.pageReading.set(null);
-    if (reading) this.openPhotoQuote(reading, words);
+  discardCapture(): void {
+    const job = this.captureJob();
+    this.closeCapture();
+    if (job) this.pageCaptures.discard(job);
   }
 
-  finishCaptureByHand(job: PageCaptureJob): void {
-    this.photoQuoteJob.set(job);
-    this.openPhotoQuote(job.reading, job.words);
+  captureChecked(quote: string): void {
+    const job = this.captureJob();
+    this.closeCapture();
+    if (job) this.pageCaptures.checked(job, quote);
   }
 
-  discardCapture(job: PageCaptureJob): void {
-    this.pageCaptures.discard(job);
-  }
-
-  /** The capture whose quote is being compared with its photo. */
-  readonly checkingCapture = signal<PageCaptureJob | null>(null);
-
-  captureChecked(job: PageCaptureJob, quote: string): void {
-    this.checkingCapture.set(null);
-    this.pageCaptures.checked(job, quote);
-  }
-
-  readCaptureWithAi(job: PageCaptureJob): void {
-    this.pageCaptures.readWithAi(job);
-  }
-
-  private openPhotoQuote(reading: PageReading, words: string): void {
-    this.photoQuoteWords.set(words);
-    this.photoQuoteReading.set(reading.words);
-    this.photoQuotePhoto.set(reading.photo);
+  readCaptureWithAi(): void {
+    const job = this.captureJob();
+    if (job) this.pageCaptures.readWithAi(job);
   }
 
   savePhotoQuote(quote: PhotoQuote): void {
+    const job = this.captureJob();
     this.store.addPhotoQuote(quote, () => {
-      const job = this.photoQuoteJob();
-      if (job) this.pageCaptures.discard(job);
-      this.closePhotoQuote();
+      this.closeCapture();
+      // A passage marked in place of one Nostos saved: that one goes.
+      if (job) this.pageCaptures.replaced(job);
     });
   }
 

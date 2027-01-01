@@ -17,6 +17,15 @@ export interface OcrWord {
   confidence: number;
   paragraph: number;
   line: number;
+  /** Where it is on the upright photo, each edge as a part of it, 0 to 1. */
+  box?: WordBox;
+}
+
+export interface WordBox {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
 }
 
 /** Below this, a word is marked so a misread is easy to spot. */
@@ -52,13 +61,38 @@ export function tesseractLanguage(bookLanguage: string | null | undefined): stri
   return ISO_639_1[primary] ?? NAMES[value] ?? 'eng';
 }
 
-/** Tesseract's page structure, as far as words are concerned. */
-interface OcrBlock {
-  paragraphs: { lines: { words: { text: string; confidence: number }[] }[] }[];
+/** A word's corners in the picture Tesseract was given. */
+interface PixelBox {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
 }
 
-/** The page's words in reading order, with their paragraph and line. */
-export function toWords(blocks: readonly OcrBlock[] | null | undefined): OcrWord[] {
+/** Tesseract's page structure, as far as words are concerned. */
+interface OcrBlock {
+  paragraphs: { lines: { words: { text: string; confidence: number; bbox?: PixelBox }[] }[] }[];
+}
+
+/**
+ * The page's words in reading order, with their paragraph and line, and with
+ * their place on the photo when `page` says how it was cropped.
+ */
+export function toWords(
+  blocks: readonly OcrBlock[] | null | undefined,
+  page?: Pick<PreparedPage, 'crop' | 'width' | 'height'>,
+): OcrWord[] {
+  const place = (box: PixelBox | undefined): { box?: WordBox } =>
+    page && box && box.x1 > box.x0 && box.y1 > box.y0
+      ? {
+          box: {
+            left: (box.x0 + page.crop.x) / page.width,
+            top: (box.y0 + page.crop.y) / page.height,
+            right: (box.x1 + page.crop.x) / page.width,
+            bottom: (box.y1 + page.crop.y) / page.height,
+          },
+        }
+      : {};
   const words: OcrWord[] = [];
   let paragraph = 0;
   let line = 0;
@@ -67,7 +101,7 @@ export function toWords(blocks: readonly OcrBlock[] | null | undefined): OcrWord
       for (const row of para.lines ?? []) {
         for (const word of row.words ?? []) {
           const text = word.text.trim();
-          if (text) words.push({ text, confidence: word.confidence, paragraph, line });
+          if (text) words.push({ text, confidence: word.confidence, paragraph, line, ...place(word.bbox) });
         }
         line++;
       }
@@ -75,6 +109,35 @@ export function toWords(blocks: readonly OcrBlock[] | null | undefined): OcrWord
     }
   }
   return words;
+}
+
+/** How far from its line a speck stands, in line heights. Words of a justified line stand closer. */
+const SPECK_GAP = 1.2;
+
+/**
+ * The words without what is not text: the shadow of the fold and the edge of
+ * the facing page read as a stray letter or sign at some distance from a
+ * line. A number stays, since a page number stands apart too. `shape` is the
+ * photo's height over its width, as each edge is a part of its own side.
+ */
+export function withoutSpecks(words: readonly OcrWord[], shape: number): OcrWord[] {
+  const lines = new Map<number, OcrWord[]>();
+  for (const word of words) lines.set(word.line, [...(lines.get(word.line) ?? []), word]);
+  const signs = (word: OcrWord) => word.text.replace(/[^\p{L}\p{N}]/gu, '');
+
+  return [...lines.values()].flatMap((line) => {
+    if (line.every((word) => !signs(word))) return [];
+    const heights = line.flatMap(({ box }) => (box ? box.bottom - box.top : [])).sort((a, b) => a - b);
+    const tall = (heights[heights.length >> 1] ?? 0) * shape;
+    const short = (word: OcrWord) => signs(word).length <= 2 && !/^\d+$/.test(signs(word));
+    const apart = (left: OcrWord, right: OcrWord) =>
+      !!left.box && !!right.box && right.box.left - left.box.right > tall * SPECK_GAP;
+    let from = 0;
+    let to = line.length;
+    for (let i = 0; i + 1 < to && short(line[i]); i++) if (apart(line[i], line[i + 1])) from = i + 1;
+    for (let i = to - 1; i > from && short(line[i]); i--) if (apart(line[i - 1], line[i])) to = i;
+    return line.slice(from, to);
+  });
 }
 
 /**
@@ -170,11 +233,20 @@ export function textBounds(grey: Uint8ClampedArray, width: number, height: numbe
 const MAX_SIDE = 2400;
 const AI_MAX_SIDE = 1800;
 
+/** A page ready to be read: the picture, and which part of the scaled photo it is. */
+export interface PreparedPage {
+  canvas: HTMLCanvasElement;
+  crop: Crop;
+  /** The whole scaled photo, in pixels. */
+  width: number;
+  height: number;
+}
+
 /**
  * The photo turned upright (EXIF), scaled to a size Tesseract reads well,
  * greyed, contrast-stretched and cropped to the text.
  */
-export async function preparePage(photo: Blob): Promise<HTMLCanvasElement> {
+export async function preparePage(photo: Blob): Promise<PreparedPage> {
   const bitmap = await createImageBitmap(photo, { imageOrientation: 'from-image' });
   const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
   const width = Math.max(1, Math.round(bitmap.width * scale));
@@ -206,13 +278,13 @@ export async function preparePage(photo: Blob): Promise<HTMLCanvasElement> {
   context.putImageData(image, 0, 0);
 
   const crop = textBounds(grey, width, height);
-  if (crop.width === width && crop.height === height) return full;
+  if (crop.width === width && crop.height === height) return { canvas: full, crop, width, height };
 
   const cropped = document.createElement('canvas');
   cropped.width = crop.width;
   cropped.height = crop.height;
   cropped.getContext('2d')!.drawImage(full, crop.x, crop.y, crop.width, crop.height, 0, 0, crop.width, crop.height);
-  return cropped;
+  return { canvas: cropped, crop, width, height };
 }
 
 /** Reads one photographed page. Each call starts and ends its own worker. */
@@ -251,8 +323,8 @@ export class PageOcrService {
     });
 
     try {
-      const { data } = await worker.recognize(page, {}, { blocks: true, text: false });
-      return toWords(data.blocks as OcrBlock[] | null);
+      const { data } = await worker.recognize(page.canvas, {}, { blocks: true, text: false });
+      return withoutSpecks(toWords(data.blocks as OcrBlock[] | null, page), page.height / page.width);
     } finally {
       await worker.terminate();
     }
