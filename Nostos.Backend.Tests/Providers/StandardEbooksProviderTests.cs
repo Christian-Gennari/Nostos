@@ -370,6 +370,22 @@ public sealed class StandardEbooksProviderTests
     }
 
     [Fact]
+    public async Task Search_TitleByAuthor_DropsTheConnectingWord_AndForgivesTheAuthorsSpelling()
+    {
+        var (provider, handler) = CreateProvider();
+        // The feed answers an unknown spelling with an empty feed.
+        handler.RegisterXml(
+            "/feeds/opds/all?query=Pride%20and%20Prejudice%20Jane%20Austin&per-page=20&page=1",
+            """<feed xmlns="http://www.w3.org/2005/Atom"></feed>""");
+        handler.RegisterXml("/feeds/opds/all?query=Pride%20and%20Prejudice&per-page=24&page=1", PrideFeed);
+
+        var result = await provider.SearchAsync(
+            new ProviderSearchQuery("Pride and Prejudice by Jane Austin"), CancellationToken.None);
+
+        result.Items.Should().ContainSingle().Which.Metadata.Author.Should().Be("Jane Austen");
+    }
+
+    [Fact]
     public async Task Search_OnAnUnexpectedStatus_IsUnavailableAndNamesTheFeedStatus()
     {
         var (provider, handler) = CreateProvider();

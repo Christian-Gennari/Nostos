@@ -1,6 +1,7 @@
 using System.Net;
 using System.Xml.Linq;
 using Nostos.Backend.Providers.Contracts;
+using Nostos.Backend.Providers.Discovery;
 
 namespace Nostos.Backend.Providers.StandardEbooks;
 
@@ -98,9 +99,13 @@ public sealed partial class StandardEbooksProvider : IContentProvider,
         if (query.Kind == ProviderMediaKind.Audiobook)
             return new ProviderSearchPage([], HasMore: false);
 
-        var search = query.Query.Trim();
-        if (search.Length == 0)
+        var text = ProviderSearchText.Parse(query.Query);
+        if (text.Terms.Count == 0)
             return new ProviderSearchPage([], HasMore: false);
+
+        // The feed requires every word it is sent, "by" included, and no
+        // record contains that one.
+        var search = text.Author is null ? text.Phrase : $"{text.Title} {text.Author}";
 
         var pageSize = Math.Clamp(query.Limit, 1, MaxSearchPageSize);
         var page = (Math.Max(0, query.Offset) / pageSize) + 1;
@@ -111,6 +116,9 @@ public sealed partial class StandardEbooksProvider : IContentProvider,
             return new ProviderSearchPage([], HasMore: false);
 
         var books = StandardEbooksCatalog.Parse(feed);
+        if (books.Count == 0 && query.Offset <= 0)
+            return await SearchByTitleAloneAsync(text, pageSize, ct);
+
         var items = books
             .Select(book => ToProviderItem(book, includeAssets: false))
             .ToList();
@@ -118,6 +126,31 @@ public sealed partial class StandardEbooksProvider : IContentProvider,
         return new ProviderSearchPage(
             Items: items,
             HasMore: books.Count >= pageSize);
+    }
+
+    /// <summary>
+    /// The feed knows one spelling of each author, so "Dostoyevsky" finds none
+    /// of its "Dostoevsky" books. Ask for the title alone and compare the author
+    /// here, where a small spelling difference is allowed.
+    /// </summary>
+    private async Task<ProviderSearchPage> SearchByTitleAloneAsync(
+        ProviderSearchText text,
+        int pageSize,
+        CancellationToken ct)
+    {
+        var title = text.Author is not null ? text.Title : string.Join(' ', text.Terms.SkipLast(1));
+        if (title.Length < 2)
+            return new ProviderSearchPage([], HasMore: false);
+
+        var feed = await LoadFeedAsync(BuildSearchPath(title, MaxSearchPageSize, page: 1), ct);
+        if (feed is null)
+            return new ProviderSearchPage([], HasMore: false);
+
+        var matched = text.Select(
+            StandardEbooksCatalog.Parse(feed), book => book.Title, book => book.Author);
+        return new ProviderSearchPage(
+            Items: matched.Take(pageSize).Select(book => ToProviderItem(book, includeAssets: false)).ToList(),
+            HasMore: matched.Count > pageSize);
     }
 
     public async Task<ProviderItem?> GetItemAsync(string externalId, CancellationToken ct)

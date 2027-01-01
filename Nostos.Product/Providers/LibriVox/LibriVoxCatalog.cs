@@ -21,9 +21,9 @@ namespace Nostos.Backend.Providers.LibriVox;
 ///   <item><c>?author=^&lt;prefix&gt;</c> — author names starting with the text,</item>
 ///   <item><c>?genre=^&lt;prefix&gt;</c>, plus <c>limit</c>/<c>offset</c>.</item>
 /// </list>
-/// There is no free-text search and no substring matching, which is why the
-/// provider searches titles and then authors rather than pretending it can do
-/// more.
+/// There is no free-text search and no substring matching, and an author is
+/// matched on the surname alone, which is why the provider asks for a title and
+/// a surname separately and combines the answers itself.
 /// </summary>
 internal static partial class LibriVoxCatalog
 {
@@ -44,6 +44,12 @@ internal static partial class LibriVoxCatalog
     /// </summary>
     private const string SnapshotFields =
         "id,title,language,num_sections,totaltime,copyright_year,authors,genres,url_librivox,url_iarchive,coverart_thumbnail";
+
+    /// <summary>
+    /// Limits a search to the same light fields, for a read whose results are
+    /// mostly discarded. Without <c>sections</c> a card shows no reader name.
+    /// </summary>
+    public const string SummaryFieldsQuery = $"&coverart=1&fields={SnapshotFields}";
 
     /// <summary>
     /// One page of the catalogue, oldest id first, optionally limited to

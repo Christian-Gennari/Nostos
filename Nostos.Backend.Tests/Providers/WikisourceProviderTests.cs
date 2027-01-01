@@ -120,6 +120,20 @@ public sealed class WikisourceProviderTests
         handler.RecordedRequests.Should().HaveCount(1);
     }
 
+    [Theory]
+    [InlineData("Pride and Prejudice by Jane Austen")]
+    [InlineData("pride & prejudice, austen")]
+    [InlineData("pride prejudice austin")]
+    public async Task Search_TitleAndAuthorTogether_FindsTheBook(string query)
+    {
+        var (provider, handler) = CreateProvider();
+        handler.RegisterXml(CatalogPath, LoadFixture("ready-for-export.xml"));
+
+        var result = await provider.SearchAsync(new ProviderSearchQuery(query), CancellationToken.None);
+
+        result.Items.Select(item => item.Metadata.Title).Should().Equal("Pride and Prejudice");
+    }
+
     [Fact]
     public async Task Detail_PreservesRightsVerbatim_AndReadsTheCatalogue_NotAnAtomItemEndpoint()
     {

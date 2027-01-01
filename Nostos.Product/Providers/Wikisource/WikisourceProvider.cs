@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Xml;
 using System.Xml.Linq;
 using Nostos.Backend.Providers.Contracts;
+using Nostos.Backend.Providers.Discovery;
 
 namespace Nostos.Backend.Providers.Wikisource;
 
@@ -81,12 +82,10 @@ public sealed class WikisourceProvider : IContentProvider,
             return new ProviderSearchPage([], HasMore: false);
 
         var books = await GetCatalogAsync(ct);
-        var terms = (query.Query ?? string.Empty)
-            .Split(' ', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-
-        var filtered = books
-            .Where(book => Matches(book, terms))
-            .ToList();
+        var search = ProviderSearchText.Parse(query.Query);
+        var filtered = search.Terms.Count == 0
+            ? books
+            : search.Select(books, book => book.Title, book => book.Author, book => book.Categories);
 
         var offset = Math.Max(0, query.Offset);
         var limit = Math.Clamp(query.Limit, 1, 100);
@@ -273,19 +272,6 @@ public sealed class WikisourceProvider : IContentProvider,
             throw ProviderException.InvalidResponse(Id, "the response was not an Atom feed");
 
         return document;
-    }
-
-    private static bool Matches(WikisourceBook book, IReadOnlyList<string> terms)
-    {
-        if (terms.Count == 0)
-            return true;
-
-        var haystack = string.Join(
-            "\n",
-            new[] { book.Title, book.Author, book.Categories }
-                .Where(value => !string.IsNullOrWhiteSpace(value)));
-
-        return terms.All(term => haystack.Contains(term, StringComparison.OrdinalIgnoreCase));
     }
 
     private static string? NormalizeExternalId(string? externalId)
