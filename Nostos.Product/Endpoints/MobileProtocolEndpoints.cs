@@ -108,9 +108,26 @@ public static class MobileProtocolEndpoints
         // GET /mobile/v1/account: an opaque id that stays the same for one
         // owner across pairings, so a phone never mixes unsent notes from two
         // accounts. It is derived from the owner key and never returns it.
-        authed.MapGet("/account", (HttpContext http) =>
-            Results.Ok(new MobileAccountResponse(
-                MobileAccountId.ForOwner(CompanionProtocolEndpoints.OwnerOf(http)))));
+        // A host with accounts also says whose it is and on which plan.
+        authed.MapGet("/account", async (
+            HttpContext http,
+            IMobileOwnerScopeRunner scopes,
+            CancellationToken ct) =>
+        {
+            var owner = CompanionProtocolEndpoints.OwnerOf(http);
+            var profile = await scopes.RunAsync(
+                owner,
+                async (services, token) =>
+                    services.GetService<IMobileAccountProfileProvider>() is { } profiles
+                        ? await profiles.GetAsync(token)
+                        : null,
+                ct);
+            return Results.Ok(new MobileAccountResponse(
+                MobileAccountId.ForOwner(owner),
+                profile?.Name,
+                profile?.Email,
+                profile?.Plan));
+        });
 
         MapLibraryRoutes(authed);
         authed.MapBookFileRoute();
@@ -918,6 +935,15 @@ public sealed record MobileCapabilitiesResponse(
     [property: JsonPropertyName("server_version")] string ServerVersion,
     [property: JsonPropertyName("features")] IReadOnlyList<string> Features);
 
-/// <summary>The opaque account id of the token's owner.</summary>
+/// <summary>
+/// The opaque account id of the token's owner, and the profile a host with
+/// accounts knows. A part that is not known is left out of the answer.
+/// </summary>
 public sealed record MobileAccountResponse(
-    [property: JsonPropertyName("account")] string Account);
+    [property: JsonPropertyName("account")] string Account,
+    [property: JsonPropertyName("name")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name = null,
+    [property: JsonPropertyName("email")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Email = null,
+    [property: JsonPropertyName("plan")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Plan = null);
