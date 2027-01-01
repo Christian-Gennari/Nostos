@@ -1,92 +1,193 @@
-.photo-quote-title {
+.capture-head {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  height: 1.5rem;
+}
+
+.capture-head h2 {
+  flex: 1;
+  min-width: 0;
   margin: 0;
-  font-size: var(--text-lg);
+  overflow: hidden;
+  font-size: var(--text-md, 1rem);
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--color-text-main);
 }
 
-.photo-quote-body {
+.capture-head label {
   display: flex;
-  flex-direction: column;
-  gap: 0.9rem;
-  padding: 0 1.25rem 1rem;
-}
-
-.photo-quote-hint,
-.photo-quote-reading p {
-  margin: 0;
-  font-size: 0.85rem;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: var(--text-sm);
   color: var(--color-text-muted);
 }
 
-.photo-quote-reading {
+.capture-head input {
+  width: 4.75rem;
+  height: 2.25rem;
+  min-height: 0;
+  padding-block: 0;
+}
+
+/* The page on the left, what to do with it on the right. */
+.capture {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 23rem);
+  height: min(44rem, calc(100dvh - 7rem));
+}
+
+.capture-panel {
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
-  padding: 1.5rem 0;
-}
-
-/* The page reads like a page: book type, loose leading, no box around it. */
-.photo-quote-page {
-  max-height: min(42dvh, 360px);
+  gap: 0.9rem;
+  min-height: 0;
+  padding: 1.75rem 1.5rem 0;
   overflow-y: auto;
-  font-family: 'Newsreader', serif;
-  font-size: 1rem;
-  line-height: 1.75;
-  color: var(--color-text-main);
-  user-select: none;
-  -webkit-user-select: none;
-  touch-action: pan-y;
+  overscroll-behavior: contain;
 }
 
-.photo-quote-page p {
-  margin: 0 0 0.8em;
-}
-
-.photo-quote-word {
-  border-radius: 3px;
-  cursor: pointer;
-}
-
-.photo-quote-word:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 1px;
-}
-
-/* A word Tesseract was unsure of: easy to spot, easy to fix below. */
-.photo-quote-word.is-unsure {
-  text-decoration: underline dotted var(--color-text-light);
-  text-underline-offset: 3px;
-}
-
-.photo-quote-word.is-selected {
-  background: var(--color-highlight);
+.capture-panel h3 {
+  margin: 0;
+  outline: none;
+  font-family: var(--font-reading);
+  font-size: 1.5rem;
+  font-weight: 500;
+  line-height: 1.25;
+  text-wrap: balance;
   color: var(--color-text-main);
 }
 
-/* One run of highlight, as in the reader: the space to the next selected
-   word is filled, and only the run's own ends are rounded. */
-.photo-quote-word.is-selected:has(+ .is-selected) {
-  box-shadow: 0.3em 0 0 var(--color-highlight);
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
+.capture-panel p {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--color-text-muted);
 }
 
-.photo-quote-word.is-selected + .is-selected {
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
+.capture-panel h3 + p {
+  margin-top: -0.5rem;
 }
 
-.photo-quote-row {
+.capture-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.capture-panel .capture-small {
+  font-size: 0.8rem;
+}
+
+.capture-panel .capture-problem {
+  color: var(--color-text-main);
+}
+
+.capture-panel .capture-said {
+  font-family: var(--font-reading);
+  font-size: 1.05rem;
+  color: var(--color-text-main);
+}
+
+.capture-panel .capture-thought {
+  white-space: pre-line;
+  font-size: 0.95rem;
+  color: var(--color-text-main);
+}
+
+/* As tall as the words, up to a limit, where the browser can. */
+.capture-quote {
+  max-height: 16rem;
+  font-family: var(--font-reading);
+  font-size: 1.1rem;
+  line-height: 1.55;
+  field-sizing: content;
+}
+
+.capture-panel:not(:has(.capture-actions, .capture-controls)) {
+  padding-bottom: 1.5rem;
+}
+
+/* The main action, as wide as the panel, with the quieter ones under it. They
+   stay in sight however long the quote is. */
+.capture-actions {
+  position: sticky;
+  bottom: 0;
+  background: var(--bg-surface);
+  padding: 0.5rem 0 1.25rem;
   display: flex;
-  gap: 0.75rem;
-  align-items: flex-start;
+  flex-direction: column;
+  gap: 0.5rem;
 }
 
-.photo-quote-page-input {
-  width: 6.5rem;
+.capture-actions > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.25rem 0.5rem;
 }
 
-.photo-quote-comment {
-  display: block;
-  margin-top: 0.75rem;
+/* One round button in one place: speak, then save. */
+.capture-controls {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  justify-items: center;
+  padding: 0.35rem 0 1.25rem;
+}
+
+.capture-round {
+  display: grid;
+  place-items: center;
+  width: 4.5rem;
+  height: 4.5rem;
+  border: 0;
+  border-radius: var(--radius-round);
+  background: var(--cta-surface);
+  color: var(--cta-ink);
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-plain);
+}
+
+.capture-round:hover:not(:disabled) {
+  background: var(--cta-surface-hover);
+}
+
+/* Listening: a ring around the same button. */
+.capture-round.is-live {
+  box-shadow:
+    inset 0 0 0 3px var(--cta-surface),
+    inset 0 0 0 7px var(--bg-surface);
+}
+
+.capture-round:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+
+.capture-round:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* On a phone the page is above and the panel under the thumb. */
+@media (max-width: 768px) {
+  .capture {
+    grid-template-rows: minmax(30%, 1fr) fit-content(70%);
+    grid-template-columns: minmax(0, 1fr);
+    height: 100%;
+  }
+
+  .capture-panel {
+    max-height: 100%;
+    padding: 1.1rem 1.25rem 0;
+    gap: 0.75rem;
+  }
+
+  .capture-panel:has(.capture-controls) {
+    text-align: center;
+  }
+
+  .capture-quote {
+    max-height: 9rem;
+  }
 }

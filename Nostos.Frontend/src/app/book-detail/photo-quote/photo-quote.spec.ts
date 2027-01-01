@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -6,116 +7,181 @@ import { of } from 'rxjs';
 
 import { BookDetail } from '../book-detail.component';
 import { Book } from '../../core/dtos/book.dtos';
+import { Note } from '../../core/dtos/note.dtos';
 import { bookNotes, brainReads, notesPage } from '../book-detail.testing';
 import { LibraryPreferencesService } from '../../core/services/library-preferences.service';
 import { AssistantStatusService } from '../../ui/assistant/assistant-status.service';
+import { AssistantVoiceService } from '../../ui/assistant/assistant-voice.service';
+import { PageCaptureJob, PageReading } from './page-capture.service';
 import { OcrWord, PageOcrService } from './page-ocr';
-import { PhotoQuote, PhotoQuoteModal } from './photo-quote-modal.component';
+import { PageCaptureWords, PhotoQuote, PhotoQuoteModal } from './photo-quote-modal.component';
 
-const words: OcrWord[] = [
-  { text: 'They', confidence: 95, paragraph: 0, line: 0 },
-  { text: 'waited', confidence: 95, paragraph: 0, line: 0 },
-  { text: 'by', confidence: 95, paragraph: 0, line: 0 },
-  { text: 'the', confidence: 95, paragraph: 0, line: 0 },
-  { text: 'fjord.', confidence: 41, paragraph: 0, line: 0 },
-  { text: 'Nobody', confidence: 95, paragraph: 1, line: 1 },
-  { text: 'came.', confidence: 95, paragraph: 1, line: 1 },
-];
+const words: OcrWord[] = 'They waited by the fjord. Nobody came.'.split(' ').map((text, i) => {
+  const line = i < 5 ? 0 : 1;
+  const left = 0.1 + (i - line * 5) * 0.15;
+  const box = { left, top: 0.1 + line * 0.1, right: left + 0.12, bottom: 0.14 + line * 0.1 };
+  return { text, confidence: 95, paragraph: line, line, box };
+});
 
 class FakeOcr {
-  calls: { language: string }[] = [];
-  result: Promise<OcrWord[]> = Promise.resolve(words);
-  read(_photo: Blob, language: string, progress: (fraction: number) => void) {
-    this.calls.push({ language });
-    progress(0.5);
-    return this.result;
+  languages: string[] = [];
+  read(_photo: Blob, language: string) {
+    this.languages.push(language);
+    return Promise.resolve(words);
   }
 }
 
 const photo = new Blob(['jpeg'], { type: 'image/jpeg' });
+URL.createObjectURL ??= () => 'blob:page';
+URL.revokeObjectURL ??= () => {};
 
-describe('PhotoQuoteModal (issue #1292)', () => {
+const voice = {
+  status: signal('idle'),
+  error: signal(null),
+  elapsedSeconds: signal(65),
+  isRecording: () => voice.status() === 'recording',
+  isTranscribing: () => voice.status() === 'transcribing',
+  isBusy: () => voice.status() !== 'idle',
+  onTranscript: null as ((text: string) => void) | null,
+  start: () => voice.status.set('recording'),
+  stop: () => voice.status.set('transcribing'),
+  cancel: () => voice.status.set('idle'),
+};
+
+describe('PhotoQuoteModal (issue #2085)', () => {
   let fixture: ComponentFixture<PhotoQuoteModal>;
-  let ocr: FakeOcr;
+  let said: PageCaptureWords[];
   let saved: PhotoQuote[];
+  let checked: string[];
 
-  const el = (selector: string) => fixture.nativeElement.querySelector(selector) as HTMLElement | null;
-  const word = (index: number) => el(`[data-word="${index}"]`)!;
-
-  function tap(index: number) {
-    word(index).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }));
-    word(index).dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch' }));
+  const el = <T extends HTMLElement = HTMLButtonElement>(id: string) =>
+    fixture.nativeElement.querySelector(`[data-testid="${id}"]`) as T | null;
+  const title = () => fixture.nativeElement.querySelector('.capture-panel h3').textContent.trim();
+  const reading = (read = words): PageReading => ({ photo, words: Promise.resolve(read) });
+  const settle = async () => {
     fixture.detectChanges();
-  }
+    await fixture.whenStable();
+    fixture.detectChanges();
+  };
+  const job = (change: Partial<PageCaptureJob>) =>
+    ({ bookId: 'b1', words: 'the waiting', page: 143, reason: '', photoCouldHelp: false, ...change }) as PageCaptureJob;
 
-  async function open(page: number | null = 143) {
-    ocr = new FakeOcr();
-    await TestBed.configureTestingModule({
+  async function open(inputs: Record<string, unknown> = {}) {
+    voice.status.set('idle');
+    TestBed.configureTestingModule({
       imports: [PhotoQuoteModal],
-      providers: [{ provide: PageOcrService, useValue: ocr }],
-    }).compileComponents();
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    TestBed.overrideComponent(PhotoQuoteModal, {
+      set: { providers: [{ provide: AssistantVoiceService, useValue: voice }] },
+    });
+    TestBed.inject(AssistantStatusService).voiceAvailable.set(true);
     fixture = TestBed.createComponent(PhotoQuoteModal);
-    fixture.componentRef.setInput('language', 'swe');
-    fixture.componentRef.setInput('page', page);
-    fixture.componentRef.setInput('photo', photo);
+    for (const [name, value] of Object.entries({ reading: reading(), page: 143, ...inputs })) {
+      fixture.componentRef.setInput(name, value);
+    }
+    said = [];
     saved = [];
-    fixture.componentInstance.save.subscribe((quote) => saved.push(quote));
-    fixture.detectChanges();
-    await fixture.whenStable();
-    fixture.detectChanges();
+    checked = [];
+    fixture.componentInstance.say.subscribe((value) => said.push(value));
+    fixture.componentInstance.save.subscribe((value) => saved.push(value));
+    fixture.componentInstance.checked.subscribe((value) => checked.push(value));
+    await settle();
   }
 
-  it('reads the photo in the book language and shows its words', async () => {
-    await open();
-    expect(ocr.calls).toEqual([{ language: 'swe' }]);
-    expect(el('[data-testid="photo-quote-page"]')!.textContent!.replace(/\s+/g, ' ')).toContain('They waited by the fjord.');
-    expect(word(4).classList).toContain('is-unsure');
-    expect(word(0).classList).not.toContain('is-unsure');
+  it('speaking and saving is one button: it waits for the words and sends them', async () => {
+    await open({ ai: true });
+    el('page-capture-record')!.click();
+    await settle();
+    expect(el('page-capture-timer')!.textContent).toContain('1:05');
+
+    el('page-capture-save')!.click();
+    await settle();
+    expect(said).toEqual([]);
+    voice.status.set('idle');
+    voice.onTranscript!('the waiting line');
+    expect(said).toEqual([{ words: 'the waiting line', spoken: true, page: null }]);
   });
 
-  it('tapping the first and last word selects the quote between them', async () => {
-    await open();
-    tap(1);
-    tap(6);
-    expect(word(3).classList).toContain('is-selected');
-    expect(word(0).classList).not.toContain('is-selected');
-    const text = el('[data-testid="photo-quote-text"]') as HTMLTextAreaElement;
-    await fixture.whenStable();
-    expect(text.value).toBe('waited by the fjord.\n\nNobody came.');
+  it('typed words go with a typed page', async () => {
+    await open({ ai: true });
+    fixture.componentInstance.words.set(' keep the first idea ');
+    fixture.componentInstance.setPage('21');
+    await settle();
+    el('page-capture-save')!.click();
+    expect(said).toEqual([{ words: 'keep the first idea', spoken: false, page: 21 }]);
   });
 
-  it('saves the corrected text, the comment and the page', async () => {
-    await open(143);
-    tap(0);
-    tap(4);
-    fixture.componentInstance.quote.set('They waited by the fjord.');
+  it('does not offer to listen when the server cannot transcribe', async () => {
+    await open({ ai: true });
+    TestBed.inject(AssistantStatusService).voiceAvailable.set(false);
+    await settle();
+    expect(el('page-capture-record')).toBeNull();
+    expect(el('page-capture-words')).not.toBeNull();
+  });
+
+  it('without AI a sentence is marked on the page, and saved with the comment and the page', async () => {
+    await open();
+    expect(el('photo-quote-save')).toBeNull();
+    const all = fixture.nativeElement.querySelectorAll('.page-sentence') as NodeListOf<HTMLButtonElement>;
+    expect([...all].map((button) => button.getAttribute('aria-label'))).toEqual(['They waited by the fjord.', 'Nobody came.']);
+
+    all[0].click();
+    await settle();
+    expect(el<HTMLTextAreaElement>('photo-quote-text')!.value).toBe('They waited by the fjord.');
+    expect(all[0].getAttribute('aria-pressed')).toBe('true');
     fixture.componentInstance.comment.set('The waiting again');
-    fixture.detectChanges();
-    expect((el('[data-testid="photo-quote-page-number"]') as HTMLInputElement).value).toBe('143');
-
-    (el('[data-testid="photo-quote-save"]') as HTMLButtonElement).click();
-
+    await settle();
+    expect(el<HTMLInputElement>('photo-quote-page-number')!.value).toBe('143');
+    el('photo-quote-save')!.click();
     expect(saved).toEqual([{ text: 'They waited by the fjord.', comment: 'The waiting again', page: 143 }]);
   });
 
-  it('cannot save before a quote is selected', async () => {
-    await open();
-    expect((el('[data-testid="photo-quote-save"]') as HTMLButtonElement).disabled).toBe(true);
+  it('asks for the words when no text could be read', async () => {
+    await open({ reading: reading([]) });
+    expect(title()).toBe('Write the words to keep');
+    fixture.componentInstance.quote.set('Nobody came.');
+    await settle();
+    el('photo-quote-save')!.click();
+    expect(saved[0].text).toBe('Nobody came.');
   });
 
-  it('says so when no text could be read', async () => {
-    ocr = new FakeOcr();
-    ocr.result = Promise.resolve([]);
-    await TestBed.configureTestingModule({
-      imports: [PhotoQuoteModal],
-      providers: [{ provide: PageOcrService, useValue: ocr }],
-    }).compileComponents();
-    fixture = TestBed.createComponent(PhotoQuoteModal);
-    fixture.componentRef.setInput('photo', photo);
-    fixture.detectChanges();
-    await fixture.whenStable();
-    fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('No text could be read from that photo');
+  it('follows the capture: finding, then the kept quote', async () => {
+    await open({ ai: true, job: job({ state: 'working' }) });
+    expect(title()).toBe('Finding the passage…');
+    fixture.componentRef.setInput('job', job({ state: 'saved', note: { selectedText: 'Nobody came.', content: 'Sad.' } as Note }));
+    await settle();
+    expect(title()).toBe('Kept');
+    expect(el('capture-kept-quote')!.textContent).toBe('Nobody came.');
+    expect(fixture.componentInstance.shown()).toEqual({ from: 5, to: 6 });
+  });
+
+  it('hands a passage that was not found to marking, with the words as the comment', async () => {
+    await open({ ai: true, job: job({ state: 'needs-you', reason: 'Nostos could not tell which passage you meant.' }) });
+    expect(el('capture-panel')!.textContent).toContain('could not tell which passage');
+    el('page-capture-by-hand')!.click();
+    await settle();
+    expect(title()).toBe('Click the sentence to keep');
+    expect(fixture.componentInstance.comment()).toBe('the waiting');
+  });
+
+  it('lets a quote AI read be put right beside the photo', async () => {
+    await open({ ai: true, job: job({ state: 'check', note: { selectedText: 'Nobody carne.', content: '' } as Note }) });
+    expect(el('page-check-done')!.textContent).toContain('Looks right');
+    fixture.componentInstance.checkedQuote.set('Nobody came.');
+    await settle();
+    expect(el('page-check-done')!.textContent).toContain('Save changes');
+    el('page-check-done')!.click();
+    expect(checked).toEqual(['Nobody came.']);
+  });
+
+  it('starts again with a new photo', async () => {
+    await open();
+    fixture.componentInstance.tap(0);
+    fixture.componentRef.setInput('reading', reading());
+    await settle();
+    expect(fixture.componentInstance.marked()).toBeNull();
+    expect(fixture.componentInstance.quote()).toBe('');
   });
 });
 
@@ -184,7 +250,7 @@ describe('BookDetail photo quote (issue #1292)', () => {
     expect(input.getAttribute('accept')).toBe('image/*');
     expect(input.getAttribute('capture')).toBe('environment');
 
-    fixture.componentInstance.photoQuotePhoto.set(photo);
+    fixture.componentInstance.openCapture({ photo, words: Promise.resolve(words) });
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -204,7 +270,7 @@ describe('BookDetail photo quote (issue #1292)', () => {
     post.flush({ id: 'n1' });
     httpMock.expectOne(bookNotes).flush(notesPage([]));
     fixture.detectChanges();
-    expect(fixture.componentInstance.photoQuotePhoto()).toBeNull();
+    expect(fixture.componentInstance.capture()).toBeNull();
   });
 
   it('with AI on, asks what to keep first, and an ebook offers it too (issue #2078)', async () => {
@@ -219,14 +285,6 @@ describe('BookDetail photo quote (issue #1292)', () => {
     fixture.componentInstance.onPhotoQuoteChosen({ target: input } as unknown as Event);
     fixture.detectChanges();
     expect(el('[data-testid="page-capture-words"]')).not.toBeNull();
-    expect(el('[data-testid="page-capture-page"]')).toBeNull();
-
-    fixture.componentInstance.photoQuoteByHand('the fjord line');
-    fixture.detectChanges();
-    await fixture.whenStable();
-    fixture.detectChanges();
-    expect(el('[data-testid="page-capture-words"]')).toBeNull();
-    expect(el('[data-testid="photo-quote-page"]')).not.toBeNull();
-    expect((el('#photo-quote-comment') as HTMLTextAreaElement | null)?.value ?? 'the fjord line').toBe('the fjord line');
+    expect(el('[data-testid="photo-quote-page-number"]')).toBeNull();
   });
 });

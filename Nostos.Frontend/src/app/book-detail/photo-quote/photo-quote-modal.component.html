@@ -3,121 +3,281 @@
   [isOpen]="true"
   variant="sheet"
   cardClass="photo-quote-card"
-  [maxWidth]="'600px'"
-  [maxHeight]="'min(820px, calc(100dvh - 2.5rem))'"
+  [maxWidth]="'960px'"
+  [maxHeight]="'calc(100dvh - 2.5rem)'"
   [busy]="busy()"
-  [dismissOnBackdrop]="stage() !== 'select'"
-  ariaLabelledBy="photo-quote-title"
-  [style.--modal-head-padding]="'1.15rem 1.25rem 0.9rem'"
-  (closed)="closed.emit()"
+  [dismissOnBackdrop]="!unsaved()"
+  ariaLabel="Photo quote"
+  [style.--modal-head-padding]="'0.9rem 1.25rem'"
+  (closed)="close()"
 >
-  <header shellHeader>
-    <h2 id="photo-quote-title" class="photo-quote-title">Photo quote</h2>
+  <header shellHeader class="capture-head">
+    <h2>{{ bookTitle() || 'Photo quote' }}</h2>
+    @if (paper() && (step() === 'say' || step() === 'mark')) {
+      <label>
+        <span>Page</span>
+        <input
+          appInput
+          type="number"
+          inputmode="numeric"
+          min="1"
+          data-testid="photo-quote-page-number"
+          [attr.max]="pageCount()"
+          [disabled]="busy()"
+          [value]="pageValue() ?? ''"
+          (input)="setPage($any($event.target).value)"
+        />
+      </label>
+    }
   </header>
 
-  <div class="photo-quote-body">
-    @switch (stage()) {
-      @case ('reading') {
-        <div class="photo-quote-reading" role="status">
-          <p>Reading the page…</p>
-          <nostos-progress [value]="progress()" label="Reading the page" />
-        </div>
-      }
+  <div class="capture">
+    <app-page-photo
+      [photo]="reading().photo"
+      [words]="pageWords() ?? []"
+      [marked]="shown()"
+      [marking]="step() === 'mark' && !busy()"
+      [reveal]="step() === 'kept'"
+      (tapped)="tap($event)"
+      (dragged)="mark($event)"
+    />
 
-      @case ('failed') {
-        <p class="photo-quote-hint" role="alert">
-          No text could be read from that photo. Lay the page flat in good light and try again.
-        </p>
-      }
+    <section class="capture-panel" [attr.data-step]="step()" data-testid="capture-panel">
+      @switch (step()) {
+        @case ('say') {
+          @if (voice.isTranscribing()) {
+            <h3 tabindex="-1">Writing down what you said…</h3>
+            <nostos-progress label="Writing down what you said" />
+          } @else if (voice.isBusy()) {
+            <h3 tabindex="-1" data-testid="page-capture-timer">
+              @if (voice.isRecording()) { Listening… <span class="capture-time">{{ elapsed() }}</span> }
+              @else { Starting the microphone… }
+            </h3>
+            <p>Say which part, and what you think of it.</p>
+            <ng-container [ngTemplateOutlet]="privacy" />
+            <div class="capture-controls">
+              <button appButton type="button" variant="ghost" (click)="voice.cancel()">
+                <nostos-icon name="trash" [size]="18" /><span>Discard</span>
+              </button>
+              <button
+                type="button"
+                class="capture-round is-live"
+                aria-label="Save"
+                data-testid="page-capture-save"
+                [disabled]="!voice.isRecording()"
+                (click)="finishSpeaking(true)"
+              ><nostos-icon name="check" [size]="28" /></button>
+              <button appButton type="button" variant="ghost" [disabled]="!voice.isRecording()" (click)="finishSpeaking(false)">
+                <nostos-icon name="pencil-simple" [size]="18" /><span>Edit first</span>
+              </button>
+            </div>
+          } @else {
+            <h3 tabindex="-1" id="capture-title">What do you want to keep?</h3>
+            <p id="capture-hint">{{ typing() ? 'Write' : 'Say' }} which part, and what you think of it.</p>
+            @if (voice.error(); as problem) {
+              <p class="capture-problem" role="alert">{{ problem.message }}</p>
+            }
+            @if (typing()) {
+              <textarea
+                appTextarea
+                rows="4"
+                aria-labelledby="capture-title"
+                aria-describedby="capture-hint"
+                placeholder="The idea at the start of the chapter. I want to argue against it."
+                data-testid="page-capture-words"
+                [ngModel]="words()"
+                (ngModelChange)="words.set($event)"
+              ></textarea>
+              <ng-container [ngTemplateOutlet]="privacy" />
+              <div class="capture-actions">
+                <button
+                  appButton
+                  type="button"
+                  variant="primary"
+                  data-testid="page-capture-save"
+                  [disabled]="!words().trim()"
+                  (click)="submitWords()"
+                >Find and save</button>
+                <div>
+                  @if (voiceEnabled()) {
+                    <button appButton type="button" variant="ghost" data-testid="page-capture-record" (click)="record()">
+                      <nostos-icon name="microphone" [size]="18" /><span>Speak</span>
+                    </button>
+                  }
+                  <button appButton type="button" variant="ghost" data-testid="page-capture-by-hand" (click)="markByHand()">
+                    <nostos-icon name="highlighter" [size]="18" /><span>Mark it on the page</span>
+                  </button>
+                </div>
+              </div>
+            } @else {
+              <ng-container [ngTemplateOutlet]="privacy" />
+              <div class="capture-controls">
+                <button appButton type="button" variant="ghost" data-testid="page-capture-write" (click)="type()">
+                  <nostos-icon name="pencil-simple" [size]="18" /><span>Write</span>
+                </button>
+                <button
+                  type="button"
+                  class="capture-round"
+                  aria-label="Speak"
+                  data-testid="page-capture-record"
+                  (click)="record()"
+                ><nostos-icon name="microphone" [size]="28" /></button>
+                <button appButton type="button" variant="ghost" data-testid="page-capture-by-hand" (click)="markByHand()">
+                  <nostos-icon name="highlighter" [size]="18" /><span>Mark it</span>
+                </button>
+              </div>
+            }
+          }
+        }
 
-      @case ('select') {
-        <p class="photo-quote-hint">Tap the first and last word of the quote, or drag across it.</p>
+        @case ('finding') {
+          <h3 tabindex="-1">Finding the passage…</h3>
+          <nostos-progress label="Finding the passage" />
+          <p class="capture-said">“{{ job()?.words }}”</p>
+          <p>You can close this and read on.</p>
+        }
 
-        <div
-          class="photo-quote-page"
-          data-testid="photo-quote-page"
-          (pointermove)="pointerMove($event)"
-          (pointerleave)="pointerCancel()"
-          (pointercancel)="pointerCancel()"
-        >
-          @for (paragraph of paragraphs(); track $index) {
-            <p>
-              @for (item of paragraph; track item.index) {
-                <span
-                  class="photo-quote-word"
-                  role="button"
-                  tabindex="0"
-                  [attr.data-word]="item.index"
-                  [class.is-selected]="selected(item.index)"
-                  [class.is-unsure]="item.word.confidence < lowConfidence"
-                  [attr.aria-pressed]="selected(item.index)"
-                  (pointerdown)="pointerDown($event, item.index)"
-                  (pointerup)="pointerUp(item.index)"
-                  (keydown.enter)="pick(item.index)"
-                  (keydown.space)="$event.preventDefault(); pick(item.index)"
-                >{{ item.word.text }}</span>{{ ' ' }}
-              }
+        @case ('unclear') {
+          <h3 tabindex="-1">Which passage?</h3>
+          <p>{{ job()?.reason }}</p>
+          <p class="capture-said">“{{ job()?.words }}”</p>
+          @if (job()?.photoCouldHelp) {
+            <p class="capture-small">
+              AI can read the photo instead. Your photos of pages then go to the AI provider. Nostos does not keep them.
+              You can turn this off in Settings.
             </p>
           }
-        </div>
+          <div class="capture-actions">
+            @if (job()?.photoCouldHelp) {
+              <button appButton type="button" variant="primary" (click)="allowed.emit()">Allow and read it</button>
+            }
+            <button
+              appButton
+              type="button"
+              [variant]="job()?.photoCouldHelp ? 'secondary' : 'primary'"
+              data-testid="page-capture-by-hand"
+              (click)="markByHand()"
+            >Mark it on the page</button>
+            <div>
+              <button appButton type="button" variant="ghost" (click)="retake.emit()">New photo</button>
+              <button appButton type="button" variant="ghost" (click)="discarded.emit()">Discard</button>
+            </div>
+          </div>
+        }
 
-        @if (quote()) {
-          <app-form-field label="Quote" forId="photo-quote-text" hint="Fix any word the photo misread.">
+        @case ('mark') {
+          @if (pageWords() === null) {
+            <h3 tabindex="-1">Reading the page…</h3>
+            <nostos-progress label="Reading the page" />
+          } @else {
+            @if (pageWords()!.length === 0) {
+              <h3 tabindex="-1">Write the words to keep</h3>
+              <p>No text could be read from this photo.</p>
+            } @else if (!marked()) {
+              <h3 tabindex="-1">{{ touch ? 'Tap' : 'Click' }} the sentence to keep</h3>
+              <p>{{ touch ? 'Tap another to keep more. Hold and drag for single words.' : 'Click another to keep more. Drag for single words.' }}</p>
+            } @else {
+              <h3 tabindex="-1" class="visually-hidden">The passage to keep</h3>
+            }
+
+            @if (marked() || pageWords()!.length === 0) {
+              <app-form-field label="Quote" forId="photo-quote-text">
+                <textarea
+                  appTextarea
+                  id="photo-quote-text"
+                  class="capture-quote"
+                  rows="5"
+                  data-testid="photo-quote-text"
+                  [disabled]="busy()"
+                  [ngModel]="quote()"
+                  (ngModelChange)="quote.set($event)"
+                ></textarea>
+              </app-form-field>
+              <app-form-field label="Your note" labelNote="Optional" forId="photo-quote-comment">
+                <app-note-composer
+                  [(words)]="comment"
+                  [(topics)]="topics"
+                  inputId="photo-quote-comment"
+                  testId="photo-quote-comment"
+                  [rows]="2"
+                  [disabled]="busy()"
+                />
+              </app-form-field>
+            }
+
+            <div class="capture-actions">
+              @if (marked() || pageWords()!.length === 0) {
+                <button
+                  appButton
+                  type="button"
+                  variant="primary"
+                  data-testid="photo-quote-save"
+                  [disabled]="!quote().trim() || busy()"
+                  [busy]="busy()"
+                  (click)="submitQuote()"
+                >Save quote</button>
+              }
+              <div>
+                @if (ai() && !job()) {
+                  <button appButton type="button" variant="ghost" [disabled]="busy()" (click)="sayInstead()">
+                    {{ typing() ? 'Describe it instead' : 'Say it instead' }}
+                  </button>
+                }
+                <button appButton type="button" variant="ghost" [disabled]="busy()" (click)="retake.emit()">New photo</button>
+              </div>
+            </div>
+          }
+        }
+
+        @case ('kept') {
+          <h3 tabindex="-1">Kept</h3>
+          @if (job()?.state === 'check') {
+            <p>Read from your photo. Compare it with the page.</p>
             <textarea
               appTextarea
-              id="photo-quote-text"
-              rows="4"
-              data-testid="photo-quote-text"
-              [ngModel]="quote()"
-              (ngModelChange)="quote.set($event)"
+              class="capture-quote"
+              rows="5"
+              aria-label="Quote"
+              data-testid="page-check-quote"
+              [ngModel]="checkedQuote()"
+              (ngModelChange)="checkedQuote.set($event)"
             ></textarea>
-          </app-form-field>
-
-          @if (paper()) {
-          <div class="photo-quote-row">
-            <app-form-field label="Page" forId="photo-quote-page-number">
-              <input
-                appInput
-                id="photo-quote-page-number"
-                type="number"
-                inputmode="numeric"
-                min="1"
-                [attr.max]="pageCount()"
-                class="photo-quote-page-input"
-                data-testid="photo-quote-page-number"
-                [value]="pageValue() ?? ''"
-                (input)="setPage($any($event.target).value)"
-              />
-            </app-form-field>
-          </div>
+          } @else {
+            <blockquote appQuote pen="sage" data-testid="capture-kept-quote">{{ note()?.selectedText }}</blockquote>
           }
-
-          <app-form-field label="Your note" labelNote="Optional" forId="photo-quote-comment" class="photo-quote-comment">
-            <app-note-composer
-              [(words)]="comment"
-              [(topics)]="topics"
-              inputId="photo-quote-comment"
-              testId="photo-quote-comment"
-              [rows]="2"
-              [disabled]="busy()"
-            />
-          </app-form-field>
+          @if (noteDraft().words) {
+            <p class="capture-thought">{{ noteDraft().words }}</p>
+          }
+          <div class="capture-actions">
+            @if (job()?.state === 'check') {
+              <button
+                appButton
+                type="button"
+                variant="primary"
+                data-testid="page-check-done"
+                [disabled]="!checkedQuote().trim()"
+                (click)="checked.emit(checkedQuote())"
+              >{{ quoteChanged() ? 'Save changes' : 'Looks right' }}</button>
+            } @else {
+              <button appButton type="button" variant="primary" data-testid="page-capture-done" (click)="close()">Done</button>
+            }
+            <div>
+              <button appButton type="button" variant="ghost" data-testid="page-capture-other" (click)="markByHand()">Another passage</button>
+              <button appButton type="button" variant="ghost" (click)="retake.emit()">Next page</button>
+            </div>
+          </div>
         }
       }
-    }
+    </section>
   </div>
-
-  <app-dialog-actions shellActions>
-    <button appButton type="button" variant="secondary" dialogActionsStart [disabled]="busy()" (click)="retake.emit()">
-      {{ stage() === 'failed' ? 'Try another photo' : 'Retake' }}
-    </button>
-    <button
-      appButton
-      type="button"
-      variant="primary"
-      data-testid="photo-quote-save"
-      [disabled]="!canSave()"
-      (click)="submit()"
-    >Save quote</button>
-  </app-dialog-actions>
 </app-modal-shell>
+
+<ng-template #privacy>
+  <p class="capture-small" data-testid="page-capture-privacy">
+    @if (photosToAi()) {
+      If the page is not in one of your ebooks, the photo goes to the AI provider to be read. Nostos does not keep it.
+    } @else {
+      The photo stays on this device. Its text and your words are used to find the passage.
+    }
+  </p>
+</ng-template>

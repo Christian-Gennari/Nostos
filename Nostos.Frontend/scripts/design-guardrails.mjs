@@ -608,6 +608,10 @@ export const PRODUCT_BUTTONS = new Map(Object.entries({
   'src/app/ui/flat-tree/flat-tree.component.html': ['toggle-btn'],
   // The editor's selection bubble: formatting marks over the text, owned by the editor.
   'src/app/ui/markdown-editor/markdown-editor.component.html': ['editor-bubble-btn'],
+  // The photographed page: each sentence is a button for the keyboard and a screen
+  // reader, with no look of its own. The round one speaks, then saves, in one place.
+  'src/app/book-detail/photo-quote/page-photo.component.html': ['page-sentence'],
+  'src/app/book-detail/photo-quote/photo-quote-modal.component.html': ['capture-round'],
   // NoteItem's footer: the time, "Cited in", "Show in book" and the topic add are
   // quiet inline text in the meta line, next to plain <a> twins with the same look.
   // The note's citation when it is shown inside its own open book: the source
