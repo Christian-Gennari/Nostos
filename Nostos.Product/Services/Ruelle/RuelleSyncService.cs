@@ -718,7 +718,7 @@ public sealed class RuelleSyncService(
     /// Gives device highlights their exact place in the book's file. A Ruelle
     /// CFI is built from a paragraph count, so it is checked, never trusted.
     /// Covers this push first, then highlights that synced before Nostos
-    /// checked them.
+    /// checked them and quotes saved with no reader open, newest first.
     /// </summary>
     private async Task CheckAnchorsAsync(
         NostosDbContext db,
@@ -727,13 +727,21 @@ public sealed class RuelleSyncService(
     {
         var unverified = await db.Notes
             .Where(n => !n.AnchorVerified
-                && n.CaptureSource == "import"
-                && (n.SourceAnchorKind == NoteAnchors.EpubCfi || n.SourceAnchorKind == NoteAnchors.PdfPage))
+                && ((n.CaptureSource == "import"
+                        && (n.SourceAnchorKind == NoteAnchors.EpubCfi || n.SourceAnchorKind == NoteAnchors.PdfPage))
+                    // A quote a connected app or Ask Nostos saved without a
+                    // place: a device shows it as not placed.
+                    || ((n.CaptureSource == "mcp" || n.CaptureSource == "text")
+                        && n.SourceAnchorKind == "unknown"
+                        && n.Kind == NoteKinds.Note
+                        && n.CfiRange == null
+                        && n.SelectedText != null)))
             .ToListAsync(ct);
         var books = unverified
             .Where(n => pushed.ContainsKey(n.Id) || !_checkedAnchors.ContainsKey(n.Id))
             .GroupBy(n => n.BookId)
             .OrderByDescending(group => group.Any(n => pushed.ContainsKey(n.Id)))
+            .ThenByDescending(group => group.Max(n => n.CreatedAt))
             .ToList();
         if (books.Count == 0)
             return;

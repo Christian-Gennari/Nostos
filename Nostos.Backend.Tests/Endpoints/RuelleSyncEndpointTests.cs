@@ -1367,6 +1367,49 @@ public sealed class RuelleSyncEndpointTests : IClassFixture<LibraryEndpointFacto
     }
 
     [Fact]
+    public async Task A_quote_saved_without_a_place_gets_one_on_the_next_sync_and_reaches_a_device_that_had_it()
+    {
+        var authed = AuthedClient(await PairRuelleDeviceAsync("Phone"));
+        var epub = await CreateBookAsync("Quote without a place (Ruelle Anchors)", "Hermann Hesse");
+        var since = (await (await authed.PostAsJsonAsync("/ruelle/v1/annotations/sync", new { }))
+            .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("cursor").GetString();
+        await StoreBookFileAsync(epub.Id, AnchorEpub());
+        NoteModel Quote(string words, string source) => new()
+        {
+            Id = Guid.NewGuid(),
+            BookId = epub.Id,
+            SelectedText = words,
+            Content = string.Empty,
+            SourceAnchorKind = "unknown",
+            CaptureSource = source,
+            // Older than the device's cursor: only a new version delivers it.
+            CreatedAt = DateTime.UtcNow.AddDays(-1),
+        };
+        var quote = Quote(WolfWords, "mcp");
+        var twice = Quote("came home.", "mcp");
+        var photo = Quote(WolfWords, "photo");
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
+            db.Notes.AddRange(quote, twice, photo);
+            await db.SaveChangesAsync();
+        }
+
+        var body = await (await authed.PostAsJsonAsync("/ruelle/v1/annotations/sync", new { since }))
+            .Content.ReadFromJsonAsync<JsonElement>();
+
+        body.GetProperty("annotations").EnumerateArray()
+            .Single(a => a.GetProperty("note_id").GetString() == quote.Id.ToString("D"))
+            .GetProperty("cfi_range").GetString().Should().Be(WolfRange);
+        var stored = await StoredNoteAsync(quote.Id);
+        stored.AnchorVerified.Should().BeTrue();
+        stored.SourceAnchorKind.Should().Be("epub_cfi");
+        stored.SourceAnchorValue.Should().Be("epubcfi(/6/2!/4/4/4/1:0)");
+        (await StoredNoteAsync(twice.Id)).SourceAnchorKind.Should().Be("unknown", "the words stand in two places");
+        (await StoredNoteAsync(photo.Id)).SourceAnchorKind.Should().Be("unknown", "a photographed page is a paper page");
+    }
+
+    [Fact]
     public async Task A_new_pdf_highlight_is_verified_at_the_page_the_device_names()
     {
         var authed = AuthedClient(await PairRuelleDeviceAsync("Kobo Anchors"));

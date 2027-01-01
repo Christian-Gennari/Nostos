@@ -32,6 +32,13 @@ internal static class FoundNoteLocation
         && !string.IsNullOrWhiteSpace(note.SelectedText)
         && note.SourceAnchorKind is "unknown" or "epub_cfi" or "pdf_page";
 
+    /// <summary>A quote saved with no reader open that nothing has placed yet.</summary>
+    public static bool LacksPlace(NoteModel note) =>
+        IsAskNostosQuote(note)
+        && note.SourceAnchorKind == "unknown"
+        && string.IsNullOrWhiteSpace(note.SourceAnchorValue)
+        && string.IsNullOrWhiteSpace(note.CfiRange);
+
     public static bool IsWellFormed(string location) =>
         IsEpubCfi(location) || PdfLocation.TryParse(location) is { Rects: > 0 };
 

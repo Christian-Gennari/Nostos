@@ -69,7 +69,7 @@ public static partial class AssistantCapabilities
     {
         var capabilities = BuildLibraryBookCapabilities(library)
             .Concat(BuildKnowledgeCapabilities(notes, topics, knowledge))
-            .Concat(BuildCollectionAndCaptureCapabilities(notes, library, quotes))
+            .Concat(BuildCollectionAndCaptureCapabilities(notes, library, quotes, passages))
             .ToList();
 
         if (writings is not null)
