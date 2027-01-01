@@ -139,7 +139,87 @@ public sealed class LibriVoxProviderTests
 
         result.Items.Should().BeEmpty();
         result.HasMore.Should().BeFalse();
-        result.Notice.Should().Be("No LibriVox recording matched “Nonexistent”. Its catalogue only matches a title that starts with your text, so try fewer — or exactly the opening — words, or a reader's name.");
+        result.Notice.Should().Be("No LibriVox recording matched “Nonexistent”. Its catalogue only matches the start of a title or an author's surname, so try the opening words of the title, the surname, or both.");
+    }
+
+    [Theory]
+    [InlineData("Short Stories by Fyodor Dostoyevsky")]
+    [InlineData("Short Stories by Fyodor Dostoevsky")]
+    [InlineData("short stories dostoyevsky")]
+    [InlineData("Dostoyevsky, Short Stories")]
+    public async Task Search_TitleAndAuthorTogether_FindsTheRecording(string query)
+    {
+        var (provider, handler) = CreateProvider();
+        handler.SetFallback(AnswerLikeLibriVox);
+
+        var result = await provider.SearchAsync(new ProviderSearchQuery(query), CancellationToken.None);
+
+        result.Items.Select(item => item.ExternalId).Should().Equal("7724");
+        result.Notice.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Search_LeadingArticle_IsNotSent()
+    {
+        var (provider, handler) = CreateProvider();
+        handler.SetFallback(AnswerLikeLibriVox);
+
+        var result = await provider.SearchAsync(
+            new ProviderSearchQuery("The Brothers Karamazov"), CancellationToken.None);
+
+        result.Items.Select(item => item.ExternalId).Should().Equal("743");
+        handler.RecordedRequests.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Search_OneFailedPart_DoesNotHideWhatTheOthersFound()
+    {
+        var (provider, handler) = CreateProvider();
+        handler.SetFallback(request => request.RequestUri!.Query.Contains("author=")
+            ? new HttpResponseMessage(HttpStatusCode.InternalServerError)
+            : AnswerLikeLibriVox(request));
+
+        var result = await provider.SearchAsync(
+            new ProviderSearchQuery("Short Stories by Dostoyevsky"), CancellationToken.None);
+        result.Items.Should().ContainSingle();
+
+        var miss = () => provider.SearchAsync(
+            new ProviderSearchQuery("Nothing Here by Dostoyevsky"), CancellationToken.None);
+        await miss.Should().ThrowAsync<ProviderException>();
+    }
+
+    /// <summary>The API's real rule: a title prefix, or an author's surname prefix.</summary>
+    private static HttpResponseMessage AnswerLikeLibriVox(HttpRequestMessage request)
+    {
+        (string Id, string Title, string First, string Last)[] books =
+        [
+            ("743", "Brothers Karamazov", "Fyodor", "Dostoyevsky"),
+            ("7724", "Short Stories", "Fyodor", "Dostoyevsky"),
+            ("9802", "Short Stories (Household Words 1850-53)", "Elizabeth Cleghorn", "Gaskell"),
+        ];
+        var query = System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query);
+        bool Starts(string value, string? prefix) =>
+            prefix is not null && value.StartsWith(prefix.TrimStart('^'), StringComparison.OrdinalIgnoreCase);
+
+        var found = books
+            .Where(book => Starts(book.Title, query["title"]) || Starts(book.Last, query["author"]))
+            .Select(book => new
+            {
+                id = book.Id,
+                title = book.Title,
+                authors = new[] { new { first_name = book.First, last_name = book.Last } },
+            })
+            .ToArray();
+
+        return found.Length == 0
+            ? new HttpResponseMessage(HttpStatusCode.NotFound)
+            : new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    System.Text.Json.JsonSerializer.Serialize(new { books = found }),
+                    System.Text.Encoding.UTF8,
+                    "application/json"),
+            };
     }
 
     [Theory]

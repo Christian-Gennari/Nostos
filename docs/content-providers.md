@@ -252,6 +252,14 @@ so a search that gives up at the aggregate budget still warms the cache for the
 next one. A failed refresh is not cached, and an expired catalogue is refetched
 rather than served.
 
+**Reading the search text.** People type "Short Stories by Fyodor Dostoyevsky",
+and no catalogue stores the word "by". `ProviderSearchText` splits the text into
+a title and an author, drops a leading article, and names the words a result
+must contain. Every adapter that has to interpret the text, and any
+catalog-backed host, uses it instead of splitting the text itself. LibriVox can
+match only the start of a title or a surname, so its provider asks for both
+parts and combines the answers.
+
 Search items are thin and carry no assets. They *do* carry normalized
 `MediaKind`, so the client can show "E-book" or "Audiobook" without knowing
 that Gutenberg is an ebook source or LibriVox is an audiobook source. Result

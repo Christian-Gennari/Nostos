@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Nostos.Backend.Providers.Contracts;
+using Nostos.Backend.Providers.Discovery;
 
 namespace Nostos.Backend.Providers.LibriVox;
 
@@ -63,6 +64,21 @@ public sealed class LibriVoxProvider : IContentProvider,
 
     private const int PageSize = 20;
     private const int MaxPageSize = 100;
+
+    /// <summary>
+    /// How many recordings one part of a title-and-author search reads. The
+    /// most recorded authors have a few hundred; a full read of those takes
+    /// longer than a search may.
+    /// </summary>
+    private const int CandidateLimit = 100;
+
+    /// <summary>
+    /// What both rounds of a search may take together, just inside the 4 s an
+    /// aggregate search allows, so a slow part costs only its own results.
+    /// </summary>
+    private static readonly TimeSpan SearchBudget = TimeSpan.FromSeconds(3.5);
+
+    private static readonly TimeSpan MinimumCandidateTime = TimeSpan.FromSeconds(1);
 
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<LibriVoxProvider> _logger;
@@ -136,7 +152,11 @@ public sealed class LibriVoxProvider : IContentProvider,
         var limit = Math.Clamp(query.Limit <= 0 ? PageSize : query.Limit, 1, MaxPageSize);
         var offset = Math.Max(0, query.Offset);
 
-        var byTitle = await SearchFieldAsync("title", text, limit, offset, ct);
+        var started = _clock.GetTimestamp();
+        var search = ProviderSearchText.Parse(text);
+
+        // LibriVox files "The Time Machine" as "Time Machine".
+        var byTitle = await SearchFieldAsync("title", search.Opening, limit, offset, ct);
 
         if (byTitle.Count > 0)
         {
@@ -151,6 +171,17 @@ public sealed class LibriVoxProvider : IContentProvider,
         // different query, so its "next page" would not continue this one.
         if (offset > 0)
             return new ProviderSearchPage([], HasMore: false, Notice: NoMatchesNotice(text));
+
+        if (search.Terms.Count > 1)
+        {
+            var matched = await SearchTitleAndAuthorAsync(
+                search, SearchBudget - _clock.GetElapsedTime(started), ct);
+            return matched.Count > 0
+                ? new ProviderSearchPage(
+                    Items: matched.Take(limit).Select(book => ToProviderItem(book, includeAssets: false)).ToList(),
+                    HasMore: matched.Count > limit)
+                : new ProviderSearchPage([], HasMore: false, Notice: NoMatchesNotice(text));
+        }
 
         var byAuthor = await SearchFieldAsync("author", text, limit, offset, ct);
         if (byAuthor.Count > 0)
@@ -435,19 +466,128 @@ public sealed class LibriVoxProvider : IContentProvider,
         PartCount: book.SectionCount ?? (book.Sections.Count == 0 ? null : book.Sections.Count));
 
     private static string NoMatchesNotice(string text) =>
-        $"No LibriVox recording matched “{text}”. Its catalogue only matches a title that starts with your text, so try fewer — or exactly the opening — words, or a reader's name.";
+        $"No LibriVox recording matched “{text}”. Its catalogue only matches the start of a title or an author's surname, so try the opening words of the title, the surname, or both.";
+
+    /// <summary>
+    /// Finds recordings for text that names more than a title's opening words,
+    /// such as "Short Stories by Fyodor Dostoyevsky". The API cannot match a
+    /// title and an author together, so each part is asked for separately and
+    /// the answers are held against everything that was typed.
+    /// </summary>
+    private async Task<IReadOnlyList<LibriVoxCatalog.Book>> SearchTitleAndAuthorAsync(
+        ProviderSearchText search,
+        TimeSpan remaining,
+        CancellationToken ct)
+    {
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(remaining > MinimumCandidateTime ? remaining : MinimumCandidateTime);
+
+        // All start together, but the surname reads are the slow ones and only
+        // matter when no title opened with the words typed.
+        var reads = CandidateQueries(search)
+            .Select(query => (query.Field, Answer: ReadCandidatesAsync(query.Field, query.Text, budget.Token, ct)))
+            .ToArray();
+
+        var answers = new List<CandidateAnswer>();
+        foreach (var round in reads.GroupBy(read => read.Field).OrderByDescending(group => group.Key == "title"))
+        {
+            answers.AddRange(await Task.WhenAll(round.Select(read => read.Answer)));
+
+            var matched = search.Select(
+                answers.SelectMany(answer => answer.Books).DistinctBy(book => book.Id),
+                book => book.Title,
+                book => book.Author);
+            if (matched.Count > 0)
+            {
+                await budget.CancelAsync();
+                return matched;
+            }
+        }
+
+        // One slow or failed part must not hide what the others found, but an
+        // empty answer is only honest when every part was actually asked.
+        if (answers.FirstOrDefault(answer => answer.Error is not null)?.Error is { } error)
+            throw error;
+
+        return [];
+    }
+
+    private async Task<CandidateAnswer> ReadCandidatesAsync(
+        string field,
+        string text,
+        CancellationToken budget,
+        CancellationToken ct)
+    {
+        try
+        {
+            return new CandidateAnswer(
+                await SearchFieldAsync(field, text, CandidateLimit, offset: 0, budget, summaryOnly: true), null);
+        }
+        catch (ProviderException ex) when (!ct.IsCancellationRequested)
+        {
+            return new CandidateAnswer([], ex);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return new CandidateAnswer([], ProviderException.UnavailableFor(Id, "the catalogue search took too long"));
+        }
+    }
+
+    /// <summary>
+    /// The few prefixes worth asking for. Authors are filed by surname, which
+    /// is normally the last word of a name; without "by", the surname may be
+    /// the first or the last word typed.
+    /// </summary>
+    private static IReadOnlyList<(string Field, string Text)> CandidateQueries(ProviderSearchText search)
+    {
+        var queries = new List<(string Field, string Text)>();
+
+        if (search.Author is { } author)
+        {
+            queries.Add(("title", search.Title));
+            queries.Add(("title", SwapAmpersand(search.Title)));
+            queries.Add(("author", ProviderSearchText.Parse(author).Terms[^1]));
+        }
+        else
+        {
+            var words = search.Title.Split(' ');
+            queries.Add(("title", string.Join(' ', words[..^1])));
+            if (words.Length > 2)
+                queries.Add(("title", string.Join(' ', words[..^2])));
+            if (SwapAmpersand(search.Title) is var swapped && swapped != search.Title)
+                queries.Add(("title", swapped));
+            queries.Add(("author", search.Terms[^1]));
+            queries.Add(("author", search.Terms[0]));
+        }
+
+        return queries
+            .Where(query => query.Text.Length >= 2)
+            .DistinctBy(query => (query.Field, query.Text.ToLowerInvariant()))
+            .ToList();
+    }
+
+    /// <summary>"White Nights and Other Stories" is filed as "White Nights &amp; Other Stories", and others the other way round.</summary>
+    private static string SwapAmpersand(string title) =>
+        title.Contains(" & ", StringComparison.Ordinal)
+            ? title.Replace(" & ", " and ", StringComparison.Ordinal)
+            : title.Replace(" and ", " & ", StringComparison.OrdinalIgnoreCase);
+
+    private sealed record CandidateAnswer(IReadOnlyList<LibriVoxCatalog.Book> Books, ProviderException? Error);
 
     private async Task<List<LibriVoxCatalog.Book>> SearchFieldAsync(
         string field,
         string text,
         int limit,
         int offset,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool summaryOnly = false)
     {
         // '^' is the feed's own prefix operator; escaping it is harmless and
         // keeps the whole value uniformly encoded.
         var value = Uri.EscapeDataString($"^{text}");
         var path = $"{LibriVoxCatalog.ApiPath}?{field}={value}&format=json&extended=1&limit={limit}&offset={offset}";
+        if (summaryOnly)
+            path += LibriVoxCatalog.SummaryFieldsQuery;
 
         using var document = await LoadJsonAsync(HttpClientName, path, ct);
         if (document is null)
