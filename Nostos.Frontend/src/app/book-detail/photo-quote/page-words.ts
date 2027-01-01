@@ -76,6 +76,7 @@ function alike(one: string, other: string): boolean {
 
 const MATCH = 2;
 const MISS = -1;
+const MAX_LOST = 2;
 
 /**
  * Where `quote` stands among the words of the page, or null when it does not
@@ -98,12 +99,15 @@ export function findOnPage(words: readonly OcrWord[], quote: string): WordRange 
   interface Cell {
     score: number;
     start: number;
+    /** How many words of the quote came before the first that agreed. */
+    head: number;
     agreed: number;
   }
-  const none: Cell = { score: 0, start: -1, agreed: 0 };
+  const none: Cell = { score: 0, start: -1, head: 0, agreed: 0 };
   let above: Cell[] = Array(wanted.length + 1).fill(none);
   let best = none;
   let end = -1;
+  let tail = 0;
   for (let row = 0; row < page.length; row++) {
     const cells: Cell[] = [none];
     for (let column = 1; column <= wanted.length; column++) {
@@ -112,6 +116,7 @@ export function findOnPage(words: readonly OcrWord[], quote: string): WordRange 
       const across: Cell = {
         score: before.score + (same ? MATCH : MISS),
         start: before.score === 0 ? row : before.start,
+        head: before.score === 0 ? column - 1 : before.head,
         agreed: before.agreed + (same ? 1 : 0),
       };
       const skipPage = { ...above[column], score: above[column].score + MISS };
@@ -121,11 +126,16 @@ export function findOnPage(words: readonly OcrWord[], quote: string): WordRange 
       if (cell.score > best.score) {
         best = cell;
         end = row;
+        tail = wanted.length - column;
       }
     }
     above = cells;
   }
-  return end >= 0 && best.agreed * 2 >= wanted.length ? { from: page[best.start].from, to: page[end].to } : null;
+  if (end < 0 || best.agreed * 2 < wanted.length) return null;
+  // A misread word at either end belongs to the quote all the same.
+  const first = Math.max(0, best.start - (best.head <= MAX_LOST ? best.head : 0));
+  const last = Math.min(page.length - 1, end + (tail <= MAX_LOST ? tail : 0));
+  return { from: page[first].from, to: page[last].to };
 }
 
 /** A pen stroke is a little taller than the letters, and starts a little before them. */
