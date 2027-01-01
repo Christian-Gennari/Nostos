@@ -239,6 +239,40 @@ internal sealed class EpubAnchorResolver
         return "epubcfi(" + inner[..separators[0]] + inner[(separators[0] + 1)..separators[1]] + ")";
     }
 
+    /// <summary>
+    /// The epub.js range CFI between two point CFIs, or null when they are not
+    /// in one spine item: a range CFI cannot leave its document.
+    /// </summary>
+    public static string? RangeBetween(string startPointCfi, string endPointCfi)
+    {
+        if (SplitPoint(startPointCfi) is not var (startSpine, startPath, startOffset)
+            || SplitPoint(endPointCfi) is not var (endSpine, endPath, endOffset)
+            || !string.Equals(startSpine, endSpine, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return BuildRange(startSpine, startPath, startOffset, endPath, endOffset);
+    }
+
+    // epubcfi(/6/4[id]!/4/2/1:7), as EpubCfiWriter writes it: no escapes.
+    private static (string Spine, string[] Path, int Offset)? SplitPoint(string cfi)
+    {
+        if (!cfi.StartsWith("epubcfi(", StringComparison.Ordinal) || !cfi.EndsWith(')'))
+            return null;
+        var inner = cfi["epubcfi(".Length..^1];
+        var document = inner.IndexOf("!/", StringComparison.Ordinal);
+        var colon = inner.LastIndexOf(':');
+        if (document < 0
+            || colon < document
+            || !int.TryParse(inner[(colon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var offset))
+        {
+            return null;
+        }
+
+        return (inner[..document], inner[(document + 2)..colon].Split('/'), offset);
+    }
+
     private static string BuildRange(
         string spineStep,
         IReadOnlyList<string> startPath,

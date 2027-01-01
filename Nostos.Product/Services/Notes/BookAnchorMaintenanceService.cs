@@ -157,7 +157,8 @@ public sealed class BookAnchorMaintenanceService(
     /// Checks anchors another device wrote for one book: a Ruelle CFI counts
     /// paragraphs, so it can name the wrong element. Each note whose words are
     /// found gets the exact anchor and is verified. A note whose words are not
-    /// found, or that cannot be checked, is left as it was. The caller saves.
+    /// found, or that cannot be checked, is left as it was. A quote saved
+    /// without a place gets one the same way in an EPUB. The caller saves.
     /// Never throws for a book that cannot be read.
     /// </summary>
     internal async Task VerifyDeviceAnchorsAsync(
@@ -176,7 +177,10 @@ public sealed class BookAnchorMaintenanceService(
                 ".pdf" => NoteAnchors.PdfPage,
                 _ => null,
             };
-            var eligible = notes.Where(item => item.Note.SourceAnchorKind == kind).ToList();
+            var eligible = notes
+                .Where(item => item.Note.SourceAnchorKind == kind
+                    || (kind == NoteAnchors.EpubCfi && FoundNoteLocation.LacksPlace(item.Note)))
+                .ToList();
             if (kind is null || eligible.Count == 0)
                 return;
 

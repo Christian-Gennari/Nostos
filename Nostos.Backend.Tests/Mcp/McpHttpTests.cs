@@ -691,6 +691,68 @@ public sealed class McpHttpTests : IAsyncLifetime
         Nostos.Backend.Services.Notes.FoundNoteLocation.IsAskNostosQuote(saved).Should().BeTrue();
     }
 
+    private async Task<Guid> CreateIndexedEpubAsync(string title, params string[] paragraphs)
+    {
+        var bookId = await CreateBookAsync(title, "Voltaire", "1759", "ebook");
+        using (var scope = _factory.Services.CreateScope())
+        {
+            using var epub = new MemoryStream(TestEpub.Build(
+                [("storm.xhtml", string.Concat(paragraphs.Select(p => $"<p>{p}</p>")))],
+                "<li><a href=\"storm.xhtml\">The Storm</a></li>"));
+            await scope.ServiceProvider.GetRequiredService<IBookAssetStorage>().SaveBookFileAsync(bookId, epub, "book.epub");
+        }
+        var text = string.Join("\n\n", paragraphs);
+        await SeedIndexedTextAsync(bookId, "book.epub", BookTextSourceFormat.Epub,
+            [(text, ["The Storm"], [new BookTextSourceSegment(0, text.Length, new EpubBookTextSourceLocator(0, "storm.xhtml", StartTextOffset: 0))])]);
+        return bookId;
+    }
+
+    private async Task<Nostos.Backend.Data.Models.NoteModel> OnlyNoteAsync(Guid bookId)
+    {
+        await using var db = await Contexts().CreateDbContextAsync();
+        return await db.Notes.SingleAsync(n => n.BookId == bookId);
+    }
+
+    [Fact]
+    public async Task A_quote_saved_by_its_quoteRef_from_an_epub_is_placed_where_it_stands()
+    {
+        var bookId = await CreateIndexedEpubAsync("Candide", "The tempest rose over the bay.", "Half the sailors were already dead by noon.");
+        var found = await CallAsync("find_quote", new() { ["bookId"] = bookId, ["startsWith"] = "Half the sailors", ["endsWith"] = "by noon." });
+
+        await CallAsync("save_note", new()
+        {
+            ["bookId"] = bookId,
+            ["quoteRef"] = found.GetProperty("candidates")[0].GetProperty("quoteRef").GetString(),
+        });
+
+        var saved = await OnlyNoteAsync(bookId);
+        saved.SourceAnchorKind.Should().Be("epub_cfi");
+        saved.AnchorVerified.Should().BeTrue();
+        saved.SourceAnchorValue.Should().EndWith("/4/1:0)");
+        saved.CfiRange.Should().EndWith($"/4,/1:0,/1:{"Half the sailors were already dead by noon.".Length})");
+    }
+
+    [Fact]
+    public async Task A_quote_saved_as_plain_words_is_placed_only_when_the_epub_has_those_words_once()
+    {
+        const string once = "Half the sailors weren’t alive by noon.";
+        var bookId = await CreateIndexedEpubAsync("Candide", "The tempest rose over the bay.", once);
+
+        await CallAsync("save_note", new() { ["bookId"] = bookId, ["quote"] = "Half the sailors weren't alive by noon." });
+
+        var saved = await OnlyNoteAsync(bookId);
+        saved.SelectedText.Should().Be("Half the sailors weren't alive by noon.", "the words stay as they were given");
+        saved.CfiRange.Should().EndWith($"/4,/1:0,/1:{once.Length})");
+
+        var repeats = await CreateIndexedEpubAsync("Zadig", "The tempest rose over the bay.", "Nothing else.", "The tempest rose over the bay.");
+        await CallAsync("save_note", new() { ["bookId"] = repeats, ["quote"] = "The tempest rose over the bay." });
+        var changed = await CreateIndexedEpubAsync("Micromegas", "The tempest rose slowly over the wide bay.");
+        await CallAsync("save_note", new() { ["bookId"] = changed, ["quote"] = "The tempest rose over the wide bay." });
+
+        (await OnlyNoteAsync(repeats)).SourceAnchorKind.Should().Be("unknown");
+        (await OnlyNoteAsync(changed)).SourceAnchorKind.Should().Be("unknown");
+    }
+
     [Fact]
     public async Task A_topic_comes_with_its_own_words_and_cited_notes()
     {

@@ -14,7 +14,8 @@ public static partial class AssistantCapabilities
     private static IReadOnlyList<AssistantCapability> BuildCollectionAndCaptureCapabilities(
         INoteService notes,
         ILibraryService library,
-        IBookTextQuoteFinder? quotes = null) =>
+        IBookTextQuoteFinder? quotes = null,
+        IBookPassageAnchors? places = null) =>
     [
         new AssistantCapability(
             "library_list_collections",
@@ -117,6 +118,22 @@ public static partial class AssistantCapabilities
                         anchorVerified = true;
                         cfiRange = AssistantCapturePolicy.PdfPageLocation(page);
                     }
+                    else if (await QuotePlace.OfAsync(quote, bookId, places, ct) is { } place)
+                    {
+                        (anchorKind, anchorValue, cfiRange) = (place.AnchorKind, place.AnchorValue, place.Location);
+                        anchorVerified = true;
+                    }
+                }
+                else if (anchorKind == "unknown"
+                    && string.IsNullOrWhiteSpace(anchorValue)
+                    && string.IsNullOrWhiteSpace(cfiRange)
+                    && !string.IsNullOrWhiteSpace(selectedText)
+                    && await QuotePlace.FindAsync(selectedText, bookId, quotes, places, ct) is { } found)
+                {
+                    // Words with no place, as a connected app sends them: the
+                    // phone app cannot look them up, so they get it here.
+                    (anchorKind, anchorValue, cfiRange) = (found.AnchorKind, found.AnchorValue, found.Location);
+                    anchorVerified = true;
                 }
 
                 if (string.IsNullOrWhiteSpace(content) && string.IsNullOrWhiteSpace(selectedText))
