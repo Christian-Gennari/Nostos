@@ -51,6 +51,8 @@ describe('a page by sentences (issue #2085)', () => {
     expect(text(findOnPage(dreams, 'who was it first anounced his own interests?'))).toBe(
       'who was it first announced his own inter- ests?',
     );
+    const ends = page('Before. Bur these are all golden dreamt After');
+    expect(findOnPage(ends, 'But these are all golden days.')).toEqual({ from: 1, to: 6 });
     expect(findOnPage(dreams, 'Something else that is not here at all')).toBeNull();
     expect(findOnPage([], 'Oh')).toBeNull();
   });
