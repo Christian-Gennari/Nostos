@@ -11,6 +11,7 @@ using Nostos.Backend.Data;
 using Nostos.Backend.Data.Models;
 using Nostos.Backend.Services;
 using Nostos.Backend.Services.Carrel;
+using Nostos.Backend.Services.Mobile;
 using Nostos.Backend.Services.Notes;
 using Nostos.Backend.Tests.Support;
 using Nostos.Shared.Dtos;
@@ -590,6 +591,35 @@ public sealed class MobileSyncEndpointTests : IClassFixture<LibraryEndpointFacto
     }
 
     [Fact]
+    public async Task Account_answers_the_profile_parts_a_host_with_accounts_knows()
+    {
+        var profile = new MobileAccountProfile("Ada Lovelace", "ada@example.test", "Pro");
+        await using var host = _factory.WithWebHostBuilder(builder => builder.ConfigureServices(
+            services => services.AddScoped<IMobileAccountProfileProvider>(
+                _ => new StubAccountProfileProvider(() => profile))));
+        var client = host.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", SeedMobileDevice("Profile Phone", "selfhosted", host.Services));
+
+        var full = await client.GetFromJsonAsync<JsonElement>("/mobile/v1/account");
+        full.GetProperty("account").GetString().Should().Be(ExpectedAccountId("selfhosted"));
+        full.GetProperty("name").GetString().Should().Be("Ada Lovelace");
+        full.GetProperty("email").GetString().Should().Be("ada@example.test");
+        full.GetProperty("plan").GetString().Should().Be("Pro");
+
+        profile = new MobileAccountProfile(null, null, "Standard");
+        var planOnly = await client.GetFromJsonAsync<JsonElement>("/mobile/v1/account");
+        planOnly.EnumerateObject().Select(p => p.Name).Should().Equal("account", "plan");
+    }
+
+    private sealed class StubAccountProfileProvider(Func<MobileAccountProfile> profile)
+        : IMobileAccountProfileProvider
+    {
+        public Task<MobileAccountProfile> GetAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(profile());
+    }
+
+    [Fact]
     public async Task Different_owner_keys_give_different_account_ids()
     {
         var ownerA = $"owner-{Guid.NewGuid():N}";
@@ -772,10 +802,10 @@ public sealed class MobileSyncEndpointTests : IClassFixture<LibraryEndpointFacto
         return Convert.ToBase64String(hash).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }
 
-    private string SeedMobileDevice(string name, string ownerKey)
+    private string SeedMobileDevice(string name, string ownerKey, IServiceProvider? services = null)
     {
         var token = CarrelTokens.Create();
-        using var scope = _factory.Services.CreateScope();
+        using var scope = (services ?? _factory.Services).CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<NostosDbContext>();
         db.CarrelDevices.Add(new CarrelDeviceModel
         {
